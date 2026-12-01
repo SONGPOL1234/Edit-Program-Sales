@@ -761,6 +761,7 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_Qt_SalesDashboard
     @From DATE, @To DATE, @SourceType CHAR(1) = NULL, @Login NVARCHAR(128) = NULL
 AS
+/* นับเฉพาะ Subject 4 ค่าใน CL_SalesSubject (ไม่นับ Rental) : v_Qt_SalesQuotation อยู่ใน Database/CalLAB_Bridge.sql */
 BEGIN
     SET NOCOUNT ON;
     SET @Login = ISNULL(@Login, SUSER_SNAME());
@@ -782,7 +783,7 @@ BEGIN
            WaitingOver14 = SUM(CASE WHEN l.WaitPODays > 14 THEN 1 ELSE 0 END),
            AvgDaysToPO   = CAST(AVG(CAST(l.DaysToPO AS DECIMAL(9,2))) AS DECIMAL(9,1)),
            FollowUpDue   = (SELECT COUNT(*) FROM dbo.v_Qt_FollowUpDue d WHERE ISNULL(d.ControlBy,N'') = ISNULL(l.ControlBy,N''))
-    FROM dbo.v_Qt_QuotationList l
+    FROM dbo.v_Qt_SalesQuotation l
     WHERE l.SubmitDate BETWEEN @From AND @To AND l.QStatus NOT IN ('DRAFT','CANCELLED')
       AND (@SourceType IS NULL OR l.SourceType = @SourceType)
     GROUP BY l.ControlBy
@@ -795,14 +796,14 @@ BEGIN
            LostValue = SUM(CASE WHEN l.QStatus = 'LOST' THEN l.QuoPrice ELSE 0 END),
            WinRatePct= CAST(100.0 * SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END)
                             / NULLIF(SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1))
-    FROM dbo.v_Qt_QuotationList l
+    FROM dbo.v_Qt_SalesQuotation l
     WHERE l.SubmitDate BETWEEN @From AND @To AND l.QStatus NOT IN ('DRAFT','CANCELLED')
       AND (@SourceType IS NULL OR l.SourceType = @SourceType)
     GROUP BY FORMAT(l.SubmitDate, 'yyyy-MM') ORDER BY Month;
 
     /* 3) เหตุผลที่ไม่ได้งาน */
     SELECT l.LostReasonCode, l.LostReasonText, QNCount = COUNT(*), Value = SUM(l.QuoPrice)
-    FROM dbo.v_Qt_QuotationList l
+    FROM dbo.v_Qt_SalesQuotation l
     WHERE l.QStatus = 'LOST' AND l.SubmitDate BETWEEN @From AND @To AND (@SourceType IS NULL OR l.SourceType = @SourceType)
     GROUP BY l.LostReasonCode, l.LostReasonText ORDER BY QNCount DESC;
 
@@ -812,7 +813,7 @@ BEGIN
            D8_14  = SUM(CASE WHEN WaitPODays BETWEEN 8 AND 14 THEN QuoPrice ELSE 0 END),
            D15_30 = SUM(CASE WHEN WaitPODays BETWEEN 15 AND 30 THEN QuoPrice ELSE 0 END),
            D30up  = SUM(CASE WHEN WaitPODays > 30 THEN QuoPrice ELSE 0 END)
-    FROM dbo.v_Qt_QuotationList
+    FROM dbo.v_Qt_SalesQuotation
     WHERE QStatus = 'WAIT_PO' AND (@SourceType IS NULL OR SourceType = @SourceType)
     GROUP BY ControlBy;
 END;
