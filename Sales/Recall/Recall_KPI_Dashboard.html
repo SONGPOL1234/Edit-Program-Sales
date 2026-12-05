@@ -182,7 +182,7 @@ tbody tr:hover td{background:#f7f9fc;cursor:pointer}
   </div>
 
   <div class="note">
-    <b>นิยาม</b> · <b>อัตรากลับมาสอบเทียบ</b> = เครื่องที่กลับมา ÷ เครื่องที่ครบกำหนดแล้ว (กลับมา + ยังตามได้ + เสียไป) ·
+    <b>นิยาม</b> · <b>อัตรากลับมาสอบเทียบ</b> = เครื่องที่กลับมา ÷ เครื่องที่ครบกำหนดแล้ว (กลับมา + ยังตามได้ + เสียไป) ไม่นับเครื่องที่ยกเลิกเพราะลูกค้าเลิกใช้/ขายเครื่อง (StopRecall) · สูตรและเป้าเดียวกับ KPI RECALL ใน Sales KPI ·
     <b>ยอดขายจาก Recall</b> = ราคาของรอบสอบเทียบใหม่ของเครื่องที่กลับมา ·
     <b>ยอดที่เสียไป</b> = ราคารอบเดิมของเครื่องที่เกินกำหนดเกิน 90 วันหรือถูกยกเลิก ·
     <b>ยังตามได้</b> = เกินกำหนดไม่เกิน 90 วัน ·
@@ -361,11 +361,13 @@ function periodAgg(yms){ let mock=false; const rs=[]; yms.forEach(ym=>{ const m=
 function monthsBetween(a,b){ const out=[]; for(let m=a; m<=b; m=addM(m,1)) out.push(m); return out; }
 
 /* ---------------- 1) targets ---------------- */
-const TG_KEY="recall_kpi_targets_v1";
+const TG_KEY="recall_kpi_targets_v2";
 function defaultTargets(){
   const m={}; SALES.forEach((s,i)=>{ const rs=ROWS.filter(r=>r.s===i&&r.ym<=ASOF_YM&&r.ym>=ASOF_YM.slice(0,4)+"-01"); const n=new Set(rs.map(r=>r.ym)).size||1;
     const v=rs.reduce((a,r)=>a+r.wonV+r.lostV+r.riskV,0)/n*0.8; m[i]=Math.max(0,Math.round(v/1000)*1000); });
-  return {rate:85, m};
+  /* เป้าอัตรากลับมา = เป้า KPI RECALL ของ Sales KPI (ตั้งใน ⚙ ของ Scorecard) ค่าเริ่มต้น 70% */
+  let r=70; try{ const c=JSON.parse(localStorage.getItem("salesKPI_cfg_v3")||"null"); if(c&&c.t&&c.t.RECALL!=null) r=+c.t.RECALL; }catch(e){}
+  return {rate:r, m};
 }
 let TG; try{ TG=JSON.parse(localStorage.getItem(TG_KEY)); }catch(e){} if(!TG||!TG.m) TG=defaultTargets();
 const saveTG=()=>localStorage.setItem(TG_KEY, JSON.stringify(TG));

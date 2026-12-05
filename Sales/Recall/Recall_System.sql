@@ -987,6 +987,10 @@ AS RETURN
 WITH x AS (
     SELECT src.SaleName, t.DueDate, DueMonth = CONVERT(CHAR(7), t.DueDate, 126),
            Outcome = CASE WHEN t.RecallStatus = 'RECEIVED' THEN 'WON'
+                          /* ยกเลิกเพราะลูกค้าเลิกใช้/ขายเครื่อง (StopRecall) ไม่นับในอัตรา เหมือน KPI RECALL ของ Sales KPI */
+                          WHEN t.RecallStatus = 'CANCELLED' AND EXISTS (
+                               SELECT 1 FROM dbo.Rc_ContactLog cl JOIN dbo.Rc_CancelReason cr ON cr.ReasonCode = cl.CancelReasonCode
+                               WHERE cl.RecallID = t.RecallID AND cl.Result = 'CANCEL' AND cr.StopRecall = 1) THEN 'EXCL'
                           WHEN t.RecallStatus = 'CANCELLED' THEN 'LOST'
                           WHEN t.DueDate < DATEADD(DAY, -@LostAfterDays, @AsOf) THEN 'LOST'
                           WHEN t.DueDate < @AsOf THEN 'RISK' ELSE 'PIPE' END,
@@ -997,13 +1001,14 @@ WITH x AS (
     LEFT JOIN dbo.Rc_CalEvent ret ON ret.CalEventID = t.ReturnCalEventID
 )
 SELECT SaleName, DueMonth,
-       DueCount   = COUNT(*),
+       DueCount   = SUM(CASE WHEN Outcome <> 'EXCL' THEN 1 ELSE 0 END),
        WonCount   = SUM(CASE WHEN Outcome = 'WON'  THEN 1 ELSE 0 END),
        LostCount  = SUM(CASE WHEN Outcome = 'LOST' THEN 1 ELSE 0 END),
        RiskCount  = SUM(CASE WHEN Outcome = 'RISK' THEN 1 ELSE 0 END),
        PipeCount  = SUM(CASE WHEN Outcome = 'PIPE' THEN 1 ELSE 0 END),
+       ExclCount  = SUM(CASE WHEN Outcome = 'EXCL' THEN 1 ELSE 0 END),
        ReturnRatePct = CAST(100.0 * SUM(CASE WHEN Outcome = 'WON' THEN 1 ELSE 0 END)
-                       / NULLIF(SUM(CASE WHEN Outcome <> 'PIPE' THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1)),
+                       / NULLIF(SUM(CASE WHEN Outcome IN ('WON','LOST','RISK') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1)),
        WonValue   = SUM(CASE WHEN Outcome = 'WON'  THEN NewPrice ELSE 0 END),
        LostValue  = SUM(CASE WHEN Outcome = 'LOST' THEN OldPrice ELSE 0 END),
        RiskValue  = SUM(CASE WHEN Outcome = 'RISK' THEN OldPrice ELSE 0 END),

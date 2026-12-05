@@ -287,6 +287,7 @@ function renderCover(){
     <label>QN Type</label><div class="chk"><label><input type="checkbox" id="cRecall" ${q.recall?"checked":""} ${D()}> Recall</label><label><input type="checkbox" id="cRef" ${q.ref?"checked":""} ${D()}> Reference</label>
       <input type="text" id="cRefNo" value="${esc(q.refNo)}" placeholder="QN อ้างอิง" ${D()} style="${q.ref?"":"display:none"}"></div>
     <label>Fee</label>${sel("cFee",FEES,q.fee)}
+    <label title="Sale ที่แนะนำงานนี้ (เครดิตขายข้ามกลุ่ม ใช้ใน KPI XREFER) ต้องไม่ใช่ Quote By">ผู้แนะนำ</label><select id="cRefer" ${D()}><option value="">— ไม่มี —</option>${DATA.sale.filter(s=>s&&!s.includes(",")&&s!==q.quoteBy).map(s=>`<option ${s===q.referSale?"selected":""}>${esc(s)}</option>`).join("")}</select>
     <label>Project</label><input type="text" id="cProject" value="${esc(q.project)}" ${D()}>
    </div></fieldset>
    <fieldset><legend>DELIVERY</legend><div class="f">
@@ -345,7 +346,7 @@ function readForm(){
   if (!edit) return; const g=id=>$(id)?$(id).value:undefined, set=(k,v)=>{ if(v!==undefined) Q[k]=v; };
   if (tab==="cover"){
     set("date",g("cDate")); set("cn",g("cCn")); set("branch",g("cBranch")); set("sender",g("cSender")); set("quoteBy",g("cQuoteBy")); set("appr",g("cAppr"));
-    Q.ref=$("cRef").checked; set("refNo",g("cRefNo")); set("fee",g("cFee")); set("project",g("cProject")); set("validity",g("cValid")); set("delivery",g("cDeliv")); set("deliverTo",g("cDelivTo"));
+    Q.ref=$("cRef").checked; set("refNo",g("cRefNo")); set("fee",g("cFee")); set("project",g("cProject")); set("referSale",g("cRefer")); if(Q.referSale&&Q.referSale===Q.quoteBy) Q.referSale=""; set("validity",g("cValid")); set("delivery",g("cDeliv")); set("deliverTo",g("cDelivTo"));
     set("contact",g("cContact")); set("reference",g("cReference")); const cr=document.querySelector('input[name=cCredit]:checked'); if(cr) Q.credit=cr.value;
     set("due",g("cDue")); Q.discPerItem=$("cDpi").checked; set("term",g("cTerm")); Q.special=+g("cSpecial")||0; set("curr",g("cCurr")); set("cnFile",g("cCnFile")); set("poFile",g("cPoFile")); set("remark",g("cRemark")); set("addr",g("cAddr")); set("telC",g("cTelC")); set("email",g("cEmail")); set("noteItem",g("cNote"));
     const ci = custIdx.get((g("cCid")||"").trim().toUpperCase()); if (ci!=null) { Q.ci=ci; Q.cid=DATA.cid[ci]; Q.cust=DATA.cust[ci]; } else if (g("cCust")) Q.cust=g("cCust");

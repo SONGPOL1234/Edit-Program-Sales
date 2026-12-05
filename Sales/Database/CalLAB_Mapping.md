@@ -1,5 +1,7 @@
 # จับคู่หน้าจอต้นแบบ กับฐานข้อมูลจริง CalLAB
 
+> ลำดับติดตั้ง SQL ทั้งหมด และ Job อัตโนมัติ ดู [Install_Order.md](Install_Order.md)
+
 อ้างอิง: `Database/CalLAB_Schema_Atlas.html` และ `Database/CalLAB_Create.sql` (94 ตาราง ใน dbo)
 ข้อควรรู้: ฐานจริงประกาศ FK ไว้แค่ 2 ตัว ความสัมพันธ์ที่เหลืออนุมานจากชื่อคอลัมน์ และคอลัมน์วันที่จำนวนมากเก็บเป็นข้อความ `NVARCHAR(10)`
 
@@ -93,6 +95,8 @@
 
 ## คำถามที่ต้องยืนยันก่อนเขียน SQL จริง
 
+> รัน `Database/PreInstall_Check.sql` บนฐานจริง (อ่านอย่างเดียว) ได้คำตอบข้อ 2, 3, 5 รายชื่อเซลล์จริงแทน sales A / sales B และ AgentNo ของ Broker_Mapping ในครั้งเดียว
+
 1. ~~รูปแบบวันที่~~ **ยืนยันแล้ว: ปี ค.ศ.** (ฟังก์ชัน `fn_CL_Date` รองรับ dd/MM/yyyy และ yyyy-MM-dd)
 2. Cal. ID: ใช้ `Instrument.CalLab` ไปก่อน (Cal. ID ในข้อมูล Recall ยาวไม่เกิน 10 ตัว ใส่ช่อง 15 ตัวได้พอดี) ยังรอตรวจกับข้อมูลจริง
 3. Subject ที่นับยอดขาย: ใช้ Calibration Fee, Repair Fee, Training Fee, Product Sale (ตาราง `CL_SalesSubject` แก้ได้) ยังรอตรวจตัวสะกดจริง
@@ -110,4 +114,5 @@
 - **Status Checking เดิม** มี Cal. ID ขึ้นต้น SALE/SEAL = สินค้าที่ขายผ่านการรับเข้า → `v_CL_ProductSaleInstrument` ใช้ทำประวัติขายสินค้า
 - **Customer.XLSX** ช่อง Type มี End Users / Broker และชื่อบริษัทมีเลขนำหน้า (1Charoen...) ตรงกับที่ Customer_Design ออกแบบ Cus_Group ไว้
 - **Broker_Mapping.xlsx** (135 ลูกค้า, 26 Agent) ยังรอเติม AgentNo ก่อนนำเข้า Cus_AgentLink
-- **Summary Report** ยังว่างอยู่
+- **Summary Report** รายงานทั้งหมดย้ายไปอยู่ใน Sales Dashboard (ส่วน "รายงานยอดขาย") แล้ว ลบโฟลเดอร์เดิมแล้ว
+- **Sales KPI** อยู่ในโฟลเดอร์ `Sales KPI` เปิดเป็นแท็บ "KPI เซลล์" ใน Sales Dashboard ทะเบียนเซลล์ใช้ `Kpi_SalesPerson` ที่เดียว (ดึงจาก `Technical`)

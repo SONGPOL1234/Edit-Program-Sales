@@ -436,6 +436,7 @@ BEGIN
     EXEC dbo.sp_Pd_SyncSupplierFromCalLAB;
     EXEC dbo.sp_Pd_SyncSalesFromCalLAB;
     IF OBJECT_ID('dbo.sp_Cus_RefreshStatus') IS NOT NULL EXEC dbo.sp_Cus_RefreshStatus;
+    IF OBJECT_ID('dbo.sp_Kpi_Nightly') IS NOT NULL EXEC dbo.sp_Kpi_Nightly;      -- ทะเบียนเซลล์ (Sales KPI) ต้องรันหลังลูกค้า/ใบเสนอราคา
 END;
 GO
 

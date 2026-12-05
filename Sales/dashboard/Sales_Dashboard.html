@@ -112,6 +112,8 @@ svg text{font-family:inherit}
   <button class="hbtn" id="btnOut">ออกจากระบบ</button>
 </header>
 <main>
+  <div class="vtabs noprint" id="vTabs"><button class="btn on" data-v="dash">ภาพรวมยอดขาย</button><button class="btn" data-v="kpi">KPI เซลล์ (Scorecard)</button></div>
+  <div id="vDash">
   <div class="filters">
     <div><label>ช่วงวันที่ส่ง QN</label><div class="presets" id="presets"></div></div>
     <div><label>ตั้งแต่</label><input type="date" id="fFrom"></div>
@@ -184,6 +186,11 @@ svg text{font-family:inherit}
     อัตราได้ PO = (ได้ PO + รับงานแล้ว) ÷ (ได้ PO + รับงานแล้ว + ไม่ได้งาน) ไม่นับ QN ที่ยังรอ PO · เวลาเฉลี่ยถึง PO = วันที่ PO − วันที่ส่ง QN<br>
     <span class="demo">ข้อมูลตัวอย่าง</span> วันที่ส่ง QN, วันที่ PO และ QN ที่ไม่ได้งานเป็นข้อมูลสมมติ (ไฟล์ Recall มีแต่ QN ที่ได้งานแล้ว) อัตราได้ PO ช่วงปีก่อนจึงสูงเกินจริง ช่วงหลัง ส.ค. 2026 ใกล้เคียงการใช้งานจริงกว่า<br>
     ถ้าแก้ไขสถานะ / บันทึก PO ในหน้า Quotation List บนเครื่องเดียวกัน Dashboard จะนำการแก้ไขนั้นมารวมด้วย
+  </div>
+  </div>
+  <div id="vKpi" style="display:none">
+    <div class="note" style="margin:0 0 6px">KPI เซลล์กลุ่ม 1 (สอบเทียบ) และกลุ่ม 2 (ซ่อม อบรม สินค้า) · ใช้อัตราเติบโตเป้าเดียวกับหน้านี้ · <a href="../Sales%20KPI/Sales_KPI_Scorecard.html" target="_blank">เปิดเต็มหน้าจอ</a></div>
+    <iframe id="kpiFrame" title="Sales KPI Scorecard" style="width:100%;height:calc(100vh - 150px);min-height:700px;border:1px solid #d9dee5;border-radius:8px;background:#fff"></iframe>
   </div>
 </main>
 
@@ -502,5 +509,17 @@ function exportCsv(){
 { const s = sessionStorage.getItem("salesdash_user"); if (s!=null) enter(+s); }
 })();
 </script>
+<script>
+/* แท็บ KPI เซลล์ : โหลด Scorecard ครั้งแรกที่กด (ระบบจริงใช้สิทธิ์เดียวกับหน้านี้ / Sale เห็นเฉพาะของตัวเองผ่าน sp_Kpi_Scorecard) */
+document.getElementById("vTabs").onclick = e => {
+  const b = e.target.closest("[data-v]"); if (!b) return;
+  document.querySelectorAll("#vTabs .btn").forEach(x => x.classList.toggle("on", x === b));
+  const k = b.dataset.v === "kpi";
+  document.getElementById("vDash").style.display = k ? "none" : "";
+  document.getElementById("vKpi").style.display = k ? "" : "none";
+  const f = document.getElementById("kpiFrame"); if (k && !f.src) f.src = "../Sales%20KPI/Sales_KPI_Scorecard.html";
+};
+</script>
+<style>.vtabs{display:flex;gap:6px;margin:0 0 10px}.vtabs .btn{font-size:13px;padding:6px 14px}</style>
 </body>
 </html>
