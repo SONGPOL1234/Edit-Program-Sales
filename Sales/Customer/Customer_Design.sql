@@ -623,3 +623,45 @@ BEGIN
     UPDATE dbo.Cus_Party SET CreditLimit = @CreditLimit, UpdatedAt = SYSDATETIME() WHERE CustomerNo = @CustomerNo;
 END;
 GO
+
+/* สัญญาบริการรายปีที่ฝ่ายขายบันทึกเอง ไม่ใช่แบบทบทวนสัญญา ISO */
+IF OBJECT_ID('dbo.Cus_ServiceContract') IS NULL
+CREATE TABLE dbo.Cus_ServiceContract (
+    ContractId INT IDENTITY PRIMARY KEY,
+    CustomerNo VARCHAR(20)   NOT NULL,
+    Title      NVARCHAR(200) NOT NULL,
+    StartDate  DATE          NOT NULL,
+    EndDate    DATE          NOT NULL,
+    Amount     DECIMAL(18,2) NOT NULL,
+    NextQuote  DATE          NULL,
+    Note       NVARCHAR(400) NULL,
+    IsActive   BIT           NOT NULL DEFAULT 1,
+    UpdatedBy  NVARCHAR(100) NULL,
+    UpdatedAt  DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Cus_SaveContract
+    @CustomerNo VARCHAR(20), @Title NVARCHAR(200), @StartDate DATE, @EndDate DATE,
+    @Amount DECIMAL(18,2), @NextQuote DATE = NULL, @Note NVARCHAR(400) = NULL,
+    @UserName NVARCHAR(100) = NULL, @ContractId INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo) THROW 50430, N'ไม่พบลูกค้า', 1;
+    IF NULLIF(LTRIM(@Title), N'') IS NULL THROW 50431, N'กรุณาใส่ชื่อสัญญา', 1;
+    IF @StartDate IS NULL OR @EndDate IS NULL OR @EndDate < @StartDate THROW 50432, N'วันสิ้นสุดต้องไม่ก่อนวันเริ่ม', 1;
+    IF @Amount IS NULL OR @Amount < 0 THROW 50433, N'มูลค่าสัญญาต้องไม่ติดลบ', 1;
+    INSERT dbo.Cus_ServiceContract (CustomerNo, Title, StartDate, EndDate, Amount, NextQuote, Note, UpdatedBy)
+    VALUES (@CustomerNo, LTRIM(@Title), @StartDate, @EndDate, @Amount, @NextQuote, NULLIF(LTRIM(@Note), N''), @UserName);
+    SET @ContractId = SCOPE_IDENTITY();
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Cus_EndContract @ContractId INT, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_ServiceContract WHERE ContractId = @ContractId AND IsActive = 1)
+        THROW 50434, N'ไม่พบสัญญาที่ยังใช้งาน', 1;
+    UPDATE dbo.Cus_ServiceContract SET IsActive = 0, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME() WHERE ContractId = @ContractId;
+END;
+GO

@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/recall_api_test.js && node test/quotation_api_test.js && node test/status_api_test.js && node test/account_api_test.js && node test/product_api_test.js && node test/plan_api_test.js && node test/collect_api_test.js && node test/shop_api_test.js",
+    "test": "node test/recall_api_test.js && node test/quotation_api_test.js && node test/status_api_test.js && node test/account_api_test.js && node test/product_api_test.js && node test/plan_api_test.js && node test/collect_api_test.js && node test/shop_api_test.js && node test/close_api_test.js",
     "test:recall": "node test/recall_api_test.js",
     "test:quotation": "node test/quotation_api_test.js",
     "test:status": "node test/status_api_test.js",
@@ -14,7 +14,8 @@
     "test:product": "node test/product_api_test.js",
     "test:plan": "node test/plan_api_test.js",
     "test:collect": "node test/collect_api_test.js",
-    "test:shop": "node test/shop_api_test.js"
+    "test:shop": "node test/shop_api_test.js",
+    "test:close": "node test/close_api_test.js"
   },
   "engines": {
     "node": ">=18"

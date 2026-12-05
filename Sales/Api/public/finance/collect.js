@@ -40,9 +40,15 @@ const tone = { OVER: "k-over", D30: "k-wait", D60: "k-job", LATER: "k-amt" };
 const by = Object.fromEntries(D.forecast.map(x => [x.bucket, x]));
 $("forecast").innerHTML = `<div class="kpis">${order.map(k => { const x = by[k] || { n: 0, amount: 0 }; return `<div class="kpi ${tone[k]}"><div class="l">${BUCKET[k]}</div><div class="v">${money(x.amount)}</div><div class="s">${x.n} ใบ</div></div>`; }).join("")}</div>
   <p class="note">คาดจากใบที่ยังไม่มีเลข RV วันครบกำหนด = วันที่ใบแจ้งหนี้ + เทอมของลูกค้า รวมบรรทัดขายสินค้าที่ยังไม่มีการรับชำระ</p>`;
+const byMonth = {};
+D.receipts.forEach(x => { const m = (x.date || "").slice(0, 7) || "ไม่ทราบเดือน"; if (!byMonth[m]) byMonth[m] = { n: 0, amount: 0 }; byMonth[m].n += 1; byMonth[m].amount += x.amount; });
+const months = Object.keys(byMonth).sort().reverse();
+$("cash").innerHTML = `<div class="panel" style="padding:0"><table><thead><tr><th>เดือนของเลข RV</th><th class="r">จำนวนใบ</th><th class="r">เงินเข้า</th></tr></thead><tbody>`
+  + (months.map(m => `<tr><td>${esc(m)}</td><td class="r">${byMonth[m].n}</td><td class="r">${money(byMonth[m].amount)}</td></tr>`).join("") || `<tr><td colspan="3" class="note">ยังไม่มีเลข RV</td></tr>`)
+  + `</tbody></table></div><p class="note">นับจากใบรับชำระที่ซิงก์แล้วเท่านั้น ยังไม่มีรายการเงินออก จึงยังไม่ใช่งบกระแสเงินสด</p>`;
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
-  ["receipt", "tax", "credit", "forecast"].forEach(id => $(id).style.display = b.dataset.t === id ? "" : "none");
+  ["receipt", "tax", "credit", "forecast", "cash"].forEach(id => $(id).style.display = b.dataset.t === id ? "" : "none");
   location.hash = b.dataset.t;
 });
 const tab = location.hash.slice(1);

@@ -10,16 +10,19 @@ try {
   if (!arRes.ok) throw new Error(ar.error || arRes.status);
   if (!bRes.ok) throw new Error(b.error || bRes.status);
   const F = {}; ar.fields.forEach((f, i) => F[f] = i);
-  const rows = ar.rows.map(r => ({ st: r[F.Status], amount: r[F.Amount], days: r[F.Days] }));
+  const rows = ar.rows.map(r => ({ st: r[F.Status], amount: r[F.Amount], days: r[F.Days], tax: r[F.TaxInvoiceDate] || "" }));
   const pay = ar.payDays || 30;
+  const month = (ar.asof || "").slice(0, 7);
   const open = rows.filter(x => x.st !== "PAID");
   const over = open.filter(x => x.days > pay);
+  const paid = rows.filter(x => x.st === "PAID");
+  const paidMonth = paid.filter(x => x.tax.slice(0, 7) === month);
   const sum = list => list.reduce((a, x) => a + x.amount, 0);
   $("asof").textContent = "ลูกหนี้ ณ " + (ar.asof || "");
   $("kpis").innerHTML = [
     ["ค้างชำระ", money(sum(open)), open.length + " ใบ", "k-wait"],
     ["เกินกำหนด", money(sum(over)), over.length + " ใบ", "k-over"],
-    ["รับแล้ว", money(sum(rows.filter(x => x.st === "PAID"))), rows.filter(x => x.st === "PAID").length + " ใบ", "k-ok"],
+    ["รับเดือนนี้", money(sum(paidMonth)), paidMonth.length + " ใบ · ทั้งก้อน " + money(sum(paid)), "k-ok"],
     ["กำไรสินค้า", money(b.product.gp), "จากรายการที่ขายแล้ว", "k-amt"],
   ].map(([l, v, s, c]) => `<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join("");
   $("won").innerHTML = b.won.map(x => `<tr><td>${esc(x.type)}</td><td class="r">${x.n}</td><td class="r">${money(x.amount)}</td></tr>`).join("");

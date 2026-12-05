@@ -152,7 +152,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ทั้ง 8 ชุด
+npm test                   # อีกหน้าต่าง : ทั้ง 9 ชุด
 npm run test:recall        # เฉพาะ Recall
 npm run test:quotation     # เฉพาะ Quotation
 npm run test:status        # เฉพาะ Status
@@ -161,6 +161,7 @@ npm run test:product       # เฉพาะสินค้า แล้วล�
 npm run test:plan          # ภาพรวม ซ่อม อบรม จัดซื้อ การเงิน แล้วลบข้อมูลทดสอบ
 npm run test:collect       # รับชำระ เครดิต พยากรณ์ และคะแนน KPI (อ่านอย่างเดียว)
 npm run test:shop          # สถานะงานซ่อมและวงเงินเครดิต แล้วคืนค่าเดิม
+npm run test:close         # สัญญารายปีและคำขอตัดหนี้ แล้วลบข้อมูลทดสอบ
 ```
 
 ทดสอบทุก endpoint กับข้อมูลจริงในฐานทดสอบ แล้วคืนข้อมูลเดิมตอนจบ ทำงานเฉพาะฐานที่สร้างจาก TestKit (มี `dbo.zz_TestKit`)

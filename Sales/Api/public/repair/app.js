@@ -14,7 +14,7 @@ const SHOP = [["RECV", "รับเครื่อง"], ["PART", "รออะ
 const shopText = code => (SHOP.find(x => x[0] === code) || [])[1] || "ยังไม่รับเครื่อง";
 function table(list) {
   return `<table><thead><tr><th>QN</th><th>ลูกค้า</th><th>เรื่อง</th><th>สถานะใบ</th><th>สถานะงาน</th><th>กำหนด</th><th class="r">มูลค่า</th><th>Sale</th></tr></thead><tbody>`
-    + (list.map(x => `<tr><td><a href="../quotation/">${esc(x.no)}</a></td><td>${esc(x.cust)}</td><td>${esc(x.subject)}</td><td>${esc(x.stText)}</td><td>${esc(shopText(x.shop))}</td><td>${esc(x.due)}</td><td class="r">${money(x.amount)}</td><td>${esc(x.sale)}</td></tr>`).join("")
+    + (list.map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}">${esc(x.no)}</a></td><td>${esc(x.cust)}</td><td>${esc(x.subject)}</td><td>${esc(x.stText)}</td><td>${esc(shopText(x.shop))}</td><td>${esc(x.due)}</td><td class="r">${money(x.amount)}</td><td>${esc(x.sale)}</td></tr>`).join("")
       || `<tr><td colspan="8" class="note">ไม่มีรายการ</td></tr>`) + `</tbody></table>`;
 }
 function draw() {

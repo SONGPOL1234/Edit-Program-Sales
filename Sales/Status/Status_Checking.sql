@@ -243,3 +243,50 @@ GO
    EXEC dbo.sp_St_Timeline @CalID = N'SEAL00002';
    EXEC dbo.sp_St_SetHold @CalID = N'SEAL00002', @ReceiveNo = N'RN08023/26', @HoldCode = 'PARTS', @UserName = N'lab01';
 */
+
+/* คำขอตัดหนี้สูญ อ้างใบที่ยังไม่ได้รับชำระ ยอดคัดลอกจากใบ ไม่เปลี่ยนสถานะลูกหนี้ที่ซิงก์มา */
+IF OBJECT_ID('dbo.St_WriteOff') IS NULL
+CREATE TABLE dbo.St_WriteOff (
+    WriteOffId   INT IDENTITY PRIMARY KEY,
+    InvoiceNo    NVARCHAR(30)  NOT NULL,
+    CustomerID   NVARCHAR(20)  NULL,
+    CustomerName NVARCHAR(255) NULL,
+    Amount       DECIMAL(18,2) NOT NULL,
+    Reason       NVARCHAR(400) NOT NULL,
+    Status       CHAR(1)       NOT NULL DEFAULT 'P' CHECK (Status IN ('P','X')),
+    RequestedBy  NVARCHAR(100) NULL,
+    RequestedAt  DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_St_ProposeWriteOff
+    @InvoiceNo NVARCHAR(30), @Reason NVARCHAR(400), @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NULLIF(LTRIM(@Reason), N'') IS NULL THROW 50440, N'กรุณาใส่เหตุผล', 1;
+    DECLARE @amt DECIMAL(18,2), @cid NVARCHAR(20), @name NVARCHAR(255), @paid INT, @items INT;
+    SELECT @amt = SUM(ISNULL(UnitPrice, 0)), @cid = MIN(CustomerID), @name = MIN(CustomerName),
+           @items = COUNT(*), @paid = SUM(CASE WHEN TaxInvoiceNo IS NOT NULL THEN 1 ELSE 0 END)
+    FROM dbo.St_ItemTrack
+    WHERE InvoiceNo = @InvoiceNo AND NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL;
+    IF @items IS NULL
+        SELECT @amt = SUM(Qty * UnitPrice), @cid = MIN(CustomerId), @name = MIN(CustomerId),
+               @items = COUNT(*), @paid = 0
+        FROM dbo.Pd_SaleLine WHERE InvoiceNo = @InvoiceNo;
+    IF ISNULL(@items, 0) = 0 THROW 50441, N'ไม่พบใบแจ้งหนี้', 1;
+    IF @paid > 0 THROW 50442, N'เสนอตัดได้เฉพาะใบที่ยังไม่ได้รับชำระ', 1;
+    IF EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE InvoiceNo = @InvoiceNo AND Status = 'P')
+        THROW 50443, N'ใบนี้มีคำขอตัดหนี้ที่ยังไม่ยกเลิก', 1;
+    INSERT dbo.St_WriteOff (InvoiceNo, CustomerID, CustomerName, Amount, Reason, RequestedBy)
+    VALUES (@InvoiceNo, @cid, @name, @amt, LTRIM(@Reason), @UserName);
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_St_CancelWriteOff @WriteOffId INT, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status = 'P')
+        THROW 50444, N'ไม่พบคำขอที่ยังยกเลิกได้', 1;
+    UPDATE dbo.St_WriteOff SET Status = 'X' WHERE WriteOffId = @WriteOffId;
+END;
+GO

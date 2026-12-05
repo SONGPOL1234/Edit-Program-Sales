@@ -16,7 +16,11 @@
   <div class="panel" style="padding:0;overflow:auto"><table><thead><tr>
     <th>ธุรกิจ</th><th class="r">ใบที่ยังเปิด</th><th class="r">มูลค่าที่เปิด</th><th class="r">ได้งาน</th><th class="r">มูลค่าได้งาน</th>
   </tr></thead><tbody id="tbody"></tbody></table></div>
-  <p class="note">กลุ่ม 1 คือ Calibration กลุ่ม 2 คือ Repair, Product, Training ยอดได้งานนับใบที่ได้ PO รับงาน หรือวางบิลแล้ว</p>
+  <h2>ยอดคาดว่าจะได้ PO</h2>
+  <div class="panel" style="padding:0;overflow:auto"><table><thead><tr>
+    <th>เดือน</th><th class="r">จำนวนใบ</th><th class="r">มูลค่า</th>
+  </tr></thead><tbody id="forecast"></tbody></table></div>
+  <p class="note">กลุ่ม 1 คือ Calibration กลุ่ม 2 คือ Repair, Product, Training ยอดได้งานนับใบที่ได้ PO รับงาน หรือวางบิลแล้ว ยอดคาดการณ์มาจากรายการในใบที่สถานะส่งแล้วและมีวันที่คาดว่าจะได้ PO</p>
 </main>
 <script src="app.js"></script>
 </body>

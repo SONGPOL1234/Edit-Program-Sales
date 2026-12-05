@@ -183,4 +183,40 @@ router.post('/credit', wrap(async (req, res) => {
   res.json({ ok: true, cid, limit });
 }));
 
+router.get('/writeoff', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT WriteOffId, InvoiceNo, CustomerID, CustomerName, Amount, Reason, Status,
+           RequestedAt = CONVERT(CHAR(10), RequestedAt, 23), RequestedBy
+    FROM dbo.St_WriteOff
+    ORDER BY CASE WHEN Status = 'P' THEN 0 ELSE 1 END, WriteOffId DESC;
+  `);
+  res.json({
+    rows: q.recordset.map(r => ({
+      id: num(r.WriteOffId), invoice: text(r.InvoiceNo), cid: text(r.CustomerID), name: text(r.CustomerName),
+      amount: Math.round(num(r.Amount) * 100) / 100, reason: text(r.Reason), status: text(r.Status),
+      date: text(r.RequestedAt), by: text(r.RequestedBy),
+    })),
+  });
+}));
+
+router.post('/writeoff', wrap(async (req, res) => {
+  const invoice = str(req.body && req.body.invoice, 30) || bad('กรุณาระบุใบแจ้งหนี้');
+  const reason = str(req.body.reason, 400) || bad('กรุณาใส่เหตุผล');
+  await (await pool()).request()
+    .input('InvoiceNo', sql.NVarChar(30), invoice)
+    .input('Reason', sql.NVarChar(400), reason)
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_St_ProposeWriteOff');
+  res.json({ ok: true });
+}));
+
+router.post('/writeoff-cancel', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'คำขอ', 1);
+  if (id == null) bad('กรุณาระบุคำขอ');
+  await (await pool()).request().input('WriteOffId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_St_CancelWriteOff');
+  res.json({ ok: true });
+}));
+
 module.exports = router;
