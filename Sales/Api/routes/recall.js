@@ -3,6 +3,7 @@
    (ยกเว้นการล้างเลข QN ใหม่ ซึ่ง sp_Rc_UpdateTask ทำไม่ได้)                                         */
 const express = require('express');
 const { sql, pool } = require('../db');
+const { BadRequest, bad, userOf, str, date, inTran, wrap } = require('./util');
 
 const router = express.Router();
 
@@ -10,17 +11,6 @@ const STATUSES = ['OPEN', 'NOTIFIED', 'QUOTED', 'ACCEPTED', 'SCHEDULED', 'CANCEL
 const CHANNELS = ['PHONE', 'EMAIL', 'LINE', 'VISIT', 'OTHER'];
 const RESULTS  = ['INTERESTED', 'REQUEST_QUOTE', 'NOT_READY', 'NO_ANSWER', 'CANCEL'];
 const MODES    = { qn: 'QN', rn: 'RN', item: 'ITEM' };
-const ISO      = /^\d{4}-\d{2}-\d{2}$/;
-
-class BadRequest extends Error {}
-const bad = msg => { throw new BadRequest(msg); };
-
-/* ผู้ใช้งาน : ยังไม่มีระบบ login ใช้ชื่อที่หน้าจอส่งมา ถ้าไม่มี proc ใช้ SUSER_SNAME() ของบัญชีที่รัน API */
-const userOf = req => {
-  let u = String(req.get('X-User') || '');
-  try { u = decodeURIComponent(u); } catch (_) { /* ใช้ค่าเดิม */ }
-  return u.trim().slice(0, 100) || null;
-};
 
 function ids(list) {
   if (!Array.isArray(list) || !list.length) bad('ไม่ได้เลือกเครื่อง');
@@ -29,18 +19,6 @@ function ids(list) {
   if (out.length > 5000) bad('เลือกเครื่องมากเกินไป (สูงสุด 5,000)');
   return out;
 }
-const str = (v, max) => { v = v == null ? '' : String(v).trim(); return v ? v.slice(0, max) : null; };
-const date = (v, name) => { v = str(v, 10); if (v && !ISO.test(v)) bad(`${name} ไม่ถูกต้อง`); return v; };
-
-/* รันใน transaction เดียว ถ้าผิดพลาด rollback ทั้งหมด */
-async function inTran(fn) {
-  const tx = new sql.Transaction(await pool());
-  await tx.begin();
-  try { const r = await fn(tx); await tx.commit(); return r; }
-  catch (e) { try { await tx.rollback(); } catch (_) { /* proc rollback ไปแล้ว */ } throw e; }
-}
-
-const wrap = fn => (req, res, next) => fn(req, res).catch(next);
 
 /* ---------------------------------------------------------------------
    GET /api/recall/data   ข้อมูลทั้งหมดที่หน้าจอใช้ (โหลดครั้งเดียว แล้วกรองในเบราว์เซอร์)
@@ -77,24 +55,25 @@ router.get('/data', wrap(async (req, res) => {
     ORDER BY g.LogID;
 
     SELECT q.NewQNNo, q.SplitMode, q.EndUserName, q.SaleName, q.EstAmount, Created = CONVERT(CHAR(10), q.CreatedAt, 23)
-    FROM dbo.Rc_NewQuotation q WHERE q.QStatus <> 'CANCELLED' ORDER BY q.NewQNNo;
+    FROM dbo.Rc_NewQuotation q WHERE q.QStatus = 'DRAFT' ORDER BY q.NewQNNo;   -- SENT = นำเข้าเป็นใบเสนอราคาจริงในหน้า Quotation List แล้ว
 
     SELECT qi.NewQNNo, qi.RecallID
-    FROM dbo.Rc_NewQuotationItem qi JOIN dbo.Rc_NewQuotation q ON q.NewQNNo = qi.NewQNNo AND q.QStatus <> 'CANCELLED';
+    FROM dbo.Rc_NewQuotationItem qi JOIN dbo.Rc_NewQuotation q ON q.NewQNNo = qi.NewQNNo AND q.QStatus = 'DRAFT';
 
     /* ผู้ติดต่อ : ที่เคยใช้ในงาน Recall (Rc_CustomerContact) + ทะเบียนลูกค้า (Cus_Contact ถ้าติดตั้งแล้ว) */
-    CREATE TABLE #c (Src VARCHAR(3), ContactID INT, CustomerID NVARCHAR(20), ContactName NVARCHAR(150),
+    IF OBJECT_ID('tempdb..#rc_contact') IS NOT NULL DROP TABLE #rc_contact;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+    CREATE TABLE #rc_contact (Src VARCHAR(3), ContactID INT, CustomerID NVARCHAR(20), ContactName NVARCHAR(150),
                      Position NVARCHAR(100), Phone NVARCHAR(100), Email NVARCHAR(200), IsRecall BIT);
-    INSERT #c SELECT 'rc', ContactID, CustomerID, ContactName, Position, Phone, Email, IsRecallContact
+    INSERT #rc_contact SELECT 'rc', ContactID, CustomerID, ContactName, Position, Phone, Email, IsRecallContact
               FROM dbo.Rc_CustomerContact WHERE IsActive = 1 AND CustomerID IS NOT NULL AND ContactName IS NOT NULL;
     IF OBJECT_ID('dbo.Cus_Contact') IS NOT NULL AND COL_LENGTH('dbo.Cus_Party', 'LegacyCustomerID') IS NOT NULL
         EXEC sp_executesql N'
-          INSERT #c SELECT ''cus'', c.ContactID, p.LegacyCustomerID, c.ContactName, c.Position,
+          INSERT #rc_contact SELECT ''cus'', c.ContactID, p.LegacyCustomerID, c.ContactName, c.Position,
                            COALESCE(c.Mobile, c.Phone), c.Email, c.IsRecall
           FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID
           WHERE c.IsActive = 1 AND p.LegacyCustomerID IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM #c x WHERE x.CustomerID = p.LegacyCustomerID AND x.ContactName = c.ContactName);';
-    SELECT * FROM #c ORDER BY CustomerID, IsRecall DESC, CASE Src WHEN 'rc' THEN 0 ELSE 1 END, ContactName;
+            AND NOT EXISTS (SELECT 1 FROM #rc_contact x WHERE x.CustomerID = p.LegacyCustomerID AND x.ContactName = c.ContactName);';
+    SELECT * FROM #rc_contact ORDER BY CustomerID, IsRecall DESC, CASE Src WHEN 'rc' THEN 0 ELSE 1 END, ContactName;
   `);
   const [[{ AsOf }], rows, hist, logs, quotes, qitems, contacts] = q.recordsets;
 
@@ -283,5 +262,5 @@ router.get('/kpi', wrap(async (req, res) => {
   res.json(r.recordset);
 }));
 
-router.BadRequest = BadRequest;
+router.BadRequest = BadRequest;   // เดิม server.js ใช้ตัวนี้ (คงไว้ให้โค้ดอื่นที่อ้างถึง)
 module.exports = router;

@@ -284,12 +284,13 @@ BEGIN
     INSERT dbo.Qt_Quotation (QNNo, CustomerID, CustomerName, InquiryDate, DueDate, QuotationType, Subject, QuoPrice, CurrencyCode, ControlBy,
                              ContactName, ContactTel, QStatus, SourceType, Remarks, CreatedBy, UpdatedBy,
                              Branch, Sender, ApprovedBy, IsReference, RefQNNo, FeeType, Project, PriceValidity, DeliveryTime, DeliverTo,
-                             CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem)
+                             CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem, CustAddress, CustTel, CustEmail)
     SELECT @NewQNNo, CustomerID, CustomerName, CAST(GETDATE() AS DATE), DATEADD(DAY, 30, CAST(GETDATE() AS DATE)), QuotationType, Subject, QuoPrice, CurrencyCode, ControlBy,
            ContactName, ContactTel, 'DRAFT', 'M', NULL, @UserName, @UserName,
            Branch, Sender, ApprovedBy, 1, @FromQNNo, FeeType, Project, PriceValidity, DeliveryTime, DeliverTo,
-           CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem
+           CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem, CustAddress, CustTel, CustEmail
     FROM dbo.Qt_Quotation WHERE QNNo = @FromQNNo;
+    IF @@ROWCOUNT = 0 THROW 50020, N'ไม่พบใบเสนอราคา', 1;
     INSERT dbo.Qt_QuotationItem (QNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, LastPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType)
     SELECT @NewQNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, UnitPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType
     FROM dbo.Qt_QuotationItem WHERE QNNo = @FromQNNo;           -- ไม่คัดลอก RecallID / สถานะ / PO
@@ -489,6 +490,256 @@ BEGIN
 END;
 GO
 
+/* ---------------------------------------------------------------------
+   11) บันทึกจากหน้า Quotation Calibration (Sales/Api) : หัวใบ + รายการ + ต้นทุน ใน transaction เดียว
+       @QNNo NULL = สร้างใบใหม่ (คืนเลขทาง OUTPUT)
+       @HeaderJson : {"CustomerID","CustomerName","QuoteDate","DueDate","ControlBy","FeeType",...}  ชื่อคอลัมน์ตาม Qt_Quotation
+                     QuoteDate = InquiryDate ขณะยังเป็นร่าง / SubmitDate เมื่อส่งแล้ว
+       @LinesJson  : [{"OrigLine","RecallID","Description","Manufacturer","Model","SerialNo","DiscountPct","Qty","UnitPrice",...}]
+                     เรียงตามหน้าจอ  OrigLine = LineNum เดิม (NULL = บรรทัดใหม่)
+                     บรรทัดเดิมเก็บสถานะ / PO / Invoice / เครื่อง Recall ไว้ตามเดิม  ลบได้เฉพาะบรรทัดที่ยังเป็น SUBMIT
+                     บรรทัดใหม่ที่มี RecallID : เติม Cal. ID / RN เดิม / Due จาก Recall และผูก Rc_RecallTask.NewQNNo
+       @CostJson   : Qt_CostDetail (NULL = ไม่แตะ)
+   --------------------------------------------------------------------- */
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_SaveDocument
+    @QNNo NVARCHAR(30) = NULL OUTPUT, @HeaderJson NVARCHAR(MAX), @LinesJson NVARCHAR(MAX),
+    @CostJson NVARCHAR(MAX) = NULL, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISJSON(@HeaderJson) <> 1 OR ISJSON(@LinesJson) <> 1 OR (@CostJson IS NOT NULL AND ISJSON(@CostJson) <> 1)
+        THROW 50300, N'ข้อมูลใบเสนอราคาไม่ถูกต้อง', 1;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE), @msg NVARCHAR(400);
+
+    SELECT * INTO #h FROM OPENJSON(@HeaderJson) WITH (
+        CustomerID NVARCHAR(20), CustomerName NVARCHAR(255), QuoteDate DATE, DueDate DATE, CustomerReqNo NVARCHAR(30),
+        Branch NVARCHAR(50), Sender NVARCHAR(100), ControlBy NVARCHAR(100), ApprovedBy NVARCHAR(100),
+        IsRecall BIT, IsReference BIT, RefQNNo NVARCHAR(30), FeeType NVARCHAR(30), Project NVARCHAR(255), ReferSaleName NVARCHAR(100),
+        PriceValidity NVARCHAR(30), DeliveryTime NVARCHAR(30), DeliverTo NVARCHAR(255),
+        ContactName NVARCHAR(150), ContactTel NVARCHAR(50), CustAddress NVARCHAR(500), CustTel NVARCHAR(100), CustEmail NVARCHAR(150),
+        CustomerRef NVARCHAR(255), CreditTerm VARCHAR(12), TermOfPayment NVARCHAR(50), DiscountPerItem BIT, SpecialDiscount DECIMAL(18,2),
+        CurrencyCode CHAR(3), CustomerReqFile NVARCHAR(500), POFile NVARCHAR(500), RemarkReport NVARCHAR(2000), NoteInItem NVARCHAR(2000));
+
+    SELECT Ord = CONVERT(INT, l.[key]) + 1, j.*
+    INTO #ln
+    FROM OPENJSON(@LinesJson) l
+    CROSS APPLY OPENJSON(l.value) WITH (
+        OrigLine INT, RecallID INT, Description NVARCHAR(255), Manufacturer NVARCHAR(100), Model NVARCHAR(100), SerialNo NVARCHAR(100),
+        DiscountPct DECIMAL(5,2), Qty DECIMAL(18,2), UnitPrice DECIMAL(18,2), LastPrice DECIMAL(18,2),
+        TISI VARCHAR(10), ANAB VARCHAR(10), ItemType NVARCHAR(30), CertType NVARCHAR(20)) j;
+
+    IF NOT EXISTS (SELECT 1 FROM #h WHERE NULLIF(LTRIM(CustomerName), N'') IS NOT NULL) THROW 50010, N'กรุณาระบุลูกค้า', 1;
+    IF NOT EXISTS (SELECT 1 FROM #h WHERE NULLIF(LTRIM(ControlBy), N'') IS NOT NULL)    THROW 50303, N'กรุณาเลือก Quote By', 1;
+    IF NOT EXISTS (SELECT 1 FROM #ln) THROW 50304, N'ยังไม่มีรายการในแท็บ Calculation Items', 1;
+    IF EXISTS (SELECT 1 FROM #ln WHERE ISNULL(Qty, 1) <= 0 OR ISNULL(UnitPrice, 0) < 0 OR ISNULL(DiscountPct, 0) NOT BETWEEN 0 AND 100)
+        THROW 50305, N'จำนวนต้องมากกว่า 0 ราคาต้องไม่ติดลบ และส่วนลดอยู่ระหว่าง 0-100%', 1;
+    IF EXISTS (SELECT OrigLine FROM #ln WHERE OrigLine IS NOT NULL GROUP BY OrigLine HAVING COUNT(*) > 1)
+        THROW 50306, N'รายการซ้ำกัน กรุณาเปิดใบใหม่แล้วแก้อีกครั้ง', 1;
+
+    BEGIN TRAN;
+    DECLARE @old VARCHAR(12), @isNew BIT = 0;
+    IF @QNNo IS NULL
+    BEGIN
+        EXEC dbo.sp_Qt_NextNo @QNNo = @QNNo OUTPUT;
+        INSERT dbo.Qt_Quotation (QNNo, CustomerName, QStatus, SourceType, CreatedBy, UpdatedBy)
+        SELECT @QNNo, CustomerName, 'DRAFT', 'M', @UserName, @UserName FROM #h;
+        INSERT dbo.Qt_StatusHist (QNNo, ToStatus, Note, ChangedBy) VALUES (@QNNo, 'DRAFT', N'สร้างใบเสนอราคา', @UserName);
+        SET @isNew = 1;
+    END;
+    SELECT @old = QStatus FROM dbo.Qt_Quotation WITH (UPDLOCK, HOLDLOCK) WHERE QNNo = @QNNo;
+    IF @old IS NULL THROW 50020, N'ไม่พบใบเสนอราคา', 1;
+
+    SELECT * INTO #old FROM dbo.Qt_QuotationItem WHERE QNNo = @QNNo;
+
+    IF EXISTS (SELECT 1 FROM #ln n WHERE n.OrigLine IS NOT NULL AND NOT EXISTS (SELECT 1 FROM #old o WHERE o.LineNum = n.OrigLine))
+        THROW 50306, N'รายการในใบนี้ถูกแก้จากที่อื่นระหว่างแก้ไข กรุณาเปิดใบใหม่แล้วแก้อีกครั้ง', 1;
+    IF EXISTS (SELECT 1 FROM #old o WHERE o.LineStatus <> 'SUBMIT' AND NOT EXISTS (SELECT 1 FROM #ln n WHERE n.OrigLine = o.LineNum))
+        THROW 50307, N'ลบรายการที่ได้ PO / รับเครื่อง / ไม่ได้งาน / ยกเลิกแล้วไม่ได้ ให้เปลี่ยนสถานะในแท็บ Status แทน', 1;
+    IF EXISTS (SELECT 1 FROM #ln n WHERE n.OrigLine IS NULL AND n.RecallID IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM dbo.Rc_RecallTask t WHERE t.RecallID = n.RecallID AND t.RecallStatus NOT IN ('RECEIVED','CANCELLED')))
+        THROW 50308, N'มีเครื่องจาก Recall ที่ปิดงานแล้วหรือไม่พบในระบบ', 1;
+    SELECT TOP 1 @msg = N'เครื่อง ' + ISNULL(e.CalID, N'') + N' อยู่ในใบเสนอราคา ' + qi.QNNo + N' แล้ว'
+    FROM #ln n
+    JOIN dbo.Qt_QuotationItem qi ON qi.RecallID = n.RecallID AND qi.QNNo <> @QNNo
+    JOIN dbo.Qt_Quotation q ON q.QNNo = qi.QNNo AND q.QStatus NOT IN ('LOST','CANCELLED')
+    LEFT JOIN dbo.Rc_RecallTask t ON t.RecallID = n.RecallID LEFT JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
+    WHERE n.OrigLine IS NULL;
+    IF @msg IS NOT NULL THROW 50309, @msg, 1;
+    IF EXISTS (SELECT r FROM (SELECT r = COALESCE(o.RecallID, CASE WHEN n.OrigLine IS NULL THEN n.RecallID END)
+                              FROM #ln n LEFT JOIN #old o ON o.LineNum = n.OrigLine) x
+               WHERE r IS NOT NULL GROUP BY r HAVING COUNT(*) > 1)
+        THROW 50309, N'มีเครื่องจาก Recall ซ้ำในใบเดียวกัน', 1;
+
+    DELETE dbo.Qt_QuotationItem WHERE QNNo = @QNNo;
+    INSERT dbo.Qt_QuotationItem (QNNo, LineNum, EquipmentID, RecallID, CalID, Description, SerialNo, OldReceiveNo, OldQNNo, DueDate,
+                                 UnitPrice, NewReceiveNo, Manufacturer, Model, Qty, DiscountPct, LastPrice, TISI, ANAB, ItemType, CertType,
+                                 LineStatus, PONo, PODate, ForecastDate, InvoiceNo, InvoiceDate, LostReasonCode, LineUpdatedAt)
+    SELECT @QNNo, n.Ord,
+           COALESCE(o.EquipmentID, r.EquipmentID), COALESCE(o.RecallID, r.RecallID), COALESCE(o.CalID, r.CalID),
+           n.Description, n.SerialNo, COALESCE(o.OldReceiveNo, r.LastReceiveNo), COALESCE(o.OldQNNo, r.LastQNNo), COALESCE(o.DueDate, r.DueDate),
+           ISNULL(n.UnitPrice, 0), o.NewReceiveNo, n.Manufacturer, n.Model, ISNULL(n.Qty, 1), ISNULL(n.DiscountPct, 0), n.LastPrice,
+           n.TISI, n.ANAB, n.ItemType, n.CertType,
+           ISNULL(o.LineStatus, 'SUBMIT'), o.PONo, o.PODate, o.ForecastDate, o.InvoiceNo, o.InvoiceDate, o.LostReasonCode, o.LineUpdatedAt
+    FROM #ln n
+    LEFT JOIN #old o ON o.LineNum = n.OrigLine
+    LEFT JOIN dbo.v_Rc_RecallList r ON n.OrigLine IS NULL AND r.RecallID = n.RecallID;
+
+    /* งาน Recall : เครื่องที่เอาออกจากใบ -> ล้างเลข QN ใหม่ / เครื่องที่เพิ่มเข้าใบ -> ผูกเลข QN (ใบที่ส่งแล้ว = QUOTED) */
+    UPDATE t SET NewQNNo = NULL,
+           RecallStatus = CASE WHEN t.RecallStatus IN ('QUOTED','ACCEPTED','SCHEDULED')
+                               THEN CASE WHEN t.DueDate < @today THEN 'OVERDUE' ELSE 'OPEN' END ELSE t.RecallStatus END,
+           UpdatedAt = SYSDATETIME()
+    FROM dbo.Rc_RecallTask t
+    WHERE t.NewQNNo = @QNNo
+      AND t.RecallID IN (SELECT RecallID FROM #old WHERE RecallID IS NOT NULL)
+      AND t.RecallID NOT IN (SELECT RecallID FROM dbo.Qt_QuotationItem WHERE QNNo = @QNNo AND RecallID IS NOT NULL);
+    UPDATE t SET NewQNNo = @QNNo,
+           RecallStatus = CASE WHEN @old <> 'DRAFT' AND t.RecallStatus IN ('OPEN','NOTIFIED','OVERDUE') THEN 'QUOTED' ELSE t.RecallStatus END,
+           UpdatedAt = SYSDATETIME()
+    FROM dbo.Rc_RecallTask t
+    JOIN dbo.Qt_QuotationItem i ON i.RecallID = t.RecallID AND i.QNNo = @QNNo
+    WHERE ISNULL(t.NewQNNo, N'') <> @QNNo AND t.RecallStatus NOT IN ('RECEIVED','CANCELLED');
+
+    UPDATE q SET
+        CustomerID = NULLIF(h.CustomerID, N''), CustomerName = h.CustomerName,
+        InquiryDate = CASE WHEN q.QStatus = 'DRAFT' THEN ISNULL(h.QuoteDate, ISNULL(q.InquiryDate, @today)) ELSE q.InquiryDate END,
+        SubmitDate  = CASE WHEN q.QStatus = 'DRAFT' THEN q.SubmitDate ELSE ISNULL(h.QuoteDate, q.SubmitDate) END,
+        DueDate     = ISNULL(h.DueDate, DATEADD(DAY, 30, ISNULL(h.QuoteDate, @today))),
+        QuotationType = CASE h.FeeType WHEN N'Repair Fee' THEN N'Repair' WHEN N'Training Fee' THEN N'Training'
+                                       WHEN N'Product Sale' THEN N'Product' WHEN N'Rental Fee' THEN N'Rental' ELSE N'Calibration' END,
+        Subject = ISNULL(NULLIF(h.FeeType, N''), N'Calibration Fee'), FeeType = NULLIF(h.FeeType, N''),
+        QuoPrice = ISNULL((SELECT SUM(LineTotal) FROM dbo.Qt_QuotationItem WHERE QNNo = @QNNo), 0) - ISNULL(h.SpecialDiscount, 0),
+        CurrencyCode = ISNULL(NULLIF(h.CurrencyCode, ''), 'THB'), ControlBy = h.ControlBy,
+        ContactName = NULLIF(h.ContactName, N''), ContactTel = NULLIF(h.ContactTel, N''),
+        SourceType = CASE WHEN h.IsRecall = 1 OR EXISTS (SELECT 1 FROM dbo.Qt_QuotationItem WHERE QNNo = @QNNo AND RecallID IS NOT NULL) THEN 'R' ELSE 'M' END,
+        CustomerReqNo = NULLIF(h.CustomerReqNo, N''), Branch = h.Branch, Sender = h.Sender, ApprovedBy = h.ApprovedBy,
+        IsReference = ISNULL(h.IsReference, 0), RefQNNo = CASE WHEN h.IsReference = 1 THEN NULLIF(h.RefQNNo, N'') END,
+        Project = h.Project, PriceValidity = h.PriceValidity, DeliveryTime = h.DeliveryTime, DeliverTo = h.DeliverTo,
+        CustomerRef = NULLIF(h.CustomerRef, N''), CreditTerm = h.CreditTerm, TermOfPayment = h.TermOfPayment,
+        DiscountPerItem = ISNULL(h.DiscountPerItem, 1), SpecialDiscount = ISNULL(h.SpecialDiscount, 0),
+        CustomerReqFile = NULLIF(h.CustomerReqFile, N''), POFile = NULLIF(h.POFile, N''),
+        RemarkReport = NULLIF(h.RemarkReport, N''), NoteInItem = NULLIF(h.NoteInItem, N''),
+        CustAddress = NULLIF(h.CustAddress, N''), CustTel = NULLIF(h.CustTel, N''), CustEmail = NULLIF(h.CustEmail, N''),
+        UpdatedBy = @UserName, UpdatedAt = SYSDATETIME()
+    FROM dbo.Qt_Quotation q CROSS JOIN #h h
+    WHERE q.QNNo = @QNNo;
+
+    /* ผู้แนะนำงาน (คอลัมน์จาก Sales_KPI.sql) ต้องไม่ใช่ Quote By */
+    IF COL_LENGTH('dbo.Qt_Quotation', 'ReferSaleName') IS NOT NULL
+    BEGIN
+        DECLARE @refer NVARCHAR(100) = (SELECT NULLIF(ReferSaleName, N'') FROM #h);
+        EXEC sys.sp_executesql N'UPDATE dbo.Qt_Quotation SET ReferSaleName = NULLIF(@r, ControlBy) WHERE QNNo = @no',
+             N'@r NVARCHAR(100), @no NVARCHAR(30)', @r = @refer, @no = @QNNo;
+    END;
+
+    IF @CostJson IS NOT NULL
+        MERGE dbo.Qt_CostDetail AS t
+        USING (SELECT * FROM OPENJSON(@CostJson) WITH (
+                   OnSiteDate DATE, OnSiteArea NVARCHAR(255), EngCostPerDay DECIMAL(18,2), EngStaff INT, LeadCostPerDay DECIMAL(18,2), LeadStaff INT,
+                   OilPerKm DECIMAL(18,2), Km INT, Transport NVARCHAR(255), TransCostPerTrip DECIMAL(18,2), Trips INT,
+                   Hotel NVARCHAR(255), HotelCostPerNight DECIMAL(18,2), Rooms INT, ComPct DECIMAL(5,2), SubContract DECIMAL(18,2),
+                   OthersCal DECIMAL(18,2), RemarkCal NVARCHAR(1000), ProdCost DECIMAL(18,2), ProdComPct DECIMAL(5,2),
+                   ProdTaxVat DECIMAL(18,2), ProdOthers DECIMAL(18,2), RemarkProd NVARCHAR(1000))) AS s
+        ON t.QNNo = @QNNo
+        WHEN MATCHED THEN UPDATE SET
+            OnSiteDate = s.OnSiteDate, OnSiteArea = s.OnSiteArea, EngCostPerDay = ISNULL(s.EngCostPerDay, 0), EngStaff = ISNULL(s.EngStaff, 0),
+            LeadCostPerDay = ISNULL(s.LeadCostPerDay, 0), LeadStaff = ISNULL(s.LeadStaff, 0), OilPerKm = ISNULL(s.OilPerKm, 0), Km = ISNULL(s.Km, 0),
+            Transport = s.Transport, TransCostPerTrip = ISNULL(s.TransCostPerTrip, 0), Trips = ISNULL(s.Trips, 0),
+            Hotel = s.Hotel, HotelCostPerNight = ISNULL(s.HotelCostPerNight, 0), Rooms = ISNULL(s.Rooms, 0),
+            ComPct = ISNULL(s.ComPct, 0), SubContract = ISNULL(s.SubContract, 0), OthersCal = ISNULL(s.OthersCal, 0), RemarkCal = s.RemarkCal,
+            ProdCost = ISNULL(s.ProdCost, 0), ProdComPct = ISNULL(s.ProdComPct, 0), ProdTaxVat = ISNULL(s.ProdTaxVat, 0),
+            ProdOthers = ISNULL(s.ProdOthers, 0), RemarkProd = s.RemarkProd
+        WHEN NOT MATCHED THEN INSERT (QNNo, OnSiteDate, OnSiteArea, EngCostPerDay, EngStaff, LeadCostPerDay, LeadStaff, OilPerKm, Km,
+                Transport, TransCostPerTrip, Trips, Hotel, HotelCostPerNight, Rooms, ComPct, SubContract, OthersCal, RemarkCal,
+                ProdCost, ProdComPct, ProdTaxVat, ProdOthers, RemarkProd)
+            VALUES (@QNNo, s.OnSiteDate, s.OnSiteArea, ISNULL(s.EngCostPerDay, 0), ISNULL(s.EngStaff, 0), ISNULL(s.LeadCostPerDay, 0), ISNULL(s.LeadStaff, 0),
+                ISNULL(s.OilPerKm, 0), ISNULL(s.Km, 0), s.Transport, ISNULL(s.TransCostPerTrip, 0), ISNULL(s.Trips, 0), s.Hotel,
+                ISNULL(s.HotelCostPerNight, 0), ISNULL(s.Rooms, 0), ISNULL(s.ComPct, 0), ISNULL(s.SubContract, 0), ISNULL(s.OthersCal, 0), s.RemarkCal,
+                ISNULL(s.ProdCost, 0), ISNULL(s.ProdComPct, 0), ISNULL(s.ProdTaxVat, 0), ISNULL(s.ProdOthers, 0), s.RemarkProd);
+
+    IF @isNew = 0
+        INSERT dbo.Qt_StatusHist (QNNo, FromStatus, ToStatus, Note, ChangedBy)
+        SELECT QNNo, QStatus, QStatus,
+               N'แก้ไขใบเสนอราคา · ' + CONVERT(NVARCHAR(10), (SELECT COUNT(*) FROM #ln)) + N' รายการ · ' + FORMAT(QuoPrice, 'N2'), @UserName
+        FROM dbo.Qt_Quotation WHERE QNNo = @QNNo;
+    COMMIT;
+END;
+GO
+
+/* ลบใบร่าง : เฉพาะใบที่สร้างในระบบใหม่ ยังเป็น DRAFT และยังไม่ส่งลูกค้า  ใบอื่นให้เปลี่ยนสถานะเป็น CANCELLED */
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_DeleteDraft @QNNo NVARCHAR(30), @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    BEGIN TRAN;
+    DECLARE @st VARCHAR(12), @sub DATE, @by NVARCHAR(100);
+    SELECT @st = QStatus, @sub = SubmitDate, @by = CreatedBy FROM dbo.Qt_Quotation WITH (UPDLOCK, HOLDLOCK) WHERE QNNo = @QNNo;
+    IF @st IS NULL THROW 50020, N'ไม่พบใบเสนอราคา', 1;
+    IF @st <> 'DRAFT' OR @sub IS NOT NULL OR @by = N'CalLAB'
+        THROW 50310, N'ลบได้เฉพาะใบร่างที่ยังไม่ส่งลูกค้าและสร้างในระบบใหม่ ใบอื่นให้เปลี่ยนสถานะเป็น "ยกเลิก" แทน', 1;
+
+    UPDATE dbo.Rc_RecallTask SET NewQNNo = NULL, UpdatedAt = SYSDATETIME() WHERE NewQNNo = @QNNo;
+    DELETE dbo.Qt_FollowUpLog       WHERE QNNo = @QNNo;
+    DELETE dbo.Qt_QuotationRevision WHERE QNNo = @QNNo;
+    DELETE dbo.Qt_CostDetail        WHERE QNNo = @QNNo;
+    DELETE dbo.Qt_QuotationItem     WHERE QNNo = @QNNo;
+    DELETE dbo.Qt_QuotationRN       WHERE QNNo = @QNNo;
+    DELETE dbo.Qt_StatusHist        WHERE QNNo = @QNNo;
+    IF OBJECT_ID('dbo.Kpi_QuotationBizSplit') IS NOT NULL
+        EXEC sys.sp_executesql N'DELETE dbo.Kpi_QuotationBizSplit WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
+    IF OBJECT_ID('dbo.Qt_ContractReview') IS NOT NULL
+        EXEC sys.sp_executesql N'DELETE dbo.Qt_ContractReview WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
+    DELETE dbo.Qt_Quotation WHERE QNNo = @QNNo;
+    COMMIT;
+END;
+GO
+
+/* ตั้งค่าแบบฟอร์มใบเสนอราคา (ปุ่ม "ตั้งค่าแบบฟอร์มใบเสนอราคา")
+   @Json : {"CompanyNameTh","CompanyNameEn","AddressText","TelText","TaxID","VatRate","IntroText","POMailText","ChequeText",
+            "ApproverName","ApproverTitle","FormNo","SaleMobiles":[{"SaleName","MobileNo"}]}
+   @LogoMode : KEEP / SET (ใช้ @Logo) / CLEAR (กลับไปใช้โลโก้มาตรฐาน)
+   เบอร์มือถือ Sale : ชุดที่ส่งมาแทนของเดิมทั้งหมด  เขียนทั้ง Qt_SaleProfile และทะเบียน Kpi_SalesPerson (ถ้ามี) */
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_SaveFormSetting
+    @Json NVARCHAR(MAX), @Logo VARBINARY(MAX) = NULL, @LogoMode VARCHAR(5) = 'KEEP', @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISJSON(@Json) <> 1 THROW 50320, N'ข้อมูลแบบฟอร์มไม่ถูกต้อง', 1;
+    SELECT * INTO #f FROM OPENJSON(@Json) WITH (
+        CompanyNameTh NVARCHAR(200), CompanyNameEn NVARCHAR(200), AddressText NVARCHAR(500), TelText NVARCHAR(100), TaxID VARCHAR(20),
+        VatRate DECIMAL(5,2), IntroText NVARCHAR(500), POMailText NVARCHAR(500), ChequeText NVARCHAR(500),
+        ApproverName NVARCHAR(100), ApproverTitle NVARCHAR(100), FormNo NVARCHAR(30));
+    SELECT SaleName = LTRIM(RTRIM(SaleName)), MobileNo = NULLIF(LTRIM(RTRIM(MobileNo)), N'')
+    INTO #m FROM OPENJSON(@Json, '$.SaleMobiles') WITH (SaleName NVARCHAR(100), MobileNo NVARCHAR(30))
+    WHERE NULLIF(LTRIM(SaleName), N'') IS NOT NULL;
+    IF EXISTS (SELECT SaleName FROM #m GROUP BY SaleName HAVING COUNT(*) > 1) THROW 50321, N'ชื่อ Sale ในรายการเบอร์มือถือซ้ำกัน', 1;
+    IF EXISTS (SELECT 1 FROM #f WHERE NULLIF(LTRIM(CompanyNameTh), N'') IS NULL) THROW 50322, N'กรุณาใส่ชื่อบริษัท (ไทย)', 1;
+    IF EXISTS (SELECT 1 FROM #f WHERE VatRate NOT BETWEEN 0 AND 100) THROW 50323, N'VAT ต้องอยู่ระหว่าง 0-100%', 1;
+
+    BEGIN TRAN;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Qt_FormSetting WHERE SettingID = 1)
+        INSERT dbo.Qt_FormSetting (SettingID, CompanyNameTh) SELECT 1, CompanyNameTh FROM #f;
+    UPDATE s SET CompanyNameTh = f.CompanyNameTh, CompanyNameEn = f.CompanyNameEn, AddressText = f.AddressText, TelText = f.TelText,
+           TaxID = f.TaxID, VatRate = ISNULL(f.VatRate, s.VatRate), IntroText = ISNULL(f.IntroText, s.IntroText),
+           POMailText = f.POMailText, ChequeText = f.ChequeText, ApproverName = f.ApproverName, ApproverTitle = f.ApproverTitle, FormNo = f.FormNo,
+           LogoImage = CASE @LogoMode WHEN 'SET' THEN @Logo WHEN 'CLEAR' THEN NULL ELSE s.LogoImage END
+    FROM dbo.Qt_FormSetting s CROSS JOIN #f f WHERE s.SettingID = 1;
+
+    MERGE dbo.Qt_SaleProfile AS t
+    USING #m AS m ON t.SaleName = m.SaleName
+    WHEN MATCHED THEN UPDATE SET MobileNo = m.MobileNo
+    WHEN NOT MATCHED BY TARGET THEN INSERT (SaleName, MobileNo) VALUES (m.SaleName, m.MobileNo)
+    WHEN NOT MATCHED BY SOURCE AND t.MobileNo IS NOT NULL THEN UPDATE SET MobileNo = NULL;
+
+    IF OBJECT_ID('dbo.Kpi_SalesPerson') IS NOT NULL
+        EXEC sys.sp_executesql N'
+        UPDATE p SET MobileNo = m.MobileNo, UpdatedAt = SYSDATETIME()
+        FROM dbo.Kpi_SalesPerson p LEFT JOIN #m m ON m.SaleName = p.SaleName
+        WHERE EXISTS (SELECT p.MobileNo EXCEPT SELECT m.MobileNo);';
+    COMMIT;
+END;
+GO
+
 /* ตัวอย่าง
    EXEC dbo.sp_Qt_RecallCandidates @CustomerID = N'CUS00966';
    EXEC dbo.sp_Qt_AddRecallLines @QNNo = N'QN12963/26', @RecallIDs = '101,102,103', @UserName = N'Ms. Nuttiya';
@@ -496,6 +747,7 @@ GO
    EXEC dbo.sp_Qt_UpdateLines @QNNo = N'QN12701/26', @LineNums = '2', @LineStatus = 'LOST', @ReasonCode = 'PRICE';
    EXEC dbo.sp_Qt_NewRevision @QNNo = N'QN12701/26', @UserName = N'Ms. Nattaya';
    EXEC dbo.sp_Qt_CopyQuotation @FromQNNo = N'QN12701/26';
+   EXEC dbo.sp_Qt_DeleteDraft @QNNo = N'QN00010/26';                 -- เฉพาะร่างที่ยังไม่ส่ง
    SELECT * FROM dbo.v_Qt_MarginPct WHERE BelowTarget = 1;
    SELECT ControlBy, ForecastMonth, SUM(ForecastValue) FROM dbo.v_Qt_Forecast GROUP BY ControlBy, ForecastMonth;
    EXEC dbo.sp_Qt_PrintForm @QNNo = N'QN00008/26';

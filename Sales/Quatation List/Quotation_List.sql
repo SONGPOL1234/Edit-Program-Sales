@@ -289,7 +289,7 @@ GO
    SP : สร้างใบเสนอราคาจากงาน Recall + เติมข้อมูลอัตโนมัติ
    @SplitMode  ALL = รวมเป็น 1 ใบ / QN = 1 ใบต่อ QN เดิม / RN = 1 ใบต่อ RN เดิม / ITEM = ใบละเครื่อง
    เติมให้: CustomerID, CustomerName, ControlBy (Sale ที่ดูแลเครื่องมากที่สุด),
-            QuoPrice (ผลรวมราคาครั้งก่อน), Subject (เดือนที่ครบกำหนด), Remarks (RN เดิม)
+            QuoPrice (ผลรวมราคาครั้งก่อน), Subject = Calibration Fee, Remarks (เดือนที่ครบกำหนด + RN เดิม)
    ===================================================================== */
 CREATE OR ALTER PROCEDURE dbo.sp_Qt_CreateFromRecall
     @RecallIDs  NVARCHAR(MAX),
@@ -332,14 +332,15 @@ BEGIN
                                  QuoPrice, ControlBy, QStatus, SourceType, SplitMode, Remarks, CreatedBy, UpdatedBy)
         SELECT @no, MAX(i.CustomerID), MAX(i.EndUserName), CAST(GETDATE() AS DATE), DATEADD(DAY, 30, CAST(GETDATE() AS DATE)),
                N'Calibration',
-               N'Calibration Fee - Recall ' + FORMAT(MIN(i.DueDate), 'MMM yy') +
-                   CASE WHEN FORMAT(MIN(i.DueDate),'yyyyMM') <> FORMAT(MAX(i.DueDate),'yyyyMM') THEN N' - ' + FORMAT(MAX(i.DueDate), 'MMM yy') ELSE N'' END +
-                   N' (' + CONVERT(NVARCHAR(10), COUNT(*)) + N' เครื่อง)',
+               N'Calibration Fee',      -- ต้องเป็นค่าใน CL_SalesSubject ไม่อย่างนั้น KPI / Sales Dashboard ไม่นับใบนี้
                SUM(i.ItemPrice),
                (SELECT TOP 1 i2.SaleName FROM #it i2 WHERE i2.GroupKey = @k AND i2.SaleName IS NOT NULL
                 GROUP BY i2.SaleName ORDER BY COUNT(*) DESC),
                'DRAFT', 'R', @SplitMode,
-               N'ออกจาก Recall: RN เดิม ' + STUFF((SELECT DISTINCT N', ' + i3.LastReceiveNo FROM #it i3 WHERE i3.GroupKey = @k FOR XML PATH('')), 1, 2, ''),
+               LEFT(N'Recall ' + FORMAT(MIN(i.DueDate), 'MMM yy') +
+                   CASE WHEN FORMAT(MIN(i.DueDate),'yyyyMM') <> FORMAT(MAX(i.DueDate),'yyyyMM') THEN N' - ' + FORMAT(MAX(i.DueDate), 'MMM yy') ELSE N'' END +
+                   N' (' + CONVERT(NVARCHAR(10), COUNT(*)) + N' เครื่อง) · ออกจาก Recall: RN เดิม ' +
+                   STUFF((SELECT DISTINCT N', ' + i3.LastReceiveNo FROM #it i3 WHERE i3.GroupKey = @k FOR XML PATH('')), 1, 2, ''), 1000),
                @CreatedBy, @CreatedBy
         FROM #it i WHERE i.GroupKey = @k;
 
@@ -362,6 +363,32 @@ BEGIN
     COMMIT;
 
     SELECT l.* FROM dbo.v_Qt_QuotationList l JOIN #q q ON q.QNNo = l.QNNo ORDER BY l.QNNo;
+END;
+GO
+
+/* =====================================================================
+   SP : นำเข้าใบเสนอราคาร่างที่สร้างในหน้า Recall (Rc_NewQuotation) เป็นใบเสนอราคาจริง
+   ใช้เครื่องชุดเดียวกับร่าง สร้างผ่าน sp_Qt_CreateFromRecall แล้วตั้งร่างเป็น SENT (หายจากรายการร่างในหน้า Recall)
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_ImportRecallDraft @NewQNNo NVARCHAR(30), @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @mode VARCHAR(4), @ids NVARCHAR(MAX);
+    SELECT @mode = SplitMode FROM dbo.Rc_NewQuotation WHERE NewQNNo = @NewQNNo AND QStatus = 'DRAFT';
+    IF @mode IS NULL THROW 50030, N'ไม่พบใบร่างจากหน้า Recall หรือนำเข้าไปแล้ว', 1;
+    SET @ids = STUFF((SELECT N',' + CONVERT(NVARCHAR(12), RecallID) FROM dbo.Rc_NewQuotationItem
+                      WHERE NewQNNo = @NewQNNo FOR XML PATH('')), 1, 1, N'');
+
+    BEGIN TRAN;
+    EXEC dbo.sp_Qt_CreateFromRecall @RecallIDs = @ids, @SplitMode = @mode, @CreatedBy = @UserName;   -- คืนใบที่สร้างให้ผู้เรียก
+    UPDATE q SET Remarks = LEFT(ISNULL(q.Remarks + N' · ', N'') + N'ร่าง Recall ' + @NewQNNo, 1000)
+    FROM dbo.Qt_Quotation q
+    WHERE q.QStatus = 'DRAFT' AND q.SourceType = 'R'
+      AND q.QNNo IN (SELECT t.NewQNNo FROM dbo.Rc_RecallTask t JOIN dbo.Rc_NewQuotationItem qi ON qi.RecallID = t.RecallID
+                     WHERE qi.NewQNNo = @NewQNNo);
+    UPDATE dbo.Rc_NewQuotation SET QStatus = 'SENT' WHERE NewQNNo = @NewQNNo;
+    COMMIT;
 END;
 GO
 
@@ -461,6 +488,30 @@ BEGIN
 
     IF @ReceiveNo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Qt_QuotationRN WHERE QNNo = @QNNo AND ReceiveNo = @ReceiveNo)
         INSERT dbo.Qt_QuotationRN (QNNo, ReceiveNo, RecDate) VALUES (@QNNo, @ReceiveNo, CAST(GETDATE() AS DATE));
+
+    /* สถานะรายบรรทัด (Quotation_Calibration.sql) ให้ตรงกับหัวใบ  ไม่อย่างนั้น sp_Qt_SyncHeaderStatus จะคำนวณหัวใบกลับเป็นค่าเดิม
+       บรรทัดที่ออก Invoice แล้วไม่เปลี่ยน · ใช้ dynamic SQL เพราะคอลัมน์ LineStatus เพิ่มในสคริปต์ที่รันทีหลัง */
+    IF COL_LENGTH('dbo.Qt_QuotationItem', 'LineStatus') IS NOT NULL
+        EXEC sys.sp_executesql N'
+        UPDATE i SET
+            LineStatus = CASE @s WHEN ''PO_RECEIVED'' THEN ''PO'' WHEN ''JOB_RECEIVED'' THEN ''JOB'' WHEN ''LOST'' THEN ''LOST''
+                                 WHEN ''CANCELLED'' THEN ''CANCEL'' ELSE ''SUBMIT'' END,
+            PONo   = CASE WHEN @s IN (''PO_RECEIVED'',''JOB_RECEIVED'') THEN ISNULL(i.PONo, q.PONo) ELSE i.PONo END,
+            PODate = CASE WHEN @s IN (''PO_RECEIVED'',''JOB_RECEIVED'') THEN ISNULL(i.PODate, q.PODate) ELSE i.PODate END,
+            NewReceiveNo   = CASE WHEN @s = ''JOB_RECEIVED'' THEN ISNULL(i.NewReceiveNo, @rn) ELSE i.NewReceiveNo END,
+            LostReasonCode = CASE WHEN @s = ''LOST'' THEN @reason ELSE i.LostReasonCode END,
+            LineUpdatedAt  = SYSDATETIME()
+        FROM dbo.Qt_QuotationItem i JOIN dbo.Qt_Quotation q ON q.QNNo = i.QNNo
+        WHERE i.QNNo = @no
+          AND i.LineStatus IN (SELECT value FROM STRING_SPLIT(CASE @s
+                WHEN ''PO_RECEIVED''  THEN ''SUBMIT''
+                WHEN ''JOB_RECEIVED'' THEN ''SUBMIT,PO''
+                WHEN ''LOST''         THEN ''SUBMIT,PO''
+                WHEN ''CANCELLED''    THEN ''SUBMIT,PO''
+                WHEN ''WAIT_PO''      THEN ''PO,LOST,CANCEL''
+                WHEN ''DRAFT''        THEN ''PO,LOST,CANCEL'' ELSE '''' END, '',''));',
+            N'@no NVARCHAR(30), @s VARCHAR(12), @rn NVARCHAR(30), @reason VARCHAR(20)',
+            @no = @QNNo, @s = @NewStatus, @rn = @ReceiveNo, @reason = @ReasonCode;
 
     INSERT dbo.Qt_StatusHist (QNNo, FromStatus, ToStatus, Note, ChangedBy)
     VALUES (@QNNo, @old, @NewStatus,
