@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibration Recall</title>
+<style>
+:root{
+  --bg:#f4f6f9; --panel:#fff; --line:#dde3ea; --text:#1f2933; --muted:#66788a;
+  --brand:#1f4e8c; --brand2:#2f6fbf;
+  --over:#c62828; --overbg:#fdecea; --d30:#e65100; --d30bg:#fff3e0;
+  --d60:#b28704; --d60bg:#fff8db; --d90:#2e7d32; --d90bg:#e8f5e9;
+  --done:#546e7a; --donebg:#eceff1; --info:#1565c0; --infobg:#e3f2fd;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Tahoma,"Leelawadee UI",sans-serif;font-size:13px;background:var(--bg);color:var(--text)}
+header{background:linear-gradient(90deg,var(--brand),var(--brand2));color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px}
+header h1{font-size:20px;margin:0;font-weight:600;letter-spacing:.3px}
+header .asof{margin-left:auto;font-size:12px;opacity:.9}
+main{padding:14px 20px 40px;max-width:1700px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;align-items:end}
+.filters label{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+input,select,button{font:inherit}
+input[type=date],input[type=text],select{width:100%;padding:6px 8px;border:1px solid #c5ced8;border-radius:5px;background:#fff}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.btn{border:1px solid #c5ced8;background:#fff;border-radius:5px;padding:5px 10px;cursor:pointer}
+.btn:hover{background:#eef3fa}
+.btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+.btn.primary:hover{background:var(--brand2)}
+.btn.on{background:var(--infobg);border-color:var(--info);color:var(--info)}
+.chk{display:flex;flex-wrap:wrap;gap:4px 12px;padding-top:4px}
+.chk label{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text);margin:0;cursor:pointer}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;border-left:4px solid var(--line)}
+.kpi:hover{box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.kpi .v{font-size:22px;font-weight:600;margin-top:2px}
+.kpi .l{font-size:11px;color:var(--muted)}
+.kpi.over{border-left-color:var(--over)} .kpi.over .v{color:var(--over)}
+.kpi.d30{border-left-color:var(--d30)} .kpi.d30 .v{color:var(--d30)}
+.kpi.d60{border-left-color:var(--d60)} .kpi.d60 .v{color:var(--d60)}
+.kpi.d90{border-left-color:var(--d90)} .kpi.d90 .v{color:var(--d90)}
+.kpi.cost{border-left-color:var(--brand);cursor:default} .kpi.cost .v{color:var(--brand)}
+.kpi.sel{outline:2px solid var(--info)}
+.months{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.mon{min-width:74px;text-align:center;font-size:11px;cursor:pointer;border-radius:6px;padding:4px 2px}
+.mon:hover{background:#eef3fa}
+.mon .bar{height:60px;display:flex;flex-direction:column-reverse;width:30px;margin:0 auto 3px;border-radius:3px;overflow:hidden;background:#f0f2f5}
+.mon .bar span{display:block}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.toolbar .sp{flex:1}
+.toolbar .count{color:var(--muted)}
+table{width:100%;border-collapse:collapse}
+.grp{border:1px solid var(--line);border-radius:8px;background:#fff;margin-bottom:6px;overflow:hidden}
+.ghead{display:grid;grid-template-columns:28px 22px minmax(260px,2.4fr) 1.2fr 1fr 70px 80px 120px 140px;align-items:center;gap:8px;padding:8px 10px;cursor:pointer}
+.ghead:hover{background:#f7f9fc}
+.ghead .cust{font-weight:600}
+.ghead .sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ghead .num{text-align:right;font-variant-numeric:tabular-nums}
+.caret{transition:transform .15s;color:var(--muted)}
+.grp.open .caret{transform:rotate(90deg)}
+.gbody{display:none;border-top:1px solid var(--line);overflow-x:auto}
+.grp.open .gbody{display:block}
+.gbody th{background:#f3f6fa;font-weight:600;font-size:11px;color:#425466;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.gbody td{padding:5px 8px;border-bottom:1px solid #eef1f4;white-space:nowrap;vertical-align:middle}
+.gbody tr:last-child td{border-bottom:none}
+.gbody td.desc{white-space:normal;min-width:180px}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
+.b-over{background:var(--overbg);color:var(--over)}
+.b-30{background:var(--d30bg);color:var(--d30)}
+.b-60{background:var(--d60bg);color:var(--d60)}
+.b-90{background:var(--d90bg);color:var(--d90)}
+.b-done{background:var(--donebg);color:var(--done)}
+.b-info{background:var(--infobg);color:var(--info)}
+.b-warn{background:#fff3e0;color:#8d4a00}
+.minis{display:flex;gap:3px;flex-wrap:wrap}
+.st-sel{padding:3px 4px;font-size:12px;border-radius:4px;border:1px solid #c5ced8;width:auto}
+.qn-in{width:130px!important;padding:3px 6px!important;font-size:12px}
+.more{text-align:center;margin:12px 0}
+.empty{text-align:center;color:var(--muted);padding:40px}
+.note{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5}
+.bulk{display:none;align-items:center;gap:8px;background:var(--infobg);border:1px solid #b6d4f5;border-radius:6px;padding:6px 10px}
+.bulk.show{display:flex}
+.qfoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 12px;background:#f7f9fc;border-top:1px dashed #c5ced8}
+.qfoot .ttl{font-weight:600;color:var(--brand)}
+.qfoot label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.cid{display:inline-block;font-size:11px;font-weight:600;color:var(--brand);background:#eef3fa;border-radius:4px;padding:1px 6px;margin-right:4px}
+.qfoot .qsep{color:#c5ced8}
+.qfoot .qprev{color:var(--muted);font-size:12px}
+.qlist{padding:0 12px 10px;background:#f7f9fc}
+.qlist table{background:#fff;border:1px solid var(--line);border-radius:6px}
+.qlist td,.qlist th{padding:5px 8px;font-size:12px;border-bottom:1px solid #eef1f4;text-align:left;white-space:nowrap}
+.qlist th{background:#eef3fa;color:#425466}
+.qno{font-weight:600;color:var(--d90)}
+.lfoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:#f7f9fc;border-top:1px dashed #c5ced8}
+.lfoot .ttl{font-weight:600;color:var(--brand)}
+.logbtn{border:1px solid #c5ced8;background:#fff;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:12px;white-space:nowrap}
+.logbtn:hover{background:#eef3fa}
+.logbtn.has{border-color:var(--info);color:var(--info)}
+.fu{font-size:11px;color:var(--d30);display:block}
+.fu.due{color:var(--over);font-weight:600}
+.mback{display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:50;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
+.mback.show{display:flex}
+.mbox{background:#fff;border-radius:10px;max-width:980px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.mhead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.mhead h3{margin:0;font-size:16px;color:var(--brand)}
+.mhead .x{margin-left:auto}
+.mcont{padding:14px 16px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
+.form label{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+.form textarea{width:100%;min-height:60px;padding:6px 8px;border:1px solid #c5ced8;border-radius:5px;font:inherit}
+.mfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
+.hist{width:100%;margin-top:12px;border:1px solid var(--line)}
+.hist th,.hist td{padding:5px 8px;font-size:12px;border-bottom:1px solid #eef1f4;text-align:left;vertical-align:top}
+.hist th{background:#f3f6fa;color:#425466}
+.mailbox{border:1px solid var(--line);border-radius:6px;padding:12px;background:#fafbfc;margin-bottom:12px}
+.mailmeta{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.6}
+.err{color:var(--over);font-size:12px}
+.scope{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:#eef3fa;border:1px solid #b6d4f5;border-radius:6px;padding:8px 10px;margin-bottom:12px}
+.scope .ttl{font-weight:600;color:var(--brand)}
+.scope label{display:flex;align-items:center;gap:4px;cursor:pointer}
+@media (max-width:1100px){.ghead{grid-template-columns:28px 22px 1fr 90px 120px}.ghead .hide-s{display:none}}
+
+.tabs{display:flex;gap:4px;padding:8px 20px 0;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.tabs button{font:inherit;border:none;background:none;padding:9px 14px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent;font-weight:600}
+.tabs button:hover{color:var(--brand)}
+.tabs button.on{color:var(--brand);border-bottom-color:var(--brand)}
+main.view{padding:14px 20px 40px;max-width:1700px;margin:0 auto}
+.custlink,.tllink{color:inherit;cursor:pointer;text-decoration:none;border-bottom:1px dashed #9db4d3}
+.custlink:hover,.tllink:hover{color:var(--brand2);border-bottom-style:solid}
+.vbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:12px}
+.vbar label{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+.vbar select,.vbar input{width:auto;min-width:160px}
+.vbar h2{margin:0;font-size:16px;color:var(--brand);margin-right:auto;align-self:center}
+/* today */
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.tier{background:#fff;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}
+.tier .v{font-size:22px;font-weight:600}
+.tier .l{font-size:11px;color:var(--muted)}
+.tier.sel{outline:2px solid var(--info)}
+.t1{border-left-color:#6a1b9a}.t1 .v{color:#6a1b9a}
+.t2{border-left-color:var(--over)}.t2 .v{color:var(--over)}
+.t3{border-left-color:var(--d30)}.t3 .v{color:var(--d30)}
+.t4{border-left-color:#b71c1c}.t4 .v{color:#b71c1c}
+.t5{border-left-color:#78909c}.t5 .v{color:#546e7a}
+.task{display:grid;grid-template-columns:150px minmax(240px,2fr) 1.3fr 110px 120px auto;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:6px}
+.task .nm{font-weight:600}
+.task .sm{font-size:11px;color:var(--muted)}
+.task .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.b-t1{background:#f3e5f5;color:#6a1b9a}
+.b-t4{background:#ffebee;color:#b71c1c}
+@media (max-width:1100px){.task{grid-template-columns:1fr 1fr}}
+/* calendar */
+.calwrap{display:grid;grid-template-columns:1fr 380px;gap:12px}
+@media (max-width:1200px){.calwrap{grid-template-columns:1fr}}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px}
+.calgrid .dow{text-align:center;font-size:11px;color:var(--muted);font-weight:600;padding:4px 0}
+.day{min-height:92px;border:1px solid #eef1f4;border-radius:6px;padding:5px 6px;cursor:pointer;position:relative;background:#fff}
+.day:hover{border-color:var(--brand2)}
+.day.out{opacity:.4}
+.day.today{outline:2px solid var(--brand)}
+.day.sel{background:#eef3fa;border-color:var(--brand2)}
+.day .dn{font-size:12px;font-weight:600;color:#425466}
+.day .cnt{font-size:20px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+.day .cnt small{font-size:11px;font-weight:400;color:var(--muted)}
+.day .chips{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
+.day .chips span{font-size:10px;padding:0 5px;border-radius:8px}
+.weekgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.wcol{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:300px;display:flex;flex-direction:column}
+.wcol .wh{padding:6px 8px;border-bottom:1px solid var(--line);font-weight:600;font-size:12px;display:flex;justify-content:space-between}
+.wcol.today .wh{background:#eef3fa;color:var(--brand)}
+.wcol .wi{padding:5px 8px;border-bottom:1px solid #f0f2f5;font-size:12px;cursor:pointer}
+.wcol .wi:hover{background:#f7f9fc}
+.side{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:760px;overflow:auto}
+.side h3{margin:0 0 8px;font-size:14px;color:var(--brand)}
+.side .ci{border-bottom:1px solid #f0f2f5;padding:6px 0}
+/* kanban */
+.kb{display:grid;grid-template-columns:repeat(6,minmax(210px,1fr));gap:8px;overflow-x:auto;align-items:start}
+.kcol{background:#eef1f5;border-radius:8px;padding:6px;min-height:420px}
+.kcol.drop{background:#dde9f8;outline:2px dashed var(--brand2)}
+.kcol .kh{display:flex;justify-content:space-between;align-items:center;padding:4px 6px 8px;font-weight:600;font-size:12px}
+.kcol .kh span{background:#fff;border-radius:10px;padding:1px 8px;font-size:11px;color:var(--muted)}
+.kcard{background:#fff;border:1px solid var(--line);border-left:4px solid var(--info);border-radius:6px;padding:7px 8px;margin-bottom:6px;cursor:grab;font-size:12px}
+.kcard.over{border-left-color:var(--over)}
+.kcard.done{border-left-color:#90a4ae;cursor:default;opacity:.85}
+.kcard.dragging{opacity:.4}
+.kcard .nm{font-weight:600;font-size:12px;margin-bottom:2px}
+.kcard .sm{color:var(--muted);font-size:11px}
+.kcard .row{display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:4px}
+.kcard select{font-size:11px;padding:1px 2px;border:1px solid #c5ced8;border-radius:4px;width:auto}
+.kmore{text-align:center;font-size:11px;color:var(--muted);padding:4px}
+/* customer detail & timeline */
+.cd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.cd-k{background:#f7f9fc;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.cd-k .v{font-size:18px;font-weight:600}
+.cd-k .l{font-size:11px;color:var(--muted)}
+.cd-sec{margin-top:16px}
+.cd-sec h4{margin:0 0 6px;font-size:13px;color:var(--brand);border-bottom:1px solid var(--line);padding-bottom:4px}
+.cd-scroll{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.cd-scroll table.hist{margin-top:0;border:none}
+.tl{position:relative;margin:6px 0 0 14px;padding-left:22px;border-left:2px solid #d5dde7}
+.tl .ev{position:relative;margin-bottom:14px}
+.tl .ev::before{content:attr(data-ic);position:absolute;left:-35px;top:-2px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--c,#90a4ae);display:flex;align-items:center;justify-content:center;font-size:12px}
+.tl .ev .d{font-size:11px;color:var(--muted)}
+.tl .ev .t{font-weight:600;color:var(--c,#425466)}
+.tl .ev .x{font-size:12px;color:#425466}
+.tl .ev.future{opacity:.6}
+.tl .ev.future .t::after{content:" (กำหนดการ)";font-weight:400;color:var(--muted);font-size:11px}
+.tl .now{margin:4px 0 14px -31px;font-size:11px;color:var(--brand);font-weight:600}
+/* print */
+#printArea{display:none}
+.letter{font-family:Tahoma,"Leelawadee UI",sans-serif;color:#000;font-size:13px;line-height:1.5;background:#fff;padding:24px 28px;border:1px solid var(--line);border-radius:6px}
+.letter .lh{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1f4e8c;padding-bottom:8px;margin-bottom:12px}
+.letter .logo{width:120px;height:46px;border:1px dashed #9aa;display:flex;align-items:center;justify-content:center;font-size:10px;color:#789}
+.letter h2{text-align:center;font-size:16px;margin:6px 0 2px}
+.letter .en{text-align:center;font-size:12px;color:#444;margin-bottom:10px}
+.letter table{width:100%;border-collapse:collapse;margin:10px 0}
+.letter th,.letter td{border:1px solid #888;padding:4px 6px;font-size:11.5px;text-align:left}
+.letter th{background:#e8eef6}
+.letter .sig{display:flex;justify-content:space-between;margin-top:36px}
+.letter .sig div{text-align:center;width:42%}
+.letter .sig .ln{border-top:1px solid #000;margin-top:40px;padding-top:4px}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff}
+  body > *:not(#printArea){display:none !important}
+  #printArea{display:block !important}
+  #printArea .letter{border:none;padding:0;page-break-after:always}
+  #printArea .letter:last-child{page-break-after:auto}
+}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Calibration Recall</h1>
+  <span style="font-size:12px;opacity:.85" id="dbName"></span>
+  <span class="asof" id="asof"></span>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-v="list" class="on">📋 รายการ Recall</button>
+  <button data-v="today">⭐ งานของฉันวันนี้</button>
+  <button data-v="cal">📅 ปฏิทิน Due Date</button>
+  <button data-v="kanban">🗂 Kanban</button>
+</nav>
+<main id="vList">
+  <section class="panel">
+    <div class="filters">
+      <div><label>Due Date ตั้งแต่</label><input type="date" id="fFrom"></div>
+      <div><label>ถึง</label><input type="date" id="fTo"></div>
+      <div><label>Sale Name</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+      <div><label>Customer ID</label><input type="text" id="fCustId" placeholder="เช่น CUS00123 (คั่นหลายรหัสด้วย ,)" list="custIdList"><datalist id="custIdList"></datalist></div>
+      <div><label>ลูกค้า (End User)</label><input type="text" id="fCust" placeholder="พิมพ์ชื่อบางส่วน" list="custList"><datalist id="custList"></datalist></div>
+      <div><label>ค้นหา Cal. ID / Serial / Description / RN / QN</label><input type="text" id="fText" placeholder="เช่น PCAL1234"></div>
+      <div><label>จัดกลุ่มตาม</label>
+        <select id="fGroup">
+          <option value="qn">ลูกค้า + QN เดิม</option>
+          <option value="month">ลูกค้า + เดือนที่ครบกำหนด</option>
+          <option value="cust">ลูกค้า</option>
+        </select></div>
+    </div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:10px">
+      <div><label style="font-size:11px;color:var(--muted)">สถานะ</label>
+        <div class="chk" id="fStatus"></div></div>
+      <div><label style="font-size:11px;color:var(--muted)">อื่น ๆ</label>
+        <div class="chk"><label><input type="checkbox" id="fWeak"> เฉพาะ Cal. ID ที่ต้องตรวจ (ไม่ใช่ PCAL)</label><label><input type="checkbox" id="fFollow"> เฉพาะที่มีนัดติดตามถึงวันนี้</label></div></div>
+    </div>
+    <div class="quick" id="quick"></div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="panel">
+    <div style="font-size:12px;font-weight:600;margin-bottom:6px">จำนวนเครื่องที่ครบกำหนดรายเดือน <span style="font-weight:400;color:var(--muted)">(แสดงทุกเดือนเพื่อดูภาพรวม ช่วงวันที่ที่เลือกจะเป็นสีพื้นฟ้า · คลิกเดือนเพื่อกรองเฉพาะเดือนนั้น)</span></div>
+    <div class="months" id="months"></div>
+    <div class="legend">
+      <span><i style="background:var(--over)"></i>เกินกำหนด</span>
+      <span><i style="background:#f9a825"></i>รอดำเนินการ / แจ้งแล้ว / ออก QN</span>
+      <span><i style="background:#90a4ae"></i>กลับมาสอบเทียบแล้ว</span>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <button class="btn" id="expandAll">ขยายทั้งหมด</button>
+    <button class="btn" id="collapseAll">ย่อทั้งหมด</button>
+    <div class="bulk" id="bulk">
+      <span id="bulkN"></span>
+      <button class="btn" data-bulk="NOTIFIED">บันทึกว่าแจ้งลูกค้าแล้ว</button>
+      <button class="btn" data-bulk="OPEN">ล้างสถานะ</button>
+    </div>
+    <span class="sp"></span>
+    <span class="count" id="count"></span>
+    <button class="btn" id="sumMail">ตัวอย่างอีเมลสรุปเช้าให้ Sale</button>
+    <button class="btn" id="exportQ">Export ใบเสนอราคาร่าง (<span id="qCount">0</span>)</button>
+    <button class="btn primary" id="export">Export Excel (CSV)</button>
+  </div>
+
+  <section id="list"></section>
+  <div class="more"><button class="btn" id="moreBtn" style="display:none">แสดงเพิ่ม</button></div>
+
+  <div class="note">
+    ข้อมูลจากฐานข้อมูลโดยตรง (v_Rc_RecallList) งาน Recall สร้าง/อัปเดตทุกคืนโดย sp_Rc_RunDaily · 1 แถว = 1 เครื่องต่อ 1 รอบ Due
+    ราคาต่อเครื่องเป็นราคาจริงจากใบเสนอราคา ถ้าไม่มีใช้ค่าประมาณ (ยอด QN ÷ จำนวนเครื่องใน QN) Total Cost จึงไม่นับ QN ซ้ำ
+    การเปลี่ยนสถานะ ใบเสนอราคาร่าง (QN-NEW...) และบันทึกการติดตาม บันทึกลง Rc_RecallTask / Rc_NewQuotation / Rc_ContactLog ทันที ผ่าน sp_Rc_UpdateTask, sp_Rc_CreateQuotation และ sp_Rc_AddContactLog
+    · เปลี่ยนสถานะเป็น "ยกเลิก/เลิกใช้" = เครื่องนี้จะไม่ถูก recall รอบถัดไป
+  </div>
+</main>
+<main id="vToday" class="view" style="display:none"></main>
+<main id="vCal" class="view" style="display:none"></main>
+<main id="vKanban" class="view" style="display:none"></main>
+<div id="printArea"></div>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead"><h3 id="mTitle"></h3><button class="btn x" id="mClose">ปิด</button></div><div id="mBody"></div></div></div>
+
+<script src="app.js"></script>
+</body>
+</html>
