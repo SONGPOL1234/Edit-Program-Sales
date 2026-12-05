@@ -39,7 +39,7 @@
    หลักการนับ
      - นับเฉพาะ Subject 4 ธุรกิจ (dbo.CL_SalesSubject) ไม่นับ Rental  BizNo 1 Cal, 2 Repair, 3 Training, 4 Product
      - QN ที่มีหลายธุรกิจ แยกสัดส่วนได้ใน Kpi_QuotationBizSplit
-     - "ได้งาน" = QStatus IN ('PO_RECEIVED','JOB_RECEIVED')  มูลค่า = ISNULL(OrderReceived, QuoPrice)
+     - "ได้งาน" = QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED')  มูลค่า = ISNULL(OrderReceived, QuoPrice)
      - วันที่ของยอดขาย = PODate (ถ้าว่างใช้ InvoiceDate แล้วจึง SubmitDate)
      - ชื่อ Sale ผ่าน fn_Kpi_CleanSale ทุกครั้ง (ตัดคนที่สอง, จัดช่องว่าง, ชื่อแฝง)
    ===================================================================== */
@@ -122,6 +122,7 @@ CREATE TABLE dbo.Kpi_CsatSurvey (
     CreatedBy    NVARCHAR(100) NULL,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Kpi_CsatSurvey' AND object_id = OBJECT_ID(N'dbo.Kpi_CsatSurvey'))
 CREATE INDEX IX_Kpi_CsatSurvey ON dbo.Kpi_CsatSurvey(SurveyDate) INCLUDE (CustomerID, SaleName, ScoreOverall, ScoreSales, ScoreNPS);
 END;
 GO
@@ -166,6 +167,7 @@ CREATE TABLE dbo.Kpi_Complaint (
     CreatedBy     NVARCHAR(100) NULL,
     CreatedAt     DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Kpi_Complaint' AND object_id = OBJECT_ID(N'dbo.Kpi_Complaint'))
 CREATE INDEX IX_Kpi_Complaint ON dbo.Kpi_Complaint(ReceivedDate) INCLUDE (CustomerID, QNNo, IsSalesCaused, SaleName, Status);
 END;
 GO
@@ -502,6 +504,7 @@ CREATE TABLE dbo.Cus_GroupSaleHist (
     TransferID INT     NULL,
     Note       NVARCHAR(300) NULL
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Cus_GroupSaleHist' AND object_id = OBJECT_ID(N'dbo.Cus_GroupSaleHist'))
 CREATE INDEX IX_Cus_GroupSaleHist ON dbo.Cus_GroupSaleHist(PartyID, GroupCode, ValidFrom);
 END;
 GO
@@ -653,7 +656,7 @@ CROSS APPLY (SELECT x.BizNo, Share = x.Amount / NULLIF(SUM(x.Amount) OVER (), 0)
              UNION ALL
              SELECT l.BizNo, 1.0 WHERE NOT EXISTS (SELECT 1 FROM dbo.Kpi_QuotationBizSplit x WHERE x.QNNo = l.QNNo)) b
 OUTER APPLY dbo.fn_Kpi_OwnerAt(l.CustomerID, d.WonDate, CASE WHEN b.BizNo = 1 THEN 'G1' ELSE 'G2' END) o
-WHERE l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED');
+WHERE l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED');
 GO
 
 /* ---------- 7.5 Pipeline : QN รอ PO 1 แถวต่อ QN  SaleName = ผู้ดูแลลูกค้าของกลุ่มธุรกิจ ณ วันนี้ / Sale ของ QN
@@ -846,10 +849,10 @@ BEGIN
     /* WIN_RATE (ทุกธุรกิจ) และ REPAIR_WIN (งานซ่อม) : ตามวันที่ส่ง QN */
     INSERT #a
     SELECT q.QNSale, k.KpiCode,
-           100.0 * SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END)
-                 / NULLIF(SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST') THEN 1 ELSE 0 END), 0),
-           SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END),
-           SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST') THEN 1 ELSE 0 END)
+           100.0 * SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END)
+                 / NULLIF(SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST') THEN 1 ELSE 0 END), 0),
+           SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END),
+           SUM(CASE WHEN q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST') THEN 1 ELSE 0 END)
     FROM #q q
     CROSS APPLY (SELECT KpiCode = 'WIN_RATE' UNION ALL SELECT 'REPAIR_WIN' WHERE q.BizNo = 2) k
     WHERE q.SubmitDate BETWEEN @From AND @To AND q.QStatus NOT IN ('DRAFT','CANCELLED')
@@ -914,7 +917,7 @@ BEGIN
     INSERT #a
     SELECT QNSale, 'DAYS_PO', AVG(CAST(DATEDIFF(DAY, SubmitDate, PODate) AS DECIMAL(9,2))), SUM(DATEDIFF(DAY, SubmitDate, PODate)), COUNT(*)
     FROM #q
-    WHERE QStatus IN ('PO_RECEIVED','JOB_RECEIVED') AND PODate BETWEEN @From AND @To
+    WHERE QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') AND PODate BETWEEN @From AND @To
       AND SubmitDate IS NOT NULL AND PODate >= SubmitDate
     GROUP BY QNSale;
 
@@ -938,10 +941,10 @@ BEGIN
     INSERT #a
     SELECT QNSale, 'DATA_OK', 100.0 * SUM(ok) / COUNT(*), SUM(ok), COUNT(*)
     FROM (SELECT QNSale,
-                 ok = CASE WHEN QStatus IN ('PO_RECEIVED','JOB_RECEIVED') AND PONo IS NOT NULL AND PODate IS NOT NULL THEN 1
+                 ok = CASE WHEN QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') AND PONo IS NOT NULL AND PODate IS NOT NULL THEN 1
                            WHEN QStatus = 'LOST' AND LostReasonCode IS NOT NULL THEN 1 ELSE 0 END
           FROM #q
-          WHERE SubmitDate BETWEEN @From AND @To AND QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST')) x
+          WHERE SubmitDate BETWEEN @From AND @To AND QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST')) x
     GROUP BY QNSale;
 
     /* ---- KPI คุณภาพ / ความพึงพอใจ (ISO/IEC 17025) ----
@@ -1308,14 +1311,14 @@ BEGIN
     UNION ALL
     /* 5. QN ได้งานแต่ไม่มีวันที่ PO : ยอดไปตกเดือนของ Invoice/Submit */
     SELECT 'MED', 'WON_NO_PODATE', q.QNSale, COUNT(*), N'ใส่ PODate (และ PONo) ในใบเสนอราคาที่ได้งาน'
-    FROM #q q WHERE q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') AND q.PODate IS NULL
+    FROM #q q WHERE q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') AND q.PODate IS NULL
     GROUP BY q.QNSale
     UNION ALL
     /* 6. ลูกค้าที่ซื้อซ่อม/อบรม/สินค้า แต่ยังไม่มีผู้ดูแลกลุ่ม 2 */
     SELECT 'LOW', 'CUST_NO_G2_OWNER', CAST(x.CustomerID AS NVARCHAR(200)), x.N,
            N'กำหนดผู้ดูแลกลุ่ม 2 ด้วย sp_Cus_SetGroupSale (ไม่กำหนดก็ได้ ยอดจะนับตาม Sale ของ QN)'
     FROM (SELECT q.CustomerID, N = COUNT(*) FROM #q q
-          WHERE q.BizGroup = 'G2' AND q.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') AND q.CustomerID IS NOT NULL
+          WHERE q.BizGroup = 'G2' AND q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') AND q.CustomerID IS NOT NULL
           GROUP BY q.CustomerID) x
     WHERE NOT EXISTS (SELECT 1 FROM dbo.Cus_GroupSale g JOIN dbo.Cus_Party p ON p.PartyID = g.PartyID
                       WHERE p.CustomerNo = x.CustomerID AND g.GroupCode = 'G2')
@@ -1491,13 +1494,13 @@ CREATE OR ALTER PROCEDURE dbo.sp_Kpi_Nightly
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @id INT;
+    DECLARE @id INT, @next SMALLINT = YEAR(GETDATE()) + 1;
     INSERT dbo.Kpi_JobLog (JobName) VALUES ('NIGHTLY'); SET @id = SCOPE_IDENTITY();
     BEGIN TRY
         EXEC dbo.sp_Kpi_SyncSalesPerson;
         /* ธันวาคม : เตรียมเป้าปีหน้าล่วงหน้า (ไม่ทับของที่มีอยู่) */
-        IF MONTH(GETDATE()) = 12 AND NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesTarget WHERE KpiYear = YEAR(GETDATE()) + 1)
-            EXEC dbo.sp_Kpi_GenerateSalesTarget @Year = YEAR(GETDATE()) + 1, @UserName = N'sp_Kpi_Nightly';
+        IF MONTH(GETDATE()) = 12 AND NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesTarget WHERE KpiYear = @next)
+            EXEC dbo.sp_Kpi_GenerateSalesTarget @Year = @next, @UserName = N'sp_Kpi_Nightly';
         UPDATE dbo.Kpi_JobLog SET EndedAt = SYSDATETIME(), Result = 'OK' WHERE LogID = @id;
     END TRY
     BEGIN CATCH

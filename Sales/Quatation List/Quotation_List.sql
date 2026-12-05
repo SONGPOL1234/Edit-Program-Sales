@@ -81,8 +81,11 @@ CREATE TABLE dbo.Qt_Quotation (
     UpdatedBy       NVARCHAR(100) NULL,
     UpdatedAt       DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_Quotation_Cust' AND object_id = OBJECT_ID(N'dbo.Qt_Quotation'))
 CREATE INDEX IX_Qt_Quotation_Cust   ON dbo.Qt_Quotation(CustomerID, QNYear) INCLUDE (QStatus, QuoPrice);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_Quotation_Status' AND object_id = OBJECT_ID(N'dbo.Qt_Quotation'))
 CREATE INDEX IX_Qt_Quotation_Status ON dbo.Qt_Quotation(QStatus, SubmitDate) INCLUDE (CustomerID, ControlBy);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_Quotation_PO' AND object_id = OBJECT_ID(N'dbo.Qt_Quotation'))
 CREATE INDEX IX_Qt_Quotation_PO     ON dbo.Qt_Quotation(PONo) WHERE PONo IS NOT NULL;
 END;
 GO
@@ -138,7 +141,9 @@ CREATE TABLE dbo.Qt_QuotationItem (
     NewReceiveNo  NVARCHAR(30)  NULL,          -- RN รอบใหม่ (เติมเมื่อรับเครื่อง)
     CONSTRAINT PK_Qt_QuotationItem PRIMARY KEY (QNNo, LineNum)
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_Item_Recall' AND object_id = OBJECT_ID(N'dbo.Qt_QuotationItem'))
 CREATE INDEX IX_Qt_Item_Recall ON dbo.Qt_QuotationItem(RecallID) WHERE RecallID IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_Item_CalID' AND object_id = OBJECT_ID(N'dbo.Qt_QuotationItem'))
 CREATE INDEX IX_Qt_Item_CalID  ON dbo.Qt_QuotationItem(CalID) INCLUDE (QNNo);
 END;
 GO
@@ -495,10 +500,11 @@ BEGIN
     WHERE i.NewReceiveNo IS NULL;
 
     INSERT dbo.Qt_QuotationRN (QNNo, ReceiveNo, RecDate)
-    SELECT DISTINCT c.QNNo, c.ReceiveNo, c.RecDate
+    SELECT c.QNNo, c.ReceiveNo, MIN(c.RecDate)          -- RN เดียวกันอาจมีวันที่รับต่างกันรายเครื่อง
     FROM dbo.Rc_CalEvent c
     JOIN dbo.Qt_Quotation q ON q.QNNo = c.QNNo
-    WHERE NOT EXISTS (SELECT 1 FROM dbo.Qt_QuotationRN r WHERE r.QNNo = c.QNNo AND r.ReceiveNo = c.ReceiveNo);
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.Qt_QuotationRN r WHERE r.QNNo = c.QNNo AND r.ReceiveNo = c.ReceiveNo)
+    GROUP BY c.QNNo, c.ReceiveNo;
 
     INSERT dbo.Qt_StatusHist (QNNo, FromStatus, ToStatus, Note, ChangedBy)
     SELECT q.QNNo, q.QStatus, 'JOB_RECEIVED', N'พบ RN ในระบบ (อัตโนมัติ)', N'system'
@@ -535,9 +541,10 @@ BEGIN
     WHERE x.rn = 1 AND NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation t WHERE t.QNNo = x.QNNo);
 
     INSERT dbo.Qt_QuotationRN (QNNo, ReceiveNo, RecDate)
-    SELECT DISTINCT c.QNNo, c.ReceiveNo, c.RecDate
+    SELECT c.QNNo, c.ReceiveNo, MIN(c.RecDate)
     FROM dbo.Rc_CalEvent c JOIN dbo.Qt_Quotation q ON q.QNNo = c.QNNo
-    WHERE NOT EXISTS (SELECT 1 FROM dbo.Qt_QuotationRN r WHERE r.QNNo = c.QNNo AND r.ReceiveNo = c.ReceiveNo);
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.Qt_QuotationRN r WHERE r.QNNo = c.QNNo AND r.ReceiveNo = c.ReceiveNo)
+    GROUP BY c.QNNo, c.ReceiveNo;
 
     INSERT dbo.Qt_QuotationItem (QNNo, LineNum, EquipmentID, CalID, Description, SerialNo, OldReceiveNo, DueDate, UnitPrice, NewReceiveNo)
     SELECT c.QNNo, ROW_NUMBER() OVER (PARTITION BY c.QNNo ORDER BY c.ReceiveNo, e.CalID),
@@ -603,6 +610,7 @@ CREATE TABLE dbo.Qt_FollowUpLog (
     CreatedBy    NVARCHAR(100) NULL,
     CreatedAt    DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Qt_FollowUpLog_QN' AND object_id = OBJECT_ID(N'dbo.Qt_FollowUpLog'))
 CREATE INDEX IX_Qt_FollowUpLog_QN ON dbo.Qt_FollowUpLog(QNNo, ContactDate DESC);
 END;
 GO
@@ -772,12 +780,12 @@ BEGIN
     SELECT ControlBy = ISNULL(l.ControlBy, N'(ไม่ระบุ)'),
            QNSent        = COUNT(*),
            QuotedValue   = SUM(l.QuoPrice),
-           POWon         = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END),
-           WonValue      = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN ISNULL(l.OrderReceived, l.QuoPrice) ELSE 0 END),
+           POWon         = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END),
+           WonValue      = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN ISNULL(l.OrderReceived, l.QuoPrice) ELSE 0 END),
            Lost          = SUM(CASE WHEN l.QStatus = 'LOST' THEN 1 ELSE 0 END),
            LostValue     = SUM(CASE WHEN l.QStatus = 'LOST' THEN l.QuoPrice ELSE 0 END),
-           WinRatePct    = CAST(100.0 * SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END)
-                                / NULLIF(SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1)),
+           WinRatePct    = CAST(100.0 * SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END)
+                                / NULLIF(SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1)),
            WaitingPO     = SUM(CASE WHEN l.QStatus = 'WAIT_PO' THEN 1 ELSE 0 END),
            WaitingValue  = SUM(CASE WHEN l.QStatus = 'WAIT_PO' THEN l.QuoPrice ELSE 0 END),
            WaitingOver14 = SUM(CASE WHEN l.WaitPODays > 14 THEN 1 ELSE 0 END),
@@ -791,11 +799,11 @@ BEGIN
 
     /* 2) รายเดือน */
     SELECT Month = FORMAT(l.SubmitDate, 'yyyy-MM'),
-           WonValue  = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN l.QuoPrice ELSE 0 END),
+           WonValue  = SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN l.QuoPrice ELSE 0 END),
            WaitValue = SUM(CASE WHEN l.QStatus = 'WAIT_PO' THEN l.QuoPrice ELSE 0 END),
            LostValue = SUM(CASE WHEN l.QStatus = 'LOST' THEN l.QuoPrice ELSE 0 END),
-           WinRatePct= CAST(100.0 * SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED') THEN 1 ELSE 0 END)
-                            / NULLIF(SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','JOB_RECEIVED','LOST') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1))
+           WinRatePct= CAST(100.0 * SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN l.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST') THEN 1 ELSE 0 END), 0) AS DECIMAL(5,1))
     FROM dbo.v_Qt_SalesQuotation l
     WHERE l.SubmitDate BETWEEN @From AND @To AND l.QStatus NOT IN ('DRAFT','CANCELLED')
       AND (@SourceType IS NULL OR l.SourceType = @SourceType)

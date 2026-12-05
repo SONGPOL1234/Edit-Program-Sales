@@ -4,3 +4,6 @@ _backup/
 Recall/*.XLSX
 Recall/*.xlsx
 Recall/_recall_data.json
+# TestKit : ข้อมูลตัวอย่างสร้างใหม่ได้ด้วย build_sample_data.py (มีชื่อลูกค้าจริง) และ log การติดตั้ง
+Database/TestKit/Sample_CalLAB_Data.sql
+Database/TestKit/logs/

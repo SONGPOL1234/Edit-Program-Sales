@@ -388,7 +388,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
     EXEC dbo.sp_Rc_SyncFromCalLAB;                       -- recall ต้องดูประวัติทั้งหมด
-    EXEC dbo.sp_Qt_SyncFromCalLAB @SinceDays = @SinceDays;
+    /* ครั้งแรก (ยังไม่มี QN) ดึงตั้งแต่ 1 ม.ค. ปีก่อน : เป้ายอดขายปีนี้ = ยอดปีก่อน x อัตราเติบโต ต้องมีข้อมูลทั้งปีก่อน */
+    DECLARE @qtDays INT = @SinceDays;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation)
+        SET @qtDays = (SELECT MAX(d) FROM (VALUES (@SinceDays), (DATEDIFF(DAY, DATEFROMPARTS(YEAR(GETDATE()) - 1, 1, 1), GETDATE()))) v(d));
+    EXEC dbo.sp_Qt_SyncFromCalLAB @SinceDays = @qtDays;
     EXEC dbo.sp_St_SyncFromSources @SinceDays = @SinceDays;
 END;
 GO

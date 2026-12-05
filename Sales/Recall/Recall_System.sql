@@ -111,6 +111,7 @@ CREATE TABLE dbo.Rc_CalEvent (
     ItemPriceEst DECIMAL(18,2) NULL,                -- ประมาณการ = QuoCost / ItemCount ของ QN
     CONSTRAINT UQ_Rc_CalEvent UNIQUE (EquipmentID, CertNo)
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Rc_CalEvent_Equip' AND object_id = OBJECT_ID(N'dbo.Rc_CalEvent'))
 CREATE INDEX IX_Rc_CalEvent_Equip ON dbo.Rc_CalEvent(EquipmentID, CalDate DESC) INCLUDE (DueDate);
 END;
 GO
@@ -138,6 +139,7 @@ CREATE TABLE dbo.Rc_RecallTask (
     UpdatedAt         DATETIME2(0) NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT UQ_Rc_RecallTask UNIQUE (EquipmentID, DueDate)
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Rc_RecallTask_Due' AND object_id = OBJECT_ID(N'dbo.Rc_RecallTask'))
 CREATE INDEX IX_Rc_RecallTask_Due ON dbo.Rc_RecallTask(DueDate, RecallStatus);
 END;
 GO
@@ -262,23 +264,27 @@ GO
    ===================================================================== */
 CREATE OR ALTER PROCEDURE dbo.sp_Rc_RunDaily
     @AsOf     DATE = NULL,
-    @LeadDays INT  = 90          -- เปิดงาน recall ล่วงหน้ากี่วัน
+    @LeadDays INT  = 90,         -- เปิดงาน recall ล่วงหน้ากี่วัน
+    @BackMonths INT = 24         -- รอบที่ครบกำหนดย้อนหลังกี่เดือน (โหลดครั้งแรกจะได้ประวัติ กลับมา/ไม่กลับมา ไว้คิด KPI)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @AsOf = ISNULL(@AsOf, CAST(GETDATE() AS DATE));
 
-    /* 2.1 เปิดงานใหม่จาก "ครั้งล่าสุด" ของแต่ละเครื่องที่ใกล้ครบกำหนด */
-    ;WITH lastCal AS (
-        SELECT c.*, rn = ROW_NUMBER() OVER (PARTITION BY c.EquipmentID ORDER BY c.CalDate DESC, c.CalEventID DESC)
+    /* 2.1 เปิดงานจากทุกรอบสอบเทียบที่ครบกำหนดในช่วง (ย้อนหลัง @BackMonths ถึงล่วงหน้า @LeadDays)
+           ไม่ใช่เฉพาะครั้งล่าสุด : รอบเก่าที่เครื่องกลับมาแล้ว ข้อ 2.2 จะปิดเป็น RECEIVED ทันที
+           ถ้าเปิดเฉพาะครั้งล่าสุด การโหลดประวัติครั้งแรกจะไม่มีงานที่กลับมาเลย อัตรากลับมาย้อนหลังเป็น 0% */
+    ;WITH cal AS (
+        SELECT c.*, rn = ROW_NUMBER() OVER (PARTITION BY c.EquipmentID, c.DueDate ORDER BY c.CalDate DESC, c.CalEventID DESC)
         FROM dbo.Rc_CalEvent c
     )
     INSERT dbo.Rc_RecallTask (EquipmentID, SourceCalEventID, DueDate)
     SELECT l.EquipmentID, l.CalEventID, l.DueDate
-    FROM lastCal l
+    FROM cal l
     JOIN dbo.Rc_Equipment e ON e.EquipmentID = l.EquipmentID AND e.IsActive = 1
     WHERE l.rn = 1
       AND l.DueDate <= DATEADD(DAY, @LeadDays, @AsOf)
+      AND l.DueDate >= DATEADD(MONTH, -@BackMonths, @AsOf)
       AND NOT EXISTS (SELECT 1 FROM dbo.Rc_RecallTask t
                       WHERE t.EquipmentID = l.EquipmentID AND t.DueDate = l.DueDate);
 
@@ -660,7 +666,9 @@ BEGIN
         CreatedAt        DATETIME2(0) NOT NULL DEFAULT SYSDATETIME(),
         CONSTRAINT CK_Rc_ContactLog_Cancel CHECK (Result <> 'CANCEL' OR CancelReasonCode IS NOT NULL)
     );
+    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Rc_ContactLog_Recall' AND object_id = OBJECT_ID(N'dbo.Rc_ContactLog'))
     CREATE INDEX IX_Rc_ContactLog_Recall ON dbo.Rc_ContactLog(RecallID, ContactDate DESC);
+    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Rc_ContactLog_Follow' AND object_id = OBJECT_ID(N'dbo.Rc_ContactLog'))
     CREATE INDEX IX_Rc_ContactLog_Follow ON dbo.Rc_ContactLog(NextFollowUp) WHERE NextFollowUp IS NOT NULL;
 END;
 GO

@@ -544,14 +544,23 @@ BEGIN
         UPDATE u SET SaleID = @ToSaleID FROM dbo.Cus_Unit u JOIN @ids i ON i.PartyID = u.PartyID WHERE u.SaleID = @FromSaleID;
     END;
 
-    /* งาน Recall ที่ยังเปิดอยู่ย้ายตาม (ตาราง Rc_Equipment.SaleName เป็นชื่อ: map ผ่านตารางพนักงาน) */
-    IF @MoveRecall = 1
-        UPDATE eq SET SaleName = (SELECT SaleName FROM dbo.Sale WHERE SaleID = @ToSaleID)   -- ปรับชื่อตารางพนักงานจริง
+    /* งาน Recall ที่ยังเปิดอยู่ย้ายตาม : Rc_Equipment.SaleName เป็นชื่อ ใช้ชื่อจากทะเบียนเซลล์ Kpi_SalesPerson (Sales_KPI.sql)
+       Rc_Equipment.CustomerID = รหัสลูกค้า CalLAB -> Cus_Party.LegacyCustomerID (เพิ่มโดย CalLAB_Bridge_Part2.sql)
+       ไฟล์นี้ติดตั้งก่อนทั้งสองไฟล์ จึงใช้ dynamic SQL และข้ามถ้ายังไม่มี */
+    IF @MoveRecall = 1 AND OBJECT_ID('dbo.Kpi_SalesPerson') IS NOT NULL AND COL_LENGTH('dbo.Cus_Party', 'LegacyCustomerID') IS NOT NULL
+    BEGIN
+        IF OBJECT_ID('tempdb..#mv') IS NOT NULL DROP TABLE #mv;
+        SELECT PartyID INTO #mv FROM @ids;
+        EXEC sp_executesql N'
+        UPDATE eq SET SaleName = s.SaleName
         FROM dbo.Rc_Equipment eq
-        JOIN dbo.Cus_Party p ON p.CustomerNo = eq.CustomerID
-        JOIN @ids i ON i.PartyID = p.PartyID
+        JOIN dbo.Cus_Party p ON p.LegacyCustomerID = eq.CustomerID
+        JOIN #mv i ON i.PartyID = p.PartyID
+        CROSS APPLY (SELECT TOP (1) sp.SaleName FROM dbo.Kpi_SalesPerson sp WHERE sp.SaleID = @ToSaleID) s
         WHERE EXISTS (SELECT 1 FROM dbo.Rc_RecallTask t WHERE t.EquipmentID = eq.EquipmentID
-                      AND t.RecallStatus IN ('OPEN','NOTIFIED','QUOTED','ACCEPTED','SCHEDULED','OVERDUE'));
+                      AND t.RecallStatus IN (''OPEN'',''NOTIFIED'',''QUOTED'',''ACCEPTED'',''SCHEDULED'',''OVERDUE''));',
+            N'@ToSaleID INT', @ToSaleID;
+    END;
     COMMIT;
     SELECT @tid AS TransferID, (SELECT COUNT(*) FROM @ids) AS PartyCount;
 END;

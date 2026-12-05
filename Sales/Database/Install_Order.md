@@ -18,6 +18,8 @@
 | 10 | `Sales KPI/Sales_KPI.sql` | KPI เซลล์ 2 กลุ่ม, ทะเบียนเซลล์, Pipeline, งานปิดเดือน, แทน `sp_Tr_TargetProgress` | 1–9 |
 | 11 | `Database/SQL_Agent_Jobs.sql` | Job ทุกคืน / Recall 07:30 / ปิดผล KPI วันที่ 1 | 1–10 |
 
+**ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
+
 **ข้อควรระวัง**
 - รัน `Training_Management.sql` ซ้ำภายหลัง จะทับ `sp_Tr_TargetProgress` กลับเป็นแบบเดิม ให้รัน `Sales_KPI.sql` ตามอีกครั้ง
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย

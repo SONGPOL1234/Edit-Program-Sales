@@ -66,6 +66,7 @@ CREATE TABLE dbo.Tr_Class(
   EndDate AS (DATEADD(DAY, Days-1, StartDate)) PERSISTED,
   CONSTRAINT CK_Tr_Class_Inhouse CHECK (ClassType='P' OR CustomerId IS NOT NULL)
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Tr_Class_Date' AND object_id = OBJECT_ID(N'dbo.Tr_Class'))
 CREATE INDEX IX_Tr_Class_Date ON dbo.Tr_Class(StartDate);
 GO
 
@@ -86,6 +87,7 @@ CREATE TABLE dbo.Tr_Registration(
   ContactName   NVARCHAR(100) NULL,
   ContactEmail  VARCHAR(150)  NULL
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Tr_Reg_Cust' AND object_id = OBJECT_ID(N'dbo.Tr_Registration'))
 CREATE INDEX IX_Tr_Reg_Cust ON dbo.Tr_Registration(CustomerId);
 GO
 IF OBJECT_ID('dbo.Tr_Attendee') IS NULL
@@ -102,6 +104,7 @@ CREATE TABLE dbo.Tr_Attendee(
   CertIssueDate DATE          NULL,
   CertExpireDate DATE         NULL
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Tr_Att_Exp' AND object_id = OBJECT_ID(N'dbo.Tr_Attendee'))
 CREATE INDEX IX_Tr_Att_Exp ON dbo.Tr_Attendee(CertExpireDate) WHERE CertNo IS NOT NULL;
 GO
 
@@ -153,7 +156,12 @@ GO
    A: ส่งเครื่องสอบเทียบ >= 20 เครื่อง/24 เดือน แต่ไม่เคยส่งคนอบรม -> หลักสูตรตามประเภทเครื่องที่ส่งมากที่สุด
    B: ใบประกาศหมดอายุภายใน 90 วัน หรือหมดแล้วไม่เกิน 180 วัน -> หลักสูตรเดิม (ทบทวน)
    C: เรียนหลักสูตรที่มี NextCourseId แล้ว แต่ยังไม่เรียนหลักสูตรต่อยอด
-   หมายเหตุ: dbo.v_Cal_InstrumentByCustomer(CustomerId, InstCategory, Qty24m) ต้องสร้างจากตารางเครื่องมือสอบเทียบจริง */
+   หมายเหตุ: dbo.v_Cal_InstrumentByCustomer(CustomerId, InstCategory, Qty24m) ตัวจริงอยู่ใน Database/CalLAB_Bridge_Part2.sql
+   ไฟล์นี้รันก่อน จึงสร้างตัวว่างไว้ให้ v_Tr_Leads อ้างได้ (ถ้ามีตัวจริงแล้วไม่แตะ) */
+IF OBJECT_ID('dbo.v_Cal_InstrumentByCustomer') IS NULL
+    EXEC (N'CREATE VIEW dbo.v_Cal_InstrumentByCustomer AS
+            SELECT CustomerId = CAST(NULL AS NVARCHAR(15)), InstCategory = CAST(NULL AS TINYINT), Qty24m = CAST(NULL AS INT) WHERE 1 = 0;');
+GO
 CREATE OR ALTER VIEW dbo.v_Tr_Leads AS
 WITH inst AS (
   SELECT CustomerId, SUM(Qty24m) Total,

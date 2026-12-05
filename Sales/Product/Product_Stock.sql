@@ -79,6 +79,7 @@ CREATE TABLE dbo.Pd_StockMove(
   CONSTRAINT CK_Pd_Move_Sign CHECK ((MoveType='GR' AND Qty>0) OR (MoveType='IS' AND Qty<0) OR MoveType='ADJ'),
   CONSTRAINT CK_Pd_Move_AdjNote CHECK (MoveType<>'ADJ' OR Note IS NOT NULL)
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Pd_Move_Prod' AND object_id = OBJECT_ID(N'dbo.Pd_StockMove'))
 CREATE INDEX IX_Pd_Move_Prod ON dbo.Pd_StockMove(ProductId, MoveDate DESC);
 GO
 
@@ -98,12 +99,12 @@ CREATE TABLE dbo.Pd_PurchaseOrder(
 IF OBJECT_ID('dbo.Pd_PurchaseOrderLine') IS NULL
 CREATE TABLE dbo.Pd_PurchaseOrderLine(
   VendorPONo    VARCHAR(20)   NOT NULL REFERENCES dbo.Pd_PurchaseOrder(VendorPONo),
-  LineNo        SMALLINT      NOT NULL,
+  [LineNo]        SMALLINT      NOT NULL,
   ProductId     INT           NOT NULL REFERENCES dbo.Pd_Product(ProductId),
   Qty           DECIMAL(12,2) NOT NULL CHECK (Qty>0),
   UnitCost      DECIMAL(14,4) NOT NULL,
   QtyReceived   DECIMAL(12,2) NOT NULL DEFAULT 0,
-  PRIMARY KEY (VendorPONo, LineNo)
+  PRIMARY KEY (VendorPONo, [LineNo])
 );
 GO
 
@@ -122,6 +123,7 @@ CREATE TABLE dbo.Pd_SaleLine(
   UnitCostAtSale DECIMAL(14,4) NOT NULL,
   GPPct AS (CASE WHEN UnitPrice>0 THEN CAST((UnitPrice-UnitCostAtSale)/UnitPrice*100 AS DECIMAL(7,2)) END) PERSISTED
 );
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Pd_Sale_CustProd' AND object_id = OBJECT_ID(N'dbo.Pd_SaleLine'))
 CREATE INDEX IX_Pd_Sale_CustProd ON dbo.Pd_SaleLine(CustomerId, ProductId, InvoiceDate DESC);
 GO
 
@@ -287,7 +289,7 @@ BEGIN
     INSERT dbo.Pd_PurchaseOrder(VendorPONo,SupplierCode,PODate,ETA,Status,CreatedBy)
     SELECT @VendorPONo,@SupplierCode,CAST(GETDATE() AS DATE),DATEADD(DAY,LeadDays,CAST(GETDATE() AS DATE)),'DRAFT',@User
       FROM dbo.Pd_Supplier WHERE SupplierCode=@SupplierCode;
-    INSERT dbo.Pd_PurchaseOrderLine(VendorPONo,LineNo,ProductId,Qty,UnitCost)
+    INSERT dbo.Pd_PurchaseOrderLine(VendorPONo,[LineNo],ProductId,Qty,UnitCost)
     SELECT @VendorPONo,ROW_NUMBER() OVER (ORDER BY Sku),ProductId,SuggestQty,AvgCost
       FROM dbo.v_Pd_ReorderSuggest WHERE SupplierCode=@SupplierCode AND SuggestQty>0;
   COMMIT;
@@ -300,13 +302,13 @@ CREATE OR ALTER PROCEDURE dbo.sp_Pd_ReceivePO
 AS
 BEGIN
   SET XACT_ABORT ON;
-  DECLARE @r TABLE(LineNo SMALLINT, Qty DECIMAL(12,2), Cost DECIMAL(14,4));
+  DECLARE @r TABLE([LineNo] SMALLINT, Qty DECIMAL(12,2), Cost DECIMAL(14,4));
   INSERT @r SELECT j.line,j.qty,j.cost FROM OPENJSON(@Lines) WITH (line SMALLINT, qty DECIMAL(12,2), cost DECIMAL(14,4)) j WHERE j.qty>0;
   BEGIN TRAN;
     DECLARE @ln SMALLINT,@q DECIMAL(12,2),@c DECIMAL(14,4),@pid INT,@rem DECIMAL(12,2);
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
-      SELECT r.LineNo, r.Qty, ISNULL(r.Cost,l.UnitCost), l.ProductId, l.Qty-l.QtyReceived
-      FROM @r r JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo=@VendorPONo AND l.LineNo=r.LineNo;
+      SELECT r.[LineNo], r.Qty, ISNULL(r.Cost,l.UnitCost), l.ProductId, l.Qty-l.QtyReceived
+      FROM @r r JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo=@VendorPONo AND l.[LineNo]=r.[LineNo];
     OPEN cur; FETCH NEXT FROM cur INTO @ln,@q,@c,@pid,@rem;
     WHILE @@FETCH_STATUS=0
     BEGIN
@@ -314,7 +316,7 @@ BEGIN
       IF @q>0
       BEGIN
         EXEC dbo.sp_Pd_Receive @ProductId=@pid,@Qty=@q,@UnitCost=@c,@DocNo=@DocNo,@VendorPONo=@VendorPONo,@User=@User;
-        UPDATE dbo.Pd_PurchaseOrderLine SET QtyReceived=QtyReceived+@q, UnitCost=@c WHERE VendorPONo=@VendorPONo AND LineNo=@ln;
+        UPDATE dbo.Pd_PurchaseOrderLine SET QtyReceived=QtyReceived+@q, UnitCost=@c WHERE VendorPONo=@VendorPONo AND [LineNo]=@ln;
       END
       FETCH NEXT FROM cur INTO @ln,@q,@c,@pid,@rem;
     END
