@@ -1,11 +1,13 @@
 /* Sales API : หน้าจอใหม่ของระบบขาย อ่าน/เขียนฐาน CalLAB ผ่าน view และ stored procedure ของระบบขาย
-   รัน : npm start   แล้วเปิด http://localhost:3000/   (Recall / Quotation / Status Checking)  */
+   รัน : npm start   แล้วเปิด http://localhost:3000/   (Quotation / Status / Account / Product)  */
 const path = require('path');
 const express = require('express');
 const { pool, DB_SERVER, DB_NAME } = require('./db');
 const recall = require('./routes/recall');
 const quotation = require('./routes/quotation');
 const statusRoute = require('./routes/status');
+const account = require('./routes/account');
+const product = require('./routes/product');
 const { BadRequest } = require('./routes/util');
 
 const PORT = +process.env.PORT || 3000;
@@ -24,6 +26,8 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/recall', recall);
 app.use('/api/quotation', quotation);
 app.use('/api/status', statusRoute);
+app.use('/api/account', account);
+app.use('/api/product', product);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/', (req, res) => res.redirect('/quotation/'));
@@ -38,6 +42,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/recall/  ${base}/quotation/  ${base}/quotation-calibration/  ${base}/status/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/quotation/  ${base}/status/  ${base}/account/  ${base}/product/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });

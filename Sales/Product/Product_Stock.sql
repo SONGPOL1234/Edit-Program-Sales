@@ -5,7 +5,7 @@
            Pd_SaleLine (ต้นทุน ณ วันขาย), Pd_GpApproval, Pd_ReorderFollow
    วิว:    v_Pd_Stock, v_Pd_ReorderSuggest, v_Pd_CustomerReorderDue, v_Pd_LowGP
    Proc:   sp_Pd_Receive, sp_Pd_Issue, sp_Pd_Adjust, sp_Pd_CreatePOFromSuggest,
-           sp_Pd_ReceivePO, sp_Pd_CheckGP
+           sp_Pd_ReceivePO, sp_Pd_CheckGP, sp_Pd_SaveProduct
    หมายเหตุ: ต้นทุนใช้แบบถัวเฉลี่ยเคลื่อนที่ (Moving Average) ปรับทุกครั้งที่รับของ
    ===================================================================== */
 SET NOCOUNT ON;
@@ -341,4 +341,33 @@ SELECT p.Sku,p.ProductName,p.AvgCost,@UnitPrice UnitPrice,
        p.Available, CASE WHEN p.Available<@Qty THEN 1 ELSE 0 END ShortStock
 FROM dbo.Pd_Product p JOIN dbo.Pd_Category c ON c.CategoryId=p.CategoryId
 WHERE p.ProductId=@ProductId;
+GO
+
+/* เพิ่มหรือแก้สินค้า (ไม่แตะยอดคงเหลือและทุนเฉลี่ย) */
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_SaveProduct
+  @Sku VARCHAR(20), @ProductName NVARCHAR(200), @CategoryId TINYINT,
+  @Brand NVARCHAR(100) = NULL, @Model NVARCHAR(100) = NULL, @Unit NVARCHAR(20) = NULL,
+  @SupplierCode VARCHAR(10) = NULL, @ListPrice DECIMAL(14,2) = 0,
+  @ReorderPoint DECIMAL(12,2) = 0, @UsageCycleDays SMALLINT = 0, @Active BIT = 1
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NULLIF(LTRIM(RTRIM(@Sku)), '') IS NULL OR NULLIF(LTRIM(RTRIM(@ProductName)), '') IS NULL
+    THROW 50004, N'ต้องมีรหัสและชื่อสินค้า', 1;
+  IF NOT EXISTS (SELECT 1 FROM dbo.Pd_Category WHERE CategoryId = @CategoryId)
+    THROW 50005, N'หมวดสินค้าไม่ถูกต้อง', 1;
+  IF @SupplierCode IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Pd_Supplier WHERE SupplierCode = @SupplierCode)
+    THROW 50006, N'ไม่พบผู้ขาย', 1;
+  IF EXISTS (SELECT 1 FROM dbo.Pd_Product WHERE Sku = @Sku)
+    UPDATE dbo.Pd_Product
+       SET ProductName = @ProductName, Brand = @Brand, Model = @Model, CategoryId = @CategoryId,
+           Unit = ISNULL(NULLIF(@Unit, N''), Unit), SupplierCode = @SupplierCode, ListPrice = @ListPrice,
+           ReorderPoint = @ReorderPoint, UsageCycleDays = @UsageCycleDays, Active = @Active, UpdatedAt = SYSDATETIME()
+     WHERE Sku = @Sku;
+  ELSE
+    INSERT dbo.Pd_Product (Sku, ProductName, Brand, Model, CategoryId, Unit, SupplierCode, ListPrice, ReorderPoint, UsageCycleDays, Active)
+    VALUES (@Sku, @ProductName, @Brand, @Model, @CategoryId, ISNULL(NULLIF(@Unit, N''), N'ชิ้น'), @SupplierCode,
+            ISNULL(@ListPrice, 0), ISNULL(@ReorderPoint, 0), ISNULL(@UsageCycleDays, 0), ISNULL(@Active, 1));
+  SELECT ProductId, Sku FROM dbo.Pd_Product WHERE Sku = @Sku;
+END
 GO

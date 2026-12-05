@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product &amp; Stock</title>
+<style>
+:root{--bg:#f4f6f9;--line:#dde3ea;--text:#1f2933;--muted:#66788a;--brand:#1f4e8c;--brand2:#2f6fbf;--over:#c62828;--ok:#2e7d32;--warn:#e65100}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Tahoma,"Leelawadee UI",sans-serif;font-size:13px;background:var(--bg);color:var(--text)}
+body.busy{cursor:progress}
+header{background:linear-gradient(90deg,var(--brand),var(--brand2));color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px}
+header h1{margin:0;font-size:20px}header a{color:inherit}header .asof{margin-left:auto;font-size:12px;opacity:.9}
+header input{width:150px;padding:3px 6px;font-size:12px}
+main{padding:14px 20px 40px;max-width:1500px;margin:0 auto}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+label{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+input,select,button,textarea{font:inherit}
+input,select{width:100%;padding:6px 8px;border:1px solid #c5ced8;border-radius:5px}
+.btn{border:1px solid #c5ced8;background:#fff;border-radius:5px;padding:5px 10px;cursor:pointer}
+.btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+table{width:100%;border-collapse:collapse;background:#fff}
+th{background:#f3f6fa;font-size:11px;text-align:left;padding:6px 8px}
+td{padding:5px 8px;border-bottom:1px solid #eef1f4}
+.r{text-align:right}.badge{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.OK{background:#e8f5e9;color:var(--ok)}.LOW,.INCOMING{background:#fff3e0;color:var(--warn)}.OUT{background:#fdecea;color:var(--over)}
+.note{font-size:12px;color:var(--muted)}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button.on{background:#e3f2fd;border-color:#1565c0;color:#1565c0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Product &amp; Stock</h1>
+  <span style="font-size:12px;opacity:.85"><a href="../account/">Account</a> · <a href="../quotation/">Quotation</a> · <a href="../status/">Status</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+  <label>ผู้บันทึก <input id="uName" placeholder="ชื่อผู้แก้ไข"></label>
+</header>
+<main>
+  <div class="tabs">
+    <button class="btn on" data-t="stock">สต็อก</button>
+    <button class="btn" data-t="move">รับ / จ่าย / ปรับ</button>
+    <button class="btn" data-t="gp">ตรวจ GP</button>
+    <button class="btn" data-t="hist">ความเคลื่อนไหว</button>
+  </div>
+  <div id="stock"></div>
+  <div id="move" style="display:none"></div>
+  <div id="gp" style="display:none"></div>
+  <div id="hist" style="display:none"></div>
+  <p class="note">สินค้ากลุ่ม 2 บันทึกผ่าน <code>sp_Pd_SaveProduct</code> <code>sp_Pd_Receive</code> <code>sp_Pd_Issue</code> <code>sp_Pd_Adjust</code> ทุนเฉลี่ยเคลื่อนที่คำนวณในฐาน ขายแล้วไปโผล่ในหน้า Account</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

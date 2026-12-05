@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account · ลูกหนี้</title>
+<style>
+:root{
+  --bg:#f4f6f9;--panel:#fff;--line:#dde3ea;--text:#1f2933;--muted:#66788a;
+  --brand:#1f4e8c;--brand2:#2f6fbf;--over:#c62828;--ok:#2e7d32;--warn:#e65100;--info:#1565c0;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Tahoma,"Leelawadee UI",sans-serif;font-size:13px;background:var(--bg);color:var(--text)}
+body.busy{cursor:progress}
+header{background:linear-gradient(90deg,var(--brand),var(--brand2));color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px}
+header h1{font-size:20px;margin:0;font-weight:600}
+header a{color:inherit}
+header .asof{margin-left:auto;font-size:12px;opacity:.9}
+main{padding:14px 20px 40px;max-width:1600px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;border-left:4px solid var(--line);cursor:pointer}
+.kpi.on{outline:2px solid var(--info)}
+.kpi .l{font-size:11px;color:var(--muted)}
+.kpi .v{font-size:22px;font-weight:600}
+.k1{border-left-color:var(--info)}.k1 .v{color:var(--info)}
+.k2{border-left-color:var(--warn)}.k2 .v{color:var(--warn)}
+.k3{border-left-color:var(--over)}.k3 .v{color:var(--over)}
+.k4{border-left-color:var(--ok)}.k4 .v{color:var(--ok)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}
+label.f{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+input,select,button{font:inherit}
+input[type=text],select{width:100%;padding:6px 8px;border:1px solid #c5ced8;border-radius:5px}
+.btn{border:1px solid #c5ced8;background:#fff;border-radius:5px;padding:5px 10px;cursor:pointer}
+.toolbar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.toolbar .sp{flex:1}
+.count{color:var(--muted);font-size:12px}
+.gridwrap{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:calc(100vh - 280px)}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:#f3f6fa;font-size:11px;text-align:left;padding:6px 8px}
+td{padding:5px 8px;border-bottom:1px solid #eef1f4;white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f5f9ff}
+.r{text-align:right}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.s-OPEN{background:#fff3e0;color:var(--warn)}
+.s-PARTIAL{background:#e3f2fd;color:var(--info)}
+.s-PAID{background:#e8f5e9;color:var(--ok)}
+.s-OVER{background:#fdecea;color:var(--over)}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.modal{position:fixed;inset:0;background:rgba(20,30,45,.45);display:none;align-items:flex-start;justify-content:center;padding:28px 12px}
+.modal.show{display:flex}
+.mbox{background:#fff;border-radius:10px;width:min(860px,100%);max-height:calc(100vh - 56px);overflow:auto}
+.mhead{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.mhead h3{margin:0;font-size:16px}
+.mhead .sp{flex:1}
+.mbody{padding:14px 16px}
+@media(max-width:900px){.kpis,.filters{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Account</h1>
+  <span style="font-size:12px;opacity:.85"><a href="../quotation/">Quotation</a> · <a href="../status/">Status</a> · <a href="../product/">สินค้า</a> · <a href="../recall/">Recall</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <div class="panel">
+    <div class="filters">
+      <div><label class="f">ค้นหา Invoice · RV · ลูกค้า · Sale</label><input id="q" placeholder="เช่น IV01158/26" autofocus></div>
+      <div><label class="f">ปีของใบแจ้งหนี้</label><select id="fYear"></select></div>
+      <div><label class="f">ธุรกิจ</label><select id="fBiz"><option value="">ทั้งหมด</option><option value="CAL">สอบเทียบ</option><option value="PRD">สินค้า</option></select></div>
+      <div><label class="f">Sale</label><select id="fSale"></select></div>
+    </div>
+  </div>
+  <div class="toolbar"><b id="viewName">ทั้งหมด</b><span class="count" id="count"></span><span class="sp"></span><button class="btn" id="bCsv">Export Excel (CSV)</button></div>
+  <div class="gridwrap"><table><thead><tr>
+    <th>Invoice</th><th>วันที่</th><th>ลูกค้า</th><th>Sale</th><th>ธุรกิจ</th><th class="r">รายการ</th><th class="r">ยอด</th><th class="r">อายุหนี้</th><th>สถานะ</th><th>RV</th>
+  </tr></thead><tbody id="tbody"></tbody></table></div>
+  <p class="note">ลูกหนี้ของส่วนบัญชี อ่านจากใบแจ้งหนี้ที่ซิงก์แล้ว: งานสอบเทียบจาก <code>St_ItemTrack</code> (รับชำระเมื่อมีเลข RV) และงานสินค้าจาก <code>Pd_SaleLine</code> เมื่อมีการขาย<br>
+  เกินกำหนดใช้เกณฑ์เดียวกับ Status Checking การรับเงินบันทึกที่โปรแกรมเดิมแล้วซิงก์เข้ามา หน้านี้ไม่แก้ยอด</p>
+</main>
+<div class="modal" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div class="mbody" id="mBody"></div></div></div>
+<script src="app.js"></script>
+</body>
+</html>

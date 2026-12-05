@@ -1,4 +1,4 @@
-# Sales API : หน้าจอ Recall, Quotation และ Status ใช้ข้อมูลจริง
+# Sales API : หน้าจอ CRM และบัญชีใช้ข้อมูลจริง
 
 Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้าจอของระบบขายใหม่อ่านและบันทึกข้อมูลในฐานโดยตรง แทนข้อมูลที่ฝังในไฟล์ HTML และการบันทึกในเบราว์เซอร์ (localStorage) ของต้นแบบ
 
@@ -8,9 +8,12 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | Quotation List | `/quotation/` (หน้าแรก `/`) | [Quatation List/Quotation_List.html](../Quatation%20List/Quotation_List.html) |
 | Quotation Calibration | `/quotation-calibration/#qn=QN12701/26` · ใบใหม่ `#new` | [Quotation Calibration/Quotation_Calibration.html](../Quotation%20Calibration/Quotation_Calibration.html) |
 | Status Checking | `/status/` · `#calid=` `#rn=` `#qn=` | [Status/Status_Checking.html](../Status/Status_Checking.html) |
+| Account (ลูกหนี้) | `/account/` · `#inv=` | อ่านใบแจ้งหนี้ที่ซิงก์แล้ว ไม่มีต้นแบบแยก |
+| Product & Stock | `/product/` | [Product/Product_Stock.html](../Product/Product_Stock.html) |
 
-- อ่านจาก view (`v_Rc_RecallList`, `v_Qt_QuotationList`, `v_Qt_PriceHistory`, `v_Qt_DescriptionCatalog`, `v_St_Status`) และตาราง `Rc_` / `Qt_` / `Cus_` / `St_`
-- ทุกการบันทึกเรียก stored procedure ใน [Recall_System.sql](../Recall/Recall_System.sql), [Quotation_List.sql](../Quatation%20List/Quotation_List.sql), [Quotation_Calibration.sql](../Quotation%20Calibration/Quotation_Calibration.sql), [Status_Checking.sql](../Status/Status_Checking.sql) ยกเว้น 2 อย่างที่ทำตรง ๆ : ล้างเลข QN ใหม่ของงาน Recall (`sp_Rc_UpdateTask` ล้างค่าไม่ได้) และชุดเลข RN ของใบในหน้า List (`Qt_QuotationRN`)
+- อ่านจาก view (`v_Rc_RecallList`, `v_Qt_QuotationList`, `v_Qt_PriceHistory`, `v_Qt_DescriptionCatalog`, `v_St_Status`) และตาราง `Rc_` / `Qt_` / `Cus_` / `St_` / `Pd_`
+- ทุกการบันทึกเรียก stored procedure ใน [Recall_System.sql](../Recall/Recall_System.sql), [Quotation_List.sql](../Quatation%20List/Quotation_List.sql), [Quotation_Calibration.sql](../Quotation%20Calibration/Quotation_Calibration.sql), [Status_Checking.sql](../Status/Status_Checking.sql), [Product_Stock.sql](../Product/Product_Stock.sql) ยกเว้น 2 อย่างที่ทำตรง ๆ : ล้างเลข QN ใหม่ของงาน Recall (`sp_Rc_UpdateTask` ล้างค่าไม่ได้) และชุดเลข RN ของใบในหน้า List (`Qt_QuotationRN`)
+- หน้า Account อ่านอย่างเดียว การรับชำระ (RV) มาจากโปรแกรมเดิมตอนซิงก์
 - ไม่แตะตาราง CalLAB เดิม
 
 หน้าจอ, ตัวกรอง, มุมมอง, ใบพิมพ์ และ Export เหมือนต้นแบบ
@@ -23,17 +26,21 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | `routes/recall.js` | API ของหน้าจอ Recall |
 | `routes/quotation.js` | API ของหน้าจอ Quotation List และ Quotation Calibration |
 | `routes/status.js` | API ของหน้าจอ Status Checking |
+| `routes/account.js` | API ลูกหนี้ (อ่านอย่างเดียว) |
+| `routes/product.js` | API สต็อกสินค้า |
 | `public/recall/` | หน้าจอ Calibration Recall (`index.html` + `app.js`) |
 | `public/quotation/` | หน้าจอ Quotation List |
 | `public/quotation-calibration/` | หน้าจอ Quotation Calibration |
 | `public/status/` | หน้าจอ Status Checking |
+| `public/account/` | หน้าจอลูกหนี้ |
+| `public/product/` | หน้าจอสต็อกสินค้า |
 | `public/shared/pcal.js` | ใบเสนอราคาสำหรับพิมพ์ / PDF และแบบฟอร์ม (ใช้ร่วมทั้ง 2 หน้า Quotation) |
-| `test/recall_api_test.js`, `test/quotation_api_test.js`, `test/status_api_test.js` | ทดสอบ API กับฐานทดสอบ แล้วคืนข้อมูลเดิม |
+| `test/recall_api_test.js`, `test/quotation_api_test.js`, `test/status_api_test.js`, `test/account_api_test.js`, `test/product_api_test.js` | ทดสอบ API กับฐานทดสอบ แล้วคืนข้อมูลเดิม |
 
 ## ต้องมี
 
 - Node.js 18 ขึ้นไป
-- ฐานที่ติดตั้งสคริปต์ระบบขายแล้ว (`Recall_System.sql`, `Quotation_List.sql`, `Quotation_Calibration.sql` ฉบับในโฟลเดอร์นี้) เช่นฐานทดสอบจาก [TestKit](../Database/TestKit/README.md)
+- ฐานที่ติดตั้งสคริปต์ระบบขายแล้ว (`Recall_System.sql`, `Quotation_List.sql`, `Quotation_Calibration.sql`, `Status_Checking.sql`, `Product_Stock.sql` รวม `sp_Pd_SaveProduct`) เช่นฐานทดสอบจาก [TestKit](../Database/TestKit/README.md)
 - Windows Authentication : ต้องมี **ODBC Driver 17 หรือ 18 for SQL Server** (มักติดมากับ SQL Server / SSMS)
 
 ## วิธีใช้
@@ -100,6 +107,23 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 | `GET data` | ทุกรอบของเครื่อง : สถานะที่คำนวณแล้ว, เหตุผลพักงาน, เป้า TAT และเกณฑ์ติดตามชำระ | `v_St_Status`, `St_HoldReason`, `St_Setting` |
 | `POST hold` | `{calid, rn, hold, remark}` พักงาน / หมายเหตุ (`hold` ว่าง = ไม่พักงาน) เครื่องที่ส่งคืนแล้วตั้งพักงานไม่ได้ | `sp_St_SetHold` |
 
+### Account (`/api/account/...`)
+
+| | | เรียก |
+|---|---|---|
+| `GET data` | ใบแจ้งหนี้สอบเทียบจาก `St_ItemTrack` รวมกับบรรทัดขายสินค้า `Pd_SaleLine` สถานะ `OPEN` / `PARTIAL` / `PAID` จากเลข RV | อ่านอย่างเดียว |
+
+### Product (`/api/product/...`)
+
+| | | เรียก |
+|---|---|---|
+| `GET data` | หมวด, ผู้ขาย, สินค้า (รวมที่ปิดใช้งาน), ความเคลื่อนไหวและบรรทัดขายล่าสุด 400 รายการ | `Pd_Category`, `Pd_Product`, `Pd_StockMove`, `Pd_SaleLine` |
+| `POST product` | `{sku, name, categoryId, brand, model, unit, supplier, price, rop, cycle, active}` เพิ่มหรือแก้สินค้า ไม่แตะยอดคงเหลือ | `sp_Pd_SaveProduct` |
+| `POST receive` | `{id, qty, cost, doc, note}` รับเข้า ปรับทุนเฉลี่ย | `sp_Pd_Receive` |
+| `POST issue` | `{id, qty, invoice, customer, price, sale, qn}` จ่ายออกและบันทึกบรรทัดขาย | `sp_Pd_Issue` |
+| `POST adjust` | `{id, qty, note}` ปรับยอด ต้องมีหมายเหตุ | `sp_Pd_Adjust` |
+| `POST gp` | `{id, price, qty}` ตรวจกำไรก่อนเสนอราคา | `sp_Pd_CheckGP` |
+
 สถานะของ Status Checking คำนวณจากวันที่เอกสาร ไม่มี API เปลี่ยนสถานะ : `RECV` → `INLAB` → `CAL` → `CERT` → `RETURNED` → `INVOICED` → `PAID`
 
 สถานะที่หน้าจอใช้ ↔ ในฐาน : `DRAFT` · `WAIT`=`WAIT_PO` (หน้า Calibration เรียก `SUBMIT`) · `PARTIAL`=`PARTIAL_PO` · `PO`=`PO_RECEIVED` · `JOB`=`JOB_RECEIVED` · `INV`=`INVOICED` · `LOST` · `CANCEL`=`CANCELLED` ผู้ใช้ตั้ง `PARTIAL` และ `INV` เองไม่ได้ ระบบคำนวณจากสถานะรายบรรทัด
@@ -124,10 +148,12 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ทั้ง 3 ชุด
+npm test                   # อีกหน้าต่าง : ทั้ง 5 ชุด
 npm run test:recall        # เฉพาะ Recall
 npm run test:quotation     # เฉพาะ Quotation
 npm run test:status        # เฉพาะ Status
+npm run test:account       # เฉพาะ Account (อ่านอย่างเดียว)
+npm run test:product       # เฉพาะสินค้า แล้วลบรายการทดสอบ
 ```
 
 ทดสอบทุก endpoint กับข้อมูลจริงในฐานทดสอบ แล้วคืนข้อมูลเดิมตอนจบ ทำงานเฉพาะฐานที่สร้างจาก TestKit (มี `dbo.zz_TestKit`)
@@ -135,11 +161,13 @@ npm run test:status        # เฉพาะ Status
 - Recall : เปลี่ยนสถานะ, QN, ใบร่าง, บันทึกการติดตาม, ผู้ติดต่อ, ยกเลิก, ข้อมูลผิดรูปแบบ
 - Quotation : สร้าง / แก้ / ลบบรรทัด, ต้นทุน, ผูกและคืนงาน Recall, ส่งลูกค้า, สถานะรายบรรทัดและทั้งใบ, ติดตาม, Revision, Copy, ลบใบร่าง, สร้างและนำเข้าจาก Recall, บันทึกหัวใบจากหน้า List, แบบฟอร์ม, ข้อมูลผิดรูปแบบ (ลบ QN ที่สร้างระหว่างทดสอบ และคืน `Rc_RecallTask` / แบบฟอร์ม / เบอร์ Sale จากตาราง `zz_QtTest_*` ที่สำรองไว้)
 - Status : อ่านรายการ, ตั้งและล้างพักงาน, บันทึกหมายเหตุ, เครื่องที่ส่งคืนแล้วพักงานไม่ได้, ข้อมูลผิดรูปแบบ (คืน `HoldCode` / `Remarks` / `UpdatedBy` / `UpdatedAt` ของแถวที่แตะ)
+- Account : มีใบแจ้งหนี้, มีทั้งรับแล้วและค้าง, ใบที่รับแล้วมีเลข RV, ยอดใบเท่ากับผลรวมรายการ (ไม่เขียนข้อมูล)
+- Product : สร้างสินค้า, รับเข้า, ขาย, ปรับยอด, ตรวจ GP, ข้อมูลผิดรูปแบบ แล้วลบ `Pd_SaleLine` / `Pd_StockMove` / `Pd_Product` ของ SKU ทดสอบ
 
-ผลล่าสุด 5 ธ.ค. 2026 · `CalLAB_Test` บน `.\SQLEXPRESS` : Recall ผ่าน 28/28 · Quotation ผ่าน 52/52 · Status ผ่าน 17/17
+ผลล่าสุด 5 ธ.ค. 2026 · `CalLAB_Test` บน `.\SQLEXPRESS` : Recall ผ่าน 28/28 · Quotation ผ่าน 52/52 · Status ผ่าน 17/17 · Account ผ่าน 6/6 · Product ผ่าน 14/14
 
 ## ความปลอดภัย (ก่อนเปิดให้ใช้จริง)
 
 - **ยังไม่มีระบบ login** ชื่อผู้แก้ไขมาจากชื่อที่เลือกในหน้าจอ (ช่อง "ผู้ติดต่อ (Sale)" ของ Recall, ผู้ใช้ของหน้า Quotation, ช่อง "ผู้บันทึก" ของ Status : header `X-User`) ยังไม่กรองข้อมูลตามสิทธิ์ใน `Sys_UserRole` เชื่อถือไม่ได้ ใช้ได้เฉพาะทดสอบในเครื่อง ค่าเริ่มต้นจึงฟังเฉพาะ `127.0.0.1`
 - ก่อนเปิดในวงแลน : ใส่ Windows Authentication (IIS + iisnode หรือ reverse proxy) หรือ login ของระบบ แล้วส่งชื่อผู้ใช้จริงไปเป็น `@ChangedBy` / `@CreatedBy` และกรองงานตาม Sale ตามสิทธิ์
-- บัญชีที่ API ใช้ต่อฐานควรมีสิทธิ์แค่ `SELECT` view/ตาราง `Rc_` `Qt_` `Cus_` `St_`, `EXECUTE` proc `sp_Rc_*` `sp_Qt_*` `sp_St_SetHold`, `UPDATE` คอลัมน์ `Rc_RecallTask.NewQNNo` และ `INSERT/DELETE` บน `Qt_QuotationRN` ไม่ใช่ db_owner
+- บัญชีที่ API ใช้ต่อฐานควรมีสิทธิ์แค่ `SELECT` view/ตาราง `Rc_` `Qt_` `Cus_` `St_` `Pd_`, `EXECUTE` proc `sp_Rc_*` `sp_Qt_*` `sp_St_SetHold` `sp_Pd_*`, `UPDATE` คอลัมน์ `Rc_RecallTask.NewQNNo` และ `INSERT/DELETE` บน `Qt_QuotationRN` ไม่ใช่ db_owner
