@@ -160,4 +160,171 @@ router.post('/gp', wrap(async (req, res) => {
   });
 }));
 
+router.get('/purchase', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT SupplierCode, SupplierName, LeadDays FROM dbo.Pd_Supplier WHERE Active = 1 ORDER BY SupplierName;
+    SELECT ProductId, Sku, ProductName, SupplierCode, SupplierName, Available, OnOrder, ReorderPoint, SuggestQty, AvgCost
+    FROM dbo.v_Pd_ReorderSuggest ORDER BY SupplierCode, Sku;
+    SELECT h.VendorPONo, h.SupplierCode, PODate = CONVERT(CHAR(10), h.PODate, 23),
+           ETA = CONVERT(CHAR(10), h.ETA, 23), h.Status, h.CreatedBy,
+           l.[LineNo], l.ProductId, p.Sku, l.Qty, l.UnitCost, l.QtyReceived
+    FROM dbo.Pd_PurchaseOrder h
+    JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo = h.VendorPONo
+    JOIN dbo.Pd_Product p ON p.ProductId = l.ProductId
+    ORDER BY h.VendorPONo DESC, l.[LineNo];
+  `);
+  const n = v => v == null ? 0 : Number(v);
+  const t = v => v == null ? null : String(v).trim() || null;
+  const orders = [];
+  for (const r of q.recordsets[2]) {
+    let o = orders.find(x => x.no === r.VendorPONo);
+    if (!o) {
+      o = { no: r.VendorPONo, supplier: t(r.SupplierCode), date: t(r.PODate), eta: t(r.ETA), st: t(r.Status), by: t(r.CreatedBy), lines: [] };
+      orders.push(o);
+    }
+    o.lines.push({ line: r.LineNo, id: r.ProductId, sku: r.Sku, qty: n(r.Qty), cost: n(r.UnitCost), received: n(r.QtyReceived) });
+  }
+  res.json({
+    suppliers: q.recordsets[0].map(s => ({ code: s.SupplierCode, name: s.SupplierName, lead: n(s.LeadDays) })),
+    suggest: q.recordsets[1].map(s => ({
+      id: s.ProductId, sku: s.Sku, name: s.ProductName, supplier: t(s.SupplierCode), supplierName: t(s.SupplierName),
+      available: n(s.Available), onOrder: n(s.OnOrder), rop: n(s.ReorderPoint), suggest: n(s.SuggestQty), cost: n(s.AvgCost),
+    })),
+    orders,
+  });
+}));
+
+router.post('/supplier', wrap(async (req, res) => {
+  const b = req.body || {};
+  const code = str(b.code, 10);
+  const name = str(b.name, 200);
+  if (!code || !name) bad('ต้องมีรหัสและชื่อผู้ขาย');
+  await (await pool()).request()
+    .input('SupplierCode', sql.VarChar(10), code)
+    .input('SupplierName', sql.NVarChar(200), name)
+    .input('LeadDays', sql.SmallInt, num(b.lead, 'ระยะส่ง', 0, 365) || 14)
+    .execute('dbo.sp_Pd_SaveSupplier');
+  res.json({ ok: true, code });
+}));
+
+router.post('/po', wrap(async (req, res) => {
+  const code = str((req.body || {}).supplier, 10);
+  if (!code) bad('ต้องระบุผู้ขาย');
+  const r = await (await pool()).request()
+    .input('SupplierCode', sql.VarChar(10), code)
+    .input('User', sql.NVarChar(50), user50(req))
+    .output('VendorPONo', sql.VarChar(20))
+    .execute('dbo.sp_Pd_CreatePOFromSuggest');
+  if (!r.output.VendorPONo) bad('ไม่มีรายการที่ควรสั่งของผู้ขายนี้');
+  res.json({ ok: true, no: r.output.VendorPONo });
+}));
+
+router.post('/receive-po', wrap(async (req, res) => {
+  const b = req.body || {};
+  const no = str(b.no, 20);
+  const lines = Array.isArray(b.lines) ? b.lines.map(l => ({
+    line: num(l.line, 'บรรทัด', 1), qty: num(l.qty, 'จำนวน', 0.01), cost: num(l.cost, 'ต้นทุน', 0),
+  })).filter(l => l.line && l.qty) : [];
+  if (!no || !lines.length) bad('ต้องมีเลขใบสั่งและจำนวนที่รับ');
+  await (await pool()).request()
+    .input('VendorPONo', sql.VarChar(20), no)
+    .input('Lines', sql.NVarChar(sql.MAX), JSON.stringify(lines))
+    .input('DocNo', sql.VarChar(30), str(b.doc, 30))
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_ReceivePO');
+  res.json({ ok: true });
+}));
+
+router.get('/gp-queue', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT a.ApprovalId, a.QuotationNo, a.InvoiceNo, a.ProductId, p.Sku, p.ProductName,
+           a.ProposedPrice, a.GPPct, a.MinGPPct, a.Status, a.Reason, a.RequestedBy, a.ApprovedBy
+    FROM dbo.Pd_GpApproval a JOIN dbo.Pd_Product p ON p.ProductId = a.ProductId
+    ORDER BY a.ApprovalId DESC;
+    SELECT TOP (100) SaleLineId, InvoiceNo, Sku, ProductName, Qty, UnitPrice, GPPct, MinGPPct, ApprovalStatus
+    FROM dbo.v_Pd_LowGP ORDER BY SaleLineId DESC;
+  `);
+  const n = v => Number(v);
+  const t = v => v == null ? null : String(v).trim() || null;
+  res.json({
+    queue: q.recordsets[0].map(r => ({
+      id: r.ApprovalId, qn: t(r.QuotationNo), invoice: t(r.InvoiceNo), productId: r.ProductId, sku: r.Sku, name: r.ProductName,
+      price: n(r.ProposedPrice), gp: n(r.GPPct), minGp: n(r.MinGPPct), st: t(r.Status), reason: t(r.Reason),
+      by: t(r.RequestedBy), approvedBy: t(r.ApprovedBy),
+    })),
+    low: q.recordsets[1].map(r => ({
+      id: Number(r.SaleLineId), invoice: r.InvoiceNo, sku: r.Sku, name: r.ProductName, qty: n(r.Qty),
+      price: n(r.UnitPrice), gp: n(r.GPPct), minGp: n(r.MinGPPct), approval: t(r.ApprovalStatus),
+    })),
+  });
+}));
+
+router.post('/gp-request', wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'สินค้า', 1);
+  const price = num(b.price, 'ราคา', 0);
+  if (!id || price == null) bad('ต้องระบุสินค้าและราคา');
+  const r = await (await pool()).request()
+    .input('ProductId', sql.Int, id)
+    .input('UnitPrice', sql.Decimal(14, 2), price)
+    .input('InvoiceNo', sql.VarChar(30), str(b.invoice, 30))
+    .input('QuotationNo', sql.VarChar(20), str(b.qn, 20))
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_RequestGP');
+  res.json({ ok: true, id: r.recordset && r.recordset[0] && Number(r.recordset[0].ApprovalId) });
+}));
+
+router.post('/gp-decide', wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'รายการ', 1);
+  const decision = str(b.decision, 1);
+  if (!id || (decision !== 'A' && decision !== 'R')) bad('ให้เลือกอนุมัติหรือปฏิเสธ');
+  await (await pool()).request()
+    .input('ApprovalId', sql.Int, id)
+    .input('Decision', sql.Char(1), decision)
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_DecideGP');
+  res.json({ ok: true });
+}));
+
+router.get('/reorder', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SELECT CustomerId, ProductId, Sku, ProductName, UsageCycleDays, InvoiceNo,
+           LastBuy = CONVERT(CHAR(10), LastBuy, 23), Qty, UnitPrice, SaleName,
+           DueDate = CONVERT(CHAR(10), DueDate, 23), DaysToDue, FollowStatus, Note
+    FROM dbo.v_Pd_CustomerReorderDue
+    ORDER BY DueDate;
+  `);
+  const n = v => Number(v);
+  const t = v => v == null ? null : String(v).trim() || null;
+  res.json({
+    rows: q.recordset.map(r => ({
+      cid: t(r.CustomerId), id: r.ProductId, sku: r.Sku, name: r.ProductName, cycle: n(r.UsageCycleDays),
+      invoice: t(r.InvoiceNo), last: t(r.LastBuy), qty: n(r.Qty), price: n(r.UnitPrice), sale: t(r.SaleName),
+      due: t(r.DueDate), days: n(r.DaysToDue), follow: t(r.FollowStatus), note: t(r.Note),
+    })),
+  });
+}));
+
+router.post('/reorder', wrap(async (req, res) => {
+  const b = req.body || {};
+  const cid = str(b.customer, 20);
+  const id = num(b.id, 'สินค้า', 1);
+  const last = str(b.last, 10);
+  const status = str(b.status, 1);
+  if (!cid || !id || !last || !status) bad('ต้องมีลูกค้า สินค้า วันที่ซื้อล่าสุด และสถานะ');
+  await (await pool()).request()
+    .input('CustomerId', sql.VarChar(20), cid)
+    .input('ProductId', sql.Int, id)
+    .input('LastInvoiceDate', sql.Date, last)
+    .input('Status', sql.Char(1), status)
+    .input('Note', sql.NVarChar(300), str(b.note, 300))
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_SetReorderFollow');
+  res.json({ ok: true });
+}));
+
 module.exports = router;

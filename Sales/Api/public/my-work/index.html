@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานของฉัน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+</head>
+<body>
+<header>
+  <h1>งานของฉัน</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a></span>
+  <label>ชื่อ Sale <input id="uName"></label>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel" style="padding:0;overflow:auto"><table><thead><tr>
+    <th>QN</th><th>ลูกค้า</th><th>ธุรกิจ</th><th>สถานะ</th><th>กำหนด</th><th>นัดติดตาม</th><th class="r">มูลค่า</th><th>Sale</th>
+  </tr></thead><tbody id="tbody"></tbody></table></div>
+  <p class="note">แสดงใบร่าง รอ PO และได้ PO บางส่วน ไม่ใส่ชื่อ = ทุกคน สูงสุด 200 ใบ</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

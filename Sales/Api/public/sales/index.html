@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ภาพรวมการขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+</head>
+<body>
+<header>
+  <h1>ภาพรวมการขาย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../kpi/">KPI</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <div class="panel" style="padding:0;overflow:auto"><table><thead><tr>
+    <th>ธุรกิจ</th><th class="r">ใบที่ยังเปิด</th><th class="r">มูลค่าที่เปิด</th><th class="r">ได้งาน</th><th class="r">มูลค่าได้งาน</th>
+  </tr></thead><tbody id="tbody"></tbody></table></div>
+  <p class="note">กลุ่ม 1 คือ Calibration กลุ่ม 2 คือ Repair, Product, Training ยอดได้งานนับใบที่ได้ PO รับงาน หรือวางบิลแล้ว</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

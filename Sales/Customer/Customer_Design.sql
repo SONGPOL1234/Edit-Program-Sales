@@ -67,6 +67,7 @@ CREATE TABLE dbo.Cus_Party (
     DiscountPct     DECIMAL(5,2) NOT NULL DEFAULT 0,
     CreditTerm      VARCHAR(10)  NULL,             -- CASH / CREDIT / POSTCHEQUE
     CreditDays      SMALLINT     NULL,
+    CreditLimit     DECIMAL(18,2) NULL,            -- วงเงินเครดิต ว่าง = ยังไม่กำหนด
     IsActive        BIT NOT NULL DEFAULT 1,
     LegacyType      NVARCHAR(30) NULL,             -- ค่า Type เดิม (End Users / Broker / -)
     LegacyContact   NVARCHAR(300) NULL,            -- ค่า Contact Name เดิม (เก็บไว้ตรวจสอบตอนย้าย)
@@ -74,6 +75,9 @@ CREATE TABLE dbo.Cus_Party (
     UpdatedAt       DATETIME2(0) NULL,
     CONSTRAINT CK_Cus_Party_Freelance CHECK (PartyType <> 'FREELANCE' OR LegalForm = 'P')
 );
+GO
+IF COL_LENGTH('dbo.Cus_Party', 'CreditLimit') IS NULL
+    ALTER TABLE dbo.Cus_Party ADD CreditLimit DECIMAL(18,2) NULL;
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='IX_Cus_Party_Type')
     CREATE INDEX IX_Cus_Party_Type ON dbo.Cus_Party(PartyType, IsActive) INCLUDE (AccountName, CustomerNo);
@@ -607,3 +611,15 @@ EXEC dbo.sp_Cus_RefreshStatus;   -- เติม LastJobDate + สถานะ�
 INSERT dbo.Cus_SaleHist (PartyID, UnitID, SaleID, ValidFrom, Note)
 SELECT PartyID, NULL, SaleID, '2000-01-01', N'ข้อมูลเดิม' FROM dbo.Cus_Party WHERE SaleID IS NOT NULL;
 */
+
+/* วงเงินเครดิต : ว่างคือยังไม่กำหนด ไม่ใช่ศูนย์  บันทึกผ่าน proc นี้เท่านั้น */
+CREATE OR ALTER PROCEDURE dbo.sp_Cus_SetCreditLimit
+    @CustomerNo VARCHAR(20), @CreditLimit DECIMAL(18,2) = NULL, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @CreditLimit IS NOT NULL AND @CreditLimit < 0 THROW 50410, N'วงเงินต้องไม่ติดลบ', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo) THROW 50411, N'ไม่พบลูกค้า', 1;
+    UPDATE dbo.Cus_Party SET CreditLimit = @CreditLimit, UpdatedAt = SYSDATETIME() WHERE CustomerNo = @CustomerNo;
+END;
+GO

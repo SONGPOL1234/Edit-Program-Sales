@@ -286,6 +286,7 @@ BEGIN
   BEGIN TRAN;
     SELECT @VendorPONo='PO-V'+@yy+RIGHT('0000'+CAST(ISNULL(MAX(CAST(RIGHT(VendorPONo,4) AS INT)),0)+1 AS VARCHAR),4)
       FROM dbo.Pd_PurchaseOrder WITH (TABLOCKX) WHERE VendorPONo LIKE 'PO-V'+@yy+'%';
+    IF @VendorPONo IS NULL SET @VendorPONo = 'PO-V' + @yy + '0001';
     INSERT dbo.Pd_PurchaseOrder(VendorPONo,SupplierCode,PODate,ETA,Status,CreatedBy)
     SELECT @VendorPONo,@SupplierCode,CAST(GETDATE() AS DATE),DATEADD(DAY,LeadDays,CAST(GETDATE() AS DATE)),'DRAFT',@User
       FROM dbo.Pd_Supplier WHERE SupplierCode=@SupplierCode;
@@ -369,5 +370,68 @@ BEGIN
     VALUES (@Sku, @ProductName, @Brand, @Model, @CategoryId, ISNULL(NULLIF(@Unit, N''), N'ชิ้น'), @SupplierCode,
             ISNULL(@ListPrice, 0), ISNULL(@ReorderPoint, 0), ISNULL(@UsageCycleDays, 0), ISNULL(@Active, 1));
   SELECT ProductId, Sku FROM dbo.Pd_Product WHERE Sku = @Sku;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_SaveSupplier
+  @SupplierCode VARCHAR(10), @SupplierName NVARCHAR(200), @LeadDays SMALLINT = 14
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NULLIF(LTRIM(RTRIM(@SupplierCode)), '') IS NULL OR NULLIF(LTRIM(RTRIM(@SupplierName)), '') IS NULL
+    THROW 50020, N'ต้องมีรหัสและชื่อผู้ขาย', 1;
+  IF EXISTS (SELECT 1 FROM dbo.Pd_Supplier WHERE SupplierCode = @SupplierCode)
+    UPDATE dbo.Pd_Supplier SET SupplierName = @SupplierName, LeadDays = ISNULL(@LeadDays, LeadDays) WHERE SupplierCode = @SupplierCode;
+  ELSE
+    INSERT dbo.Pd_Supplier (SupplierCode, SupplierName, LeadDays) VALUES (@SupplierCode, @SupplierName, ISNULL(@LeadDays, 14));
+  SELECT SupplierCode FROM dbo.Pd_Supplier WHERE SupplierCode = @SupplierCode;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_RequestGP
+  @ProductId INT, @UnitPrice DECIMAL(14,2), @InvoiceNo VARCHAR(30) = NULL, @QuotationNo VARCHAR(20) = NULL,
+  @Reason NVARCHAR(300) = NULL, @User NVARCHAR(50) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  DECLARE @cost DECIMAL(14,4), @min DECIMAL(5,2);
+  SELECT @cost = p.AvgCost, @min = c.MinGPPct
+  FROM dbo.Pd_Product p JOIN dbo.Pd_Category c ON c.CategoryId = p.CategoryId
+  WHERE p.ProductId = @ProductId;
+  IF @cost IS NULL THROW 50021, N'ไม่พบสินค้า', 1;
+  INSERT dbo.Pd_GpApproval (QuotationNo, InvoiceNo, ProductId, ProposedPrice, GPPct, MinGPPct, Status, Reason, RequestedBy)
+  VALUES (@QuotationNo, @InvoiceNo, @ProductId,
+          @UnitPrice, CASE WHEN @UnitPrice > 0 THEN CAST((@UnitPrice - @cost) / @UnitPrice * 100 AS DECIMAL(7,2)) ELSE 0 END,
+          @min, 'P', @Reason, @User);
+  SELECT ApprovalId = SCOPE_IDENTITY();
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_DecideGP
+  @ApprovalId INT, @Decision CHAR(1), @User NVARCHAR(50) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @Decision NOT IN ('A', 'R') THROW 50022, N'ให้เลือกอนุมัติหรือปฏิเสธ', 1;
+  UPDATE dbo.Pd_GpApproval
+     SET Status = @Decision, ApprovedBy = @User, ApprovedAt = SYSDATETIME()
+   WHERE ApprovalId = @ApprovalId AND Status = 'P';
+  IF @@ROWCOUNT = 0 THROW 50023, N'ไม่พบรายการที่รออนุมัติ', 1;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_SetReorderFollow
+  @CustomerId VARCHAR(20), @ProductId INT, @LastInvoiceDate DATE, @Status CHAR(1),
+  @Note NVARCHAR(300) = NULL, @User NVARCHAR(50) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @Status NOT IN ('C', 'O', 'X') THROW 50024, N'สถานะติดตามไม่ถูกต้อง', 1;
+  MERGE dbo.Pd_ReorderFollow AS t
+  USING (SELECT @CustomerId AS CustomerId, @ProductId AS ProductId, @LastInvoiceDate AS LastInvoiceDate) s
+    ON t.CustomerId = s.CustomerId AND t.ProductId = s.ProductId AND t.LastInvoiceDate = s.LastInvoiceDate
+  WHEN MATCHED THEN UPDATE SET FollowStatus = @Status, Note = @Note, UpdatedBy = @User, UpdatedAt = SYSDATETIME()
+  WHEN NOT MATCHED THEN INSERT (CustomerId, ProductId, LastInvoiceDate, FollowStatus, Note, UpdatedBy)
+    VALUES (@CustomerId, @ProductId, @LastInvoiceDate, @Status, @Note, @User);
 END
 GO

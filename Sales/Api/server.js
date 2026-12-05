@@ -8,6 +8,8 @@ const quotation = require('./routes/quotation');
 const statusRoute = require('./routes/status');
 const account = require('./routes/account');
 const product = require('./routes/product');
+const crm = require('./routes/crm');
+const training = require('./routes/training');
 const { BadRequest } = require('./routes/util');
 
 const PORT = +process.env.PORT || 3000;
@@ -28,6 +30,8 @@ app.use('/api/quotation', quotation);
 app.use('/api/status', statusRoute);
 app.use('/api/account', account);
 app.use('/api/product', product);
+app.use('/api/crm', crm);
+app.use('/api/training', training);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/', (req, res) => res.redirect('/quotation/'));
@@ -42,6 +46,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/quotation/  ${base}/status/  ${base}/account/  ${base}/product/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/quotation/  ${base}/account/  ${base}/finance/  ${base}/product/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });

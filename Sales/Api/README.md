@@ -8,12 +8,16 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | Quotation List | `/quotation/` (หน้าแรก `/`) | [Quatation List/Quotation_List.html](../Quatation%20List/Quotation_List.html) |
 | Quotation Calibration | `/quotation-calibration/#qn=QN12701/26` · ใบใหม่ `#new` | [Quotation Calibration/Quotation_Calibration.html](../Quotation%20Calibration/Quotation_Calibration.html) |
 | Status Checking | `/status/` · `#calid=` `#rn=` `#qn=` | [Status/Status_Checking.html](../Status/Status_Checking.html) |
-| Account (ลูกหนี้) | `/account/` · `#inv=` | อ่านใบแจ้งหนี้ที่ซิงก์แล้ว ไม่มีต้นแบบแยก |
+| Account (ลูกหนี้) | `/account/` · `#inv=` | อ่านใบแจ้งหนี้ที่ซิงก์แล้ว |
+| การเงิน | `/finance/` | รายได้ตามธุรกิจและกำไรต่องาน |
+| รับเงินและเครดิต | `/finance/collect.html` | รับชำระ ใบกำกับ เครดิต พยากรณ์ |
+| เมนูทั้งระบบ | `/home/` | ทางเข้าทุกหน้าของสองโมดูล |
 | Product & Stock | `/product/` | [Product/Product_Stock.html](../Product/Product_Stock.html) |
 
 - อ่านจาก view (`v_Rc_RecallList`, `v_Qt_QuotationList`, `v_Qt_PriceHistory`, `v_Qt_DescriptionCatalog`, `v_St_Status`) และตาราง `Rc_` / `Qt_` / `Cus_` / `St_` / `Pd_`
 - ทุกการบันทึกเรียก stored procedure ใน [Recall_System.sql](../Recall/Recall_System.sql), [Quotation_List.sql](../Quatation%20List/Quotation_List.sql), [Quotation_Calibration.sql](../Quotation%20Calibration/Quotation_Calibration.sql), [Status_Checking.sql](../Status/Status_Checking.sql), [Product_Stock.sql](../Product/Product_Stock.sql) ยกเว้น 2 อย่างที่ทำตรง ๆ : ล้างเลข QN ใหม่ของงาน Recall (`sp_Rc_UpdateTask` ล้างค่าไม่ได้) และชุดเลข RN ของใบในหน้า List (`Qt_QuotationRN`)
 - หน้า Account อ่านอย่างเดียว การรับชำระ (RV) มาจากโปรแกรมเดิมตอนซิงก์
+- เมนู `/home/` รวมภาพรวมขาย งานของฉัน ลูกค้า งานซ่อม KPI (`/kpi/` มีคะแนนรายคนเมื่อล็อกอินฐานเป็นผู้จัดการ) จัดซื้อ อนุมัติ GP รอบซื้อซ้ำ อบรม (`/training/`) แดชบอร์ดการเงิน (`/finance/`) และรับเงินเครดิต (`/finance/collect.html`)
 - ไม่แตะตาราง CalLAB เดิม
 
 หน้าจอ, ตัวกรอง, มุมมอง, ใบพิมพ์ และ Export เหมือนต้นแบบ
@@ -148,12 +152,15 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ทั้ง 5 ชุด
+npm test                   # อีกหน้าต่าง : ทั้ง 8 ชุด
 npm run test:recall        # เฉพาะ Recall
 npm run test:quotation     # เฉพาะ Quotation
 npm run test:status        # เฉพาะ Status
 npm run test:account       # เฉพาะ Account (อ่านอย่างเดียว)
 npm run test:product       # เฉพาะสินค้า แล้วลบรายการทดสอบ
+npm run test:plan          # ภาพรวม ซ่อม อบรม จัดซื้อ การเงิน แล้วลบข้อมูลทดสอบ
+npm run test:collect       # รับชำระ เครดิต พยากรณ์ และคะแนน KPI (อ่านอย่างเดียว)
+npm run test:shop          # สถานะงานซ่อมและวงเงินเครดิต แล้วคืนค่าเดิม
 ```
 
 ทดสอบทุก endpoint กับข้อมูลจริงในฐานทดสอบ แล้วคืนข้อมูลเดิมตอนจบ ทำงานเฉพาะฐานที่สร้างจาก TestKit (มี `dbo.zz_TestKit`)

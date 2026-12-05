@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานซ่อม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+</head>
+<body>
+<header>
+  <h1>งานซ่อม</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../status/">Status</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="tabs">
+    <button class="btn on" data-t="job">รับเรื่อง</button>
+    <button class="btn" data-t="quote">ใบเสนอราคา</button>
+    <button class="btn" data-t="status">สถานะ</button>
+  </div>
+  <div id="job"></div>
+  <div id="quote" style="display:none"></div>
+  <div id="status" style="display:none"></div>
+  <p class="note">ใบเสนอราคาชนิด Repair เปิดต่อใน Quotation List ได้ สถานะงานที่แท็บสถานะเป็นจุดที่ฝ่ายขายบันทึก ตั้งแต่รับเครื่องจนวางบิล โต๊ะช่างไม่อยู่ในหน้านี้</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

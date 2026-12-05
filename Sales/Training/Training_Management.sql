@@ -213,6 +213,7 @@ BEGIN
   BEGIN TRAN;
     SELECT @ClassNo='TR'+@yy+'-'+RIGHT('000'+CAST(ISNULL(MAX(CAST(SUBSTRING(ClassNo,6,3) AS INT)),0)+1 AS VARCHAR),3)
       FROM dbo.Tr_Class WITH (TABLOCKX) WHERE ClassNo LIKE 'TR'+@yy+'-%';
+    IF @ClassNo IS NULL SET @ClassNo = 'TR' + @yy + '-001';
     INSERT dbo.Tr_Class(ClassNo,CourseId,ClassType,StartDate,Days,Venue,TrainerId,Seats,Price,CustomerId,CreatedBy)
     SELECT @ClassNo,@CourseId,@ClassType,@StartDate,@Days,@Venue,@TrainerId,ISNULL(@Seats,DefaultSeats),
            ISNULL(@Price,CASE WHEN @ClassType='I' THEN InhousePrice ELSE PublicPrice END),@CustomerId,@User
@@ -395,4 +396,46 @@ JOIN dbo.Tr_Registration g ON g.RegId=x.RegId
 JOIN dbo.Tr_Class c ON c.ClassNo=g.ClassNo
 WHERE e.Interest<>'' AND c.StartDate>DATEADD(DAY,-365,CAST(GETDATE() AS DATE))
 GROUP BY g.CustomerId, CASE WHEN e.Interest='IH' THEN c.CourseId ELSE -1 END, e.Interest;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveCourse
+  @CourseCode VARCHAR(20), @CourseName NVARCHAR(250), @Hours DECIMAL(5,1), @PublicPrice DECIMAL(12,2), @InhousePrice DECIMAL(12,2),
+  @Seats SMALLINT = 25, @Category TINYINT = 5
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NULLIF(LTRIM(RTRIM(@CourseCode)), '') IS NULL OR NULLIF(LTRIM(RTRIM(@CourseName)), '') IS NULL
+    THROW 50110, N'ต้องมีรหัสและชื่อหลักสูตร', 1;
+  IF @Hours IS NULL OR @Hours <= 0 OR @PublicPrice < 0 OR @InhousePrice < 0 THROW 50111, N'ชั่วโมงและราคาไม่ถูกต้อง', 1;
+  IF EXISTS (SELECT 1 FROM dbo.Tr_Course WHERE CourseCode = @CourseCode)
+    UPDATE dbo.Tr_Course
+       SET CourseName = @CourseName, Hours = @Hours, PublicPrice = @PublicPrice, InhousePrice = @InhousePrice,
+           DefaultSeats = ISNULL(@Seats, DefaultSeats), InstCategory = @Category
+     WHERE CourseCode = @CourseCode;
+  ELSE
+    INSERT dbo.Tr_Course (CourseCode, CourseName, InstCategory, Hours, PublicPrice, InhousePrice, DefaultSeats)
+    VALUES (@CourseCode, @CourseName, @Category, @Hours, @PublicPrice, @InhousePrice, ISNULL(@Seats, 25));
+  SELECT CourseId, CourseCode FROM dbo.Tr_Course WHERE CourseCode = @CourseCode;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveTrainer
+  @TrainerName NVARCHAR(150), @Expertise NVARCHAR(200) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NULLIF(LTRIM(RTRIM(@TrainerName)), '') IS NULL THROW 50112, N'ต้องมีชื่อวิทยากร', 1;
+  INSERT dbo.Tr_Trainer (TrainerName, Expertise) VALUES (@TrainerName, @Expertise);
+  SELECT TrainerId = SCOPE_IDENTITY(), TrainerName = @TrainerName;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetResult
+  @AttendeeId INT, @Attended BIT, @Score DECIMAL(5,1) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  UPDATE dbo.Tr_Attendee SET Attended = @Attended, Score = @Score WHERE AttendeeId = @AttendeeId;
+  IF @@ROWCOUNT = 0 THROW 50113, N'ไม่พบผู้เข้าอบรม', 1;
+END
 GO

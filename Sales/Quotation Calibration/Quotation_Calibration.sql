@@ -689,6 +689,8 @@ BEGIN
         EXEC sys.sp_executesql N'DELETE dbo.Kpi_QuotationBizSplit WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
     IF OBJECT_ID('dbo.Qt_ContractReview') IS NOT NULL
         EXEC sys.sp_executesql N'DELETE dbo.Qt_ContractReview WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
+    IF OBJECT_ID('dbo.Qt_RepairStage') IS NOT NULL
+        EXEC sys.sp_executesql N'DELETE dbo.Qt_RepairStage WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
     DELETE dbo.Qt_Quotation WHERE QNNo = @QNNo;
     COMMIT;
 END;
@@ -754,3 +756,29 @@ GO
    EXEC dbo.sp_Qt_PriceHistory @Model = N'34401A', @CustomerID = N'CUS01707';
    EXEC dbo.sp_Qt_InstrumentSearch @Model = N'34401A';
 */
+
+/* สถานะงานซ่อมที่ฝ่ายขายบันทึก : รับเครื่อง รออะไหล่ ซ่อมเสร็จ ส่งคืน วางบิล
+   ไม่มีแถว = ยังไม่รับเครื่อง  โต๊ะช่างไม่อยู่ในตารางนี้ */
+IF OBJECT_ID('dbo.Qt_RepairStage') IS NULL
+CREATE TABLE dbo.Qt_RepairStage (
+    QNNo      NVARCHAR(30) NOT NULL PRIMARY KEY REFERENCES dbo.Qt_Quotation(QNNo),
+    Stage     VARCHAR(10)  NOT NULL CHECK (Stage IN ('RECV','PART','DONE','BACK','BILL')),
+    Note      NVARCHAR(400) NULL,
+    UpdatedBy NVARCHAR(100) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_SetRepairStage
+    @QNNo NVARCHAR(30), @Stage VARCHAR(10), @Note NVARCHAR(400) = NULL, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Stage NOT IN ('RECV','PART','DONE','BACK','BILL') THROW 50420, N'สถานะงานซ่อมไม่ถูกต้อง', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo AND QuotationType = N'Repair')
+        THROW 50421, N'ตั้งสถานะซ่อมได้เฉพาะใบเสนอราคาชนิด Repair', 1;
+    MERGE dbo.Qt_RepairStage AS t
+    USING (SELECT @QNNo QNNo) AS s ON t.QNNo = s.QNNo
+    WHEN MATCHED THEN UPDATE SET Stage = @Stage, Note = @Note, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME()
+    WHEN NOT MATCHED THEN INSERT (QNNo, Stage, Note, UpdatedBy) VALUES (@QNNo, @Stage, @Note, @UserName);
+END;
+GO
