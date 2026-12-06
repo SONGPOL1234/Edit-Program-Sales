@@ -1,0 +1,70 @@
+/* บันทึกการทวงหนี้รายใบ : /api/collect   (ตาราง Ac_CollectLog, วิว v_Ac_OpenInvoice  Database/Finance_Collect.sql)
+   บัญชี ผู้จัดการ ผู้ดูแลระบบ : ทุกใบ   Sale : เฉพาะใบของลูกค้าตัวเอง (modules/crm/scope.js) ทั้งดูและบันทึก
+   บันทึกได้ : Sale บัญชี ผู้จัดการ (ADMIN ผ่าน) */
+const express = require('express');
+const { sql, pool } = require('../../db');
+const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
+const { need, MANAGERS } = require('../../routes/auth');
+const { assertMine } = require('../crm/scope');
+
+const router = express.Router();
+const CHANNELS = { PHONE: 'โทรศัพท์', EMAIL: 'อีเมล', LINE: 'LINE', VISIT: 'เข้าพบ', LETTER: 'จดหมาย' };
+const RESULTS = { PROMISE: 'ลูกค้านัดจ่าย', NOANSWER: 'ติดต่อไม่ได้', DISPUTE: 'ลูกค้าโต้แย้ง / มีปัญหา', PAIDCLAIM: 'ลูกค้าแจ้งว่าจ่ายแล้ว', OTHER: 'อื่น ๆ' };
+const t = v => v == null ? '' : String(v).trim();
+const d10 = v => v == null ? '' : (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
+
+/* ใบค้างชำระ 1 ใบ (ตรวจขอบเขตของ Sale) */
+async function openInvoice(req, no) {
+  const r = (await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
+    SELECT InvoiceNo, CustomerID, CustomerName, SaleName, Amount, InvoiceDate = CONVERT(CHAR(10), InvoiceDate, 23),
+           Due = CONVERT(CHAR(10), Due, 23), DaysOver, IsOver, PromiseDate = CONVERT(CHAR(10), PromiseDate, 23)
+    FROM dbo.v_Ac_OpenInvoice WHERE InvoiceNo = @No`)).recordset[0];
+  if (!r) bad('ไม่พบใบแจ้งหนี้ที่ยังค้างชำระ');
+  await assertMine(req, t(r.CustomerID));
+  return r;
+}
+
+/* GET /api/collect/log?invoice=   ใบ + ประวัติการทวงทั้งหมด (ใหม่ไปเก่า) */
+router.get('/log', wrap(async (req, res) => {
+  const no = str(req.query.invoice, 30) || bad('กรุณาระบุเลขใบแจ้งหนี้');
+  const inv = await openInvoice(req, no);
+  const q = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
+    SELECT LogID, ContactDate = CONVERT(CHAR(10), ContactDate, 23), Channel, Result, PromiseDate = CONVERT(CHAR(10), PromiseDate, 23),
+           PromiseAmt, Note, CreatedBy, CreatedAt = CONVERT(CHAR(16), CreatedAt, 120)
+    FROM dbo.Ac_CollectLog WHERE InvoiceNo = @No ORDER BY ContactDate DESC, LogID DESC`);
+  res.json({
+    invoice: {
+      no: t(inv.InvoiceNo), cid: t(inv.CustomerID), cust: t(inv.CustomerName), sale: t(inv.SaleName), amount: Number(inv.Amount),
+      date: d10(inv.InvoiceDate), due: d10(inv.Due), daysOver: Number(inv.DaysOver), over: !!inv.IsOver, promise: d10(inv.PromiseDate),
+    },
+    channels: CHANNELS, results: RESULTS,
+    rows: q.recordset.map(r => ({
+      id: r.LogID, date: t(r.ContactDate), channel: t(r.Channel), result: t(r.Result), promise: t(r.PromiseDate),
+      promiseAmt: r.PromiseAmt == null ? null : Number(r.PromiseAmt), note: t(r.Note), by: t(r.CreatedBy), at: t(r.CreatedAt),
+    })),
+  });
+}));
+
+/* POST /api/collect/log   { invoice, date, channel, result, promise, promiseAmt, note } */
+router.post('/log', need('SALE', 'ACCOUNT', ...MANAGERS), wrap(async (req, res) => {
+  const b = req.body || {};
+  const no = str(b.invoice, 30) || bad('กรุณาระบุเลขใบแจ้งหนี้');
+  const channel = str(b.channel, 10);
+  if (!CHANNELS[channel]) bad('ช่องทางไม่ถูกต้อง');
+  const result = str(b.result, 10);
+  if (!RESULTS[result]) bad('ผลการติดต่อไม่ถูกต้อง');
+  await openInvoice(req, no);
+  const r = await (await pool()).request()
+    .input('InvoiceNo', sql.NVarChar(30), no)
+    .input('ContactDate', sql.Date, date(b.date, 'วันที่ติดต่อ') || bad('กรุณาใส่วันที่ติดต่อ'))
+    .input('Channel', sql.VarChar(10), channel)
+    .input('Result', sql.VarChar(10), result)
+    .input('PromiseDate', sql.Date, date(b.promise, 'วันนัดจ่าย'))
+    .input('PromiseAmt', sql.Decimal(18, 2), num(b.promiseAmt, 'ยอดนัดจ่าย', 0))
+    .input('Note', sql.NVarChar(500), str(b.note, 500))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_SaveCollectLog');
+  res.json({ ok: true, id: r.recordset[0].LogID });
+}));
+
+module.exports = router;

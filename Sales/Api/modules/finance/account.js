@@ -139,22 +139,11 @@ router.get('/collect', wrap(async (req, res) => {
     SET NOCOUNT ON;
     DECLARE @pay INT = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30);
     DECLARE @today DATE = CAST(GETDATE() AS DATE);
-    DECLARE @open TABLE (
-      InvoiceNo NVARCHAR(30), CustomerID NVARCHAR(20), CustomerName NVARCHAR(255), Amount DECIMAL(18,2), Due DATE
-    );
-    INSERT @open
-    SELECT t.InvoiceNo, MIN(t.CustomerID), MIN(t.CustomerName), SUM(ISNULL(t.UnitPrice, 0)),
-           DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(t.InvoiceDate))
-    FROM dbo.St_ItemTrack t
-    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = t.CustomerID
-    WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceNo IS NULL
-    GROUP BY t.InvoiceNo;
-    INSERT @open
-    SELECT s.InvoiceNo, MIN(s.CustomerId), MIN(COALESCE(p.AccountName, s.CustomerId)), SUM(s.Qty * s.UnitPrice),
-           DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(s.InvoiceDate))
-    FROM dbo.Pd_SaleLine s
-    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
-    GROUP BY s.InvoiceNo;
+    /* ใบค้างชำระจาก v_Ac_OpenInvoice (ครบกำหนดตามเครดิตเทอม) Expect = วันนัดจ่ายล่าสุด หรือวันครบกำหนด */
+    IF OBJECT_ID('tempdb..#open') IS NOT NULL DROP TABLE #open;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+    SELECT InvoiceNo, CustomerID, CustomerName, SaleName, Amount, Due, Expect = ExpectDate,
+           Contacts, LastContact, LastChannel, LastResult, LastNote, LastBy, PromiseDate, PromiseAmt
+    INTO #open FROM dbo.v_Ac_OpenInvoice;
 
     SELECT AsOf = CONVERT(CHAR(10), @today, 23), PayDays = @pay;
 
@@ -171,18 +160,18 @@ router.get('/collect', wrap(async (req, res) => {
            OpenAmt = SUM(o.Amount),
            OverAmt = SUM(CASE WHEN o.Due < @today THEN o.Amount ELSE 0 END),
            NextDue = CONVERT(CHAR(10), MIN(o.Due), 23)
-    FROM @open o
+    FROM #open o
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = o.CustomerID
     GROUP BY o.CustomerID
     ORDER BY SUM(o.Amount) DESC;
 
     SELECT Bucket, n = COUNT(*), amt = SUM(Amount)
     FROM (
-      SELECT Amount, Bucket = CASE WHEN Due < @today THEN 'OVER'
-                                    WHEN Due <= DATEADD(DAY, 30, @today) THEN 'D30'
-                                    WHEN Due <= DATEADD(DAY, 60, @today) THEN 'D60'
+      SELECT Amount, Bucket = CASE WHEN Expect < @today THEN 'OVER'
+                                    WHEN Expect <= DATEADD(DAY, 30, @today) THEN 'D30'
+                                    WHEN Expect <= DATEADD(DAY, 60, @today) THEN 'D60'
                                     ELSE 'LATER' END
-      FROM @open
+      FROM #open
     ) b
     GROUP BY Bucket;
 
@@ -197,15 +186,18 @@ router.get('/collect', wrap(async (req, res) => {
                                     WHEN DATEDIFF(DAY, Due, @today) <= 60 THEN 'A60'
                                     WHEN DATEDIFF(DAY, Due, @today) <= 90 THEN 'A90'
                                     ELSE 'A90P' END
-      FROM @open
+      FROM #open
     ) a
     GROUP BY Bucket;
 
-    SELECT TOP (80) o.InvoiceNo, o.CustomerID, o.CustomerName, o.Amount,
-           Due = CONVERT(CHAR(10), o.Due, 23), Days = DATEDIFF(DAY, o.Due, @today)
-    FROM @open o
+    SELECT TOP (300) o.InvoiceNo, o.CustomerID, o.CustomerName, o.SaleName, o.Amount,
+           Due = CONVERT(CHAR(10), o.Due, 23), Days = DATEDIFF(DAY, o.Due, @today),
+           o.Contacts, LastContact = CONVERT(CHAR(10), o.LastContact, 23), o.LastChannel, o.LastResult, o.LastNote, o.LastBy,
+           PromiseDate = CONVERT(CHAR(10), o.PromiseDate, 23), o.PromiseAmt
+    FROM #open o
     WHERE o.Due < @today
     ORDER BY o.Due, o.InvoiceNo;
+    DROP TABLE #open;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
   const meta = q.recordsets[0][0] || {};
@@ -226,7 +218,9 @@ router.get('/collect', wrap(async (req, res) => {
     aging: (q.recordsets[5] || []).map(r => ({ bucket: text(r.Bucket), n: num(r.n), amount: round(r.amt) })),
     chase: (q.recordsets[6] || []).map(r => ({
       invoice: text(r.InvoiceNo), cid: text(r.CustomerID), cust: text(r.CustomerName),
-      amount: round(r.Amount), due: text(r.Due), days: num(r.Days),
+      amount: round(r.Amount), due: text(r.Due), days: num(r.Days), sale: text(r.SaleName),
+      contacts: num(r.Contacts), last: text(r.LastContact), channel: text(r.LastChannel), result: text(r.LastResult),
+      note: text(r.LastNote), by: text(r.LastBy), promise: text(r.PromiseDate), promiseAmt: r.PromiseAmt == null ? null : round(r.PromiseAmt),
     })),
   });
 }));

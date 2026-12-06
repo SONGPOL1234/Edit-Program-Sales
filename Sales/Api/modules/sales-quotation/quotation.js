@@ -164,6 +164,7 @@ router.get('/dashboard', wrap(async (req, res) => {
     SET NOCOUNT ON;
     DECLARE @today DATE = CAST(GETDATE() AS DATE);
     DECLARE @from DATE = DATEADD(MONTH, 1 - @M, DATEFROMPARTS(YEAR(@today), MONTH(@today), 1));
+    IF OBJECT_ID('tempdb..#q') IS NOT NULL DROP TABLE #q;  /* ตารางชั่วคราวค้างใน connection ของ pool */
     SELECT l.QNNo, l.CustomerID, l.CustomerName, l.QStatus, l.QuotationType, l.ControlBy, l.LostReasonCode, l.SubmitDate, l.PODate,
            QuoPrice = ISNULL(l.QuoPrice, 0), Ordered = ISNULL(l.OrderReceived, 0),
            D = COALESCE(l.SubmitDate, l.InquiryDate, CAST(q.CreatedAt AS DATE)),

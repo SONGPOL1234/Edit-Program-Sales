@@ -35,10 +35,8 @@ const PARTY_HEALTH = `
   FROM dbo.Cus_Party p
   LEFT JOIN (SELECT CustomerID, n = COUNT(*) FROM dbo.Qt_Quotation WHERE QStatus IN ('DRAFT','WAIT_PO','PARTIAL_PO') GROUP BY CustomerID) g ON g.CustomerID = p.CustomerNo
   LEFT JOIN (
-    SELECT CustomerID,
-           OpenAmt = SUM(CASE WHEN TaxInvoiceNo IS NULL THEN ISNULL(UnitPrice, 0) ELSE 0 END),
-           OverAmt = SUM(CASE WHEN TaxInvoiceNo IS NULL AND DATEDIFF(DAY, InvoiceDate, CAST(GETDATE() AS DATE)) > 30 THEN ISNULL(UnitPrice, 0) ELSE 0 END)
-    FROM dbo.St_ItemTrack WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL GROUP BY CustomerID
+    SELECT CustomerID, OpenAmt = SUM(Amount), OverAmt = SUM(CASE WHEN IsOver = 1 THEN Amount ELSE 0 END)
+      FROM dbo.v_Ac_OpenInvoice GROUP BY CustomerID
   ) ar ON ar.CustomerID = p.CustomerNo
   LEFT JOIN (
     SELECT e.CustomerID, Late = COUNT(*)

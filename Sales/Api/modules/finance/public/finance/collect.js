@@ -61,14 +61,28 @@ $("bLim").onclick = async () => {
 const AGE = { CURRENT: ["ยังไม่ถึงกำหนด", "success"], A30: ["เกิน 1–30 วัน", "warning"], A60: ["เกิน 31–60 วัน", "amber"], A90: ["เกิน 61–90 วัน", "danger"], A90P: ["เกิน 90 วัน", "danger"] };
 const ageBy = Object.fromEntries((D.aging || []).map(x => [x.bucket, x]));
 const band = d => d <= 0 ? "CURRENT" : d <= 30 ? "A30" : d <= 60 ? "A60" : d <= 90 ? "A90" : "A90P";
-(D.chase || []).forEach(x => { x.band = band(x.days); });
+const RES = { PROMISE: ["นัดจ่าย", "info"], NOANSWER: ["ติดต่อไม่ได้", "warning"], DISPUTE: ["ลูกค้าโต้แย้ง", "danger"], PAIDCLAIM: ["แจ้งว่าจ่ายแล้ว", "teal"], OTHER: ["อื่น ๆ", "neutral"] };
+const today = D.asof;
+(D.chase || []).forEach(x => { x.band = band(x.days); x.broken = !!x.promise && x.promise < today; });
+const lastCell = x => x.last
+  ? `${ListView.date(x.last)} <span class="badge t-${(RES[x.result] || RES.OTHER)[1]}">${esc((RES[x.result] || RES.OTHER)[0])}</span><span class="age">${x.contacts} ครั้ง · ${esc(x.by)}</span>`
+  : `<span class="age late">ยังไม่เคยทวง</span>`;
+const promiseCell = x => !x.promise ? "" : ListView.date(x.promise)
+  + (x.broken ? `<span class="age late">เลยวันนัด</span>` : x.promise === today ? `<span class="badge t-amber">วันนี้</span>` : "")
+  + (x.promiseAmt != null ? `<span class="age">${money(x.promiseAmt)}</span>` : "");
 ListView($("agList"), {
-  search: { ph: "ใบแจ้งหนี้ ลูกค้า", keys: ["invoice", "cust", "cid"] },
+  search: { ph: "ใบแจ้งหนี้ ลูกค้า Sale", keys: ["invoice", "cust", "cid", "sale"] },
+  selects: [{ k: "sale", label: "Sale", all: "ทุกคน" }],
   chips: { k: "band", label: "อายุหนี้", tones: AGE },
+  quick: [{ t: "ยังไม่เคยทวง", f: x => !x.last }, { t: "เลยวันนัดจ่าย", f: x => x.broken }, { t: "ลูกค้าโต้แย้ง", f: x => x.result === "DISPUTE" }],
+  onRow: x => window.CollectLog.open(x.invoice, { onSaved: () => { location.hash = "aging"; location.reload(); } }),
   kpis: Object.entries(AGE).map(([k, v]) => ({ l: v[0], tone: v[1], f: k === "CURRENT" ? null : x => x.band === k, v: () => (ageBy[k] || { amount: 0 }).amount, money: true, s: () => (ageBy[k] || { n: 0 }).n + " ใบ" })),
   cols: [{ k: "invoice", t: "ใบแจ้งหนี้", type: "key" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, { k: "due", t: "ครบกำหนด", type: "date" },
-    { k: "days", t: "เกิน (วัน)", type: "num" }, { k: "band", t: "อายุหนี้", type: "badge", tones: AGE }, { k: "amount", t: "ยอด", type: "money" }],
-  title: "ใบที่ต้องทวง", unit: "ใบ", sum: "amount", csvName: "AR_Aging", sort: { k: "days", desc: true }, empty: "ไม่มีใบที่เกินกำหนด", rows: D.chase || [],
+    { k: "days", t: "เกิน (วัน)", type: "num" }, { k: "band", t: "อายุหนี้", type: "badge", tones: AGE }, { k: "amount", t: "ยอด", type: "money" },
+    { k: "sale", t: "Sale" },
+    { k: "last", t: "ทวงล่าสุด", wrap: true, csv: x => x.last ? x.last + " " + (RES[x.result] || RES.OTHER)[0] : "", html: lastCell },
+    { k: "promise", t: "นัดจ่าย", type: "date", html: promiseCell }],
+  title: "ใบที่ต้องทวง (คลิกเพื่อบันทึกการทวง)", unit: "ใบ", sum: "amount", csvName: "AR_Aging", sort: { k: "days", desc: true }, empty: "ไม่มีใบที่เกินกำหนด", rows: D.chase || [],
 });
 const BK = { OVER: ["เกินกำหนดแล้ว", "danger"], D30: ["ภายใน 30 วัน", "warning"], D60: ["31–60 วัน", "info"], LATER: ["หลังจากนั้น", "brand"] };
 const fc = Object.keys(BK).map(k => Object.assign({ bucket: k, n: 0, amount: 0 }, (D.forecast || []).find(x => x.bucket === k) || {}));

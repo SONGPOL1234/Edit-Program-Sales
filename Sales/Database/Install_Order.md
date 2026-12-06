@@ -20,6 +20,7 @@
 | 12 | `Database/CrmAccount_Rules.sql` | กฎ CRM และบัญชีที่หน้าจอ `Sales/Api` ใช้ | 1–10 |
 | 13 | `Database/SalesFlow_Rules.sql` | อนุมัติหลายระดับ ไฟล์ PO ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง | 12 |
 | 14 | `Database/Auth_Customer.sql` | ผู้ใช้ รหัสผ่าน session บทบาท (`Sys_User`, `Sys_Session`, `Sys_Role`) และทะเบียนลูกค้า (`sp_Cus_SaveParty`, ผู้ติดต่อ ที่อยู่ รวมลูกค้า `sp_Cus_Merge`, คิวตรวจข้อมูลก่อนย้าย `v_Cus_ReviewQueue` / `sp_Cus_ReviewSave`) | 13 |
+| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` | 14 |
 
 **ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
 

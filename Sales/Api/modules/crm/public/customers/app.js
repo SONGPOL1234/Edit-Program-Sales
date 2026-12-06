@@ -21,12 +21,12 @@ const lv = ListView($("list"), {
   search: { ph: "รหัส ชื่อ เบอร์ลูกค้า", keys: ["cid", "name", "phone"] },
   selects: [{ k: "saleG2", label: "ผู้ดูแลกลุ่ม 2", all: "ทุกคน" }, { k: "type", label: "ประเภท", all: "ทุกประเภท" }],
   chips: { k: "segment", label: "สุขภาพ", tones: SEG },
-  quick: [{ t: "มีหนี้เกิน 30 วัน", f: x => x.overAr > 0 }, { t: "เครื่องเลยกำหนด", f: x => x.late > 0 }, { t: "หนี้เกินวงเงิน", f: x => x.limit != null && x.openAr > x.limit }, { t: "ยังไม่มีผู้ดูแลกลุ่ม 2", f: x => !x.saleG2 }],
+  quick: [{ t: "มีหนี้เกินกำหนด", f: x => x.overAr > 0 }, { t: "เครื่องเลยกำหนด", f: x => x.late > 0 }, { t: "หนี้เกินวงเงิน", f: x => x.limit != null && x.openAr > x.limit }, { t: "ยังไม่มีผู้ดูแลกลุ่ม 2", f: x => !x.saleG2 }],
   kpis: [
     { l: "ลูกค้าทั้งหมด", tone: "brand", s: rs => "มีงานเปิด " + rs.filter(x => x.quotes > 0).length + " ราย" },
     { l: "มูลค่าใบที่เปิด", tone: "info", f: x => x.openAmt > 0, v: sumOf("openAmt"), money: true, s: rs => rs.length + " ราย" },
     { l: "หนี้คงค้าง", tone: "warning", f: x => x.openAr > 0, v: sumOf("openAr"), money: true, s: rs => rs.length + " ราย" },
-    { l: "หนี้เกิน 30 วัน", tone: "danger", f: x => x.overAr > 0, v: sumOf("overAr"), money: true, s: rs => rs.length + " ราย" },
+    { l: "หนี้เกินกำหนด", tone: "danger", f: x => x.overAr > 0, v: sumOf("overAr"), money: true, s: rs => rs.length + " ราย" },
     { l: "มีเครื่องเลยกำหนด", tone: "amber", f: x => x.late > 0, v: sumOf("late"), s: rs => rs.length + " ราย" },
     { l: "ต้องดูแล (คะแนนต่ำกว่า 60)", tone: "violet", f: x => x.segment === "ต้องดูแล" },
   ],
@@ -34,7 +34,7 @@ const lv = ListView($("list"), {
     { k: "cid", t: "รหัส", type: "cust" }, { k: "name", t: "ชื่อลูกค้า", wrap: true, html: x => `${esc(x.name)}<span class="age">${esc(x.phone || "")}</span>` },
     { k: "segment", t: "สุขภาพ", type: "badge", tones: SEG }, { k: "score", t: "คะแนน", type: "num" },
     { k: "saleG2", t: "ผู้ดูแลกลุ่ม 2" }, { k: "quotes", t: "ใบเสนอราคา", type: "num" }, { k: "openAmt", t: "มูลค่าที่เปิด", type: "money" },
-    { k: "openAr", t: "หนี้ค้าง", type: "money" }, { k: "overAr", t: "เกิน 30 วัน", type: "money", html: x => x.overAr ? `<b style="color:var(--danger)">${money(x.overAr)}</b>` : "" },
+    { k: "openAr", t: "หนี้ค้าง", type: "money" }, { k: "overAr", t: "เกินกำหนด", type: "money", html: x => x.overAr ? `<b style="color:var(--danger)">${money(x.overAr)}</b>` : "" },
     { k: "limit", t: "วงเงิน", type: "money" }, { k: "late", t: "เครื่องเลยกำหนด", type: "num", html: x => x.late ? `<span class="badge t-danger">${x.late}</span>` : "" },
   ],
   title: "ลูกค้า", unit: "ราย", sum: "openAmt", sumText: "มูลค่าที่เปิด", csvName: "Customers_360", sort: { k: "name" },
@@ -85,7 +85,7 @@ async function open(cid) {
     { l: "สุขภาพ", v: c.score == null ? "-" : c.score, s: c.segment || "", tone: c.score != null && c.score < 60 ? "danger" : "success" },
     { l: "ใบที่เปิดอยู่", v: openQ.reduce((a, x) => a + (+x.amount || 0), 0), money: true, s: openQ.length + " ใบ", tone: "info" },
     { l: "หนี้คงค้าง", v: +c.openAr || 0, money: true, s: unpaid.length + " ใบแจ้งหนี้", tone: "warning" },
-    { l: "เกิน 30 วัน", v: +c.overAr || 0, money: true, tone: "danger" },
+    { l: "หนี้เกินกำหนด", v: +c.overAr || 0, money: true, tone: "danger" },
     { l: "เครื่องเลยกำหนด", v: c.late || 0, s: "เครื่อง", tone: "amber" },
   ]);
   $("dTabs").onclick = e => {
@@ -130,7 +130,7 @@ async function open(cid) {
 }
 /* ไทม์ไลน์ : ทุกเหตุการณ์ของลูกค้าจาก /api/crm/timeline (ใหม่ไปเก่า) */
 const TL = { FOLLOWUP: "ติดตามใบเสนอราคา", QUOTE: "สถานะใบ", REVIEW: "ทบทวนสัญญา", APPROVAL: "อนุมัติ", DISCREPANCY: "ไม่ตรงกับสัญญา",
-  RECALL: "Recall", CERT: "ส่งใบรับรอง", CSAT: "ความพึงพอใจ", COMPLAINT: "ข้อร้องเรียน", DEAL: "โอกาสขาย" };
+  RECALL: "Recall", CERT: "ส่งใบรับรอง", CSAT: "ความพึงพอใจ", COMPLAINT: "ข้อร้องเรียน", DEAL: "โอกาสขาย", COLLECT: "ทวงหนี้" };
 async function timeline(cid) {
   const box = $("tl");
   if (!box) return;

@@ -36,7 +36,8 @@ app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGER
 app.use(['/api/crm/commission', '/api/crm/commission-status'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
-app.use('/api/account', auth.needForWrite('ACCOUNT', ...auth.MANAGERS));
+/* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
+app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', salesQuotation.api);
 app.use('/api/sales-quotation', salesQuotation.paths);
 app.use('/api/recall', crm.recall);
@@ -53,6 +54,7 @@ app.use('/api/pipeline', crm.pipeline);
 app.use('/api/customer', crm.customer);
 app.use('/api/account', finance.api);
 app.use('/api/finance', finance.paths);
+app.use('/api/collect', finance.collect);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales-quotation', 'public')));

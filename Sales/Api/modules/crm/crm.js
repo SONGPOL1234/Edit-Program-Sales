@@ -132,30 +132,18 @@ router.get('/my-work', wrap(async (req, res) => {
     ) cdue
     UNION ALL
     SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
-      SELECT TOP (80) Kind = 'INVOICE', WhenDate = x.Due, Title = x.InvoiceNo, Who = x.CustomerName,
-             Ref = N'เกินกำหนด ' + CONVERT(NVARCHAR(10), DATEDIFF(DAY, x.Due, @today)) + N' วัน',
-             Sale = COALESCE(NULLIF(LTRIM(RTRIM(x.SaleName)), N''), sp.SaleName)
-      FROM (
-        SELECT t.InvoiceNo, CustomerID = MIN(t.CustomerID), CustomerName = MIN(t.CustomerName),
-               Due = DATEADD(DAY, ISNULL(MAX(p.CreditDays), ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30)), MIN(t.InvoiceDate)),
-               SaleName = MIN(t.ControlBy)
-        FROM dbo.St_ItemTrack t
-        LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = t.CustomerID
-        WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceNo IS NULL
-        GROUP BY t.InvoiceNo
-        UNION ALL
-        SELECT s.InvoiceNo, MIN(s.CustomerId), MIN(COALESCE(p.AccountName, s.CustomerId)),
-               DATEADD(DAY, ISNULL(MAX(p.CreditDays), ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30)), MIN(s.InvoiceDate)),
-               MIN(s.SaleName)
-        FROM dbo.Pd_SaleLine s
-        LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
-        GROUP BY s.InvoiceNo
-      ) x
-      LEFT JOIN dbo.Cus_Party p2 ON p2.CustomerNo = x.CustomerID
-      LEFT JOIN dbo.Kpi_SalesPerson sp ON sp.SaleID = p2.SaleID
-      WHERE x.Due < @today
-        AND (@User IS NULL OR ${SK('LTRIM(RTRIM(x.SaleName))')} = @UK OR ${SK('sp.SaleName')} = @UK)
-      ORDER BY x.Due, x.InvoiceNo
+      /* ใบเกินกำหนด (v_Ac_OpenInvoice ตามเครดิตเทอม) : ลูกค้านัดจ่ายแล้วซ่อนไว้จนถึงวันนัด */
+      SELECT TOP (80) Kind = 'INVOICE', WhenDate = x.ExpectDate, Title = x.InvoiceNo, Who = x.CustomerName,
+             Ref = CASE WHEN x.PromiseDate IS NOT NULL
+                        THEN CASE WHEN x.PromiseDate < @today THEN N'เลยวันนัดจ่าย ' + CONVERT(NVARCHAR(10), x.PromiseDate, 103) ELSE N'ถึงวันนัดจ่ายวันนี้' END
+                             + N' · เกินกำหนด ' + CONVERT(NVARCHAR(10), x.DaysOver) + N' วัน'
+                        ELSE N'เกินกำหนด ' + CONVERT(NVARCHAR(10), x.DaysOver) + N' วัน'
+                             + CASE WHEN x.LastContact IS NULL THEN N' · ยังไม่เคยทวง' ELSE N' · ทวงล่าสุด ' + CONVERT(NVARCHAR(10), x.LastContact, 103) END END,
+             Sale = x.SaleName
+      FROM dbo.v_Ac_OpenInvoice x
+      WHERE x.IsOver = 1 AND (x.PromiseDate IS NULL OR x.PromiseDate <= @today)
+        AND (@User IS NULL OR ${SK('x.SaleName')} = @UK OR ${SK('x.OwnerSale')} = @UK)
+      ORDER BY x.ExpectDate, x.InvoiceNo
     ) idue;
   `);
   const due = (q.recordsets[2] || []).map(r => ({
@@ -193,12 +181,8 @@ async function custRows(me) {
       FROM dbo.Qt_Quotation GROUP BY CustomerID
     ) g ON g.CustomerID = p.CustomerNo
     LEFT JOIN (
-      SELECT CustomerID,
-             OpenAmt = SUM(CASE WHEN TaxInvoiceNo IS NULL THEN ISNULL(UnitPrice, 0) ELSE 0 END),
-             OverAmt = SUM(CASE WHEN TaxInvoiceNo IS NULL AND DATEDIFF(DAY, InvoiceDate, CAST(GETDATE() AS DATE)) > 30 THEN ISNULL(UnitPrice, 0) ELSE 0 END)
-      FROM dbo.St_ItemTrack
-      WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
-      GROUP BY CustomerID
+      SELECT CustomerID, OpenAmt = SUM(Amount), OverAmt = SUM(CASE WHEN IsOver = 1 THEN Amount ELSE 0 END)
+      FROM dbo.v_Ac_OpenInvoice GROUP BY CustomerID
     ) ar ON ar.CustomerID = p.CustomerNo
     LEFT JOIN (
       SELECT e.CustomerID, Late = SUM(CASE WHEN t.RecallStatus IN ('OPEN','OVERDUE') AND t.DueDate < CAST(GETDATE() AS DATE) THEN 1 ELSE 0 END)
@@ -406,11 +390,8 @@ router.get('/customer', wrap(async (req, res) => {
     SELECT p.CustomerNo, p.AccountName, p.Phone, p.Email, p.PartyType, p.CreditTerm, p.CreditDays, p.CreditLimit,
            SaleG1 = g1.SaleName, SaleG1Id = p.SaleID, SaleG2 = g2.SaleName, SaleG2Id = gs.SaleID,
            p.CustomerStatus, p.StatusReasonCode,
-           OpenAr = (SELECT ISNULL(SUM(ISNULL(UnitPrice, 0)), 0) FROM dbo.St_ItemTrack
-                     WHERE CustomerID = @Cid AND NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL AND TaxInvoiceNo IS NULL),
-           OverAr = (SELECT ISNULL(SUM(ISNULL(UnitPrice, 0)), 0) FROM dbo.St_ItemTrack
-                     WHERE CustomerID = @Cid AND NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL AND TaxInvoiceNo IS NULL
-                       AND DATEDIFF(DAY, InvoiceDate, CAST(GETDATE() AS DATE)) > 30),
+           OpenAr = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE CustomerID = @Cid),
+           OverAr = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE CustomerID = @Cid AND IsOver = 1),
            LateRecall = (SELECT COUNT(*) FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
                          WHERE e.CustomerID = @Cid AND t.RecallStatus IN ('OPEN','OVERDUE') AND t.DueDate < CAST(GETDATE() AS DATE))
     FROM dbo.Cus_Party p
@@ -680,9 +661,9 @@ const CSAT_CH = ['EMAIL', 'PHONE', 'PAPER', 'QR', 'VISIT'];
 /* ---------------------------------------------------------------------
    GET /api/crm/timeline?cid=&kind=&top=   ประวัติการติดต่อและเหตุการณ์ของลูกค้ารวมเส้นเดียว (ใหม่ไปเก่า)
    อ่านจากตารางที่มีอยู่ : ติดตามใบเสนอราคา สถานะใบ ทบทวนสัญญา อนุมัติ ความไม่ตรงกับสัญญา ติดตาม Recall
-   ส่งใบรับรอง ความพึงพอใจ ข้อร้องเรียน และโอกาสขาย
+   ส่งใบรับรอง ความพึงพอใจ ข้อร้องเรียน โอกาสขาย และการทวงหนี้
    --------------------------------------------------------------------- */
-const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL'];
+const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL', 'COLLECT'];
 router.get('/timeline', wrap(async (req, res) => {
   const cid = str(req.query.cid, 20) || bad('ไม่ระบุลูกค้า');
   await assertMine(req, cid);
@@ -735,6 +716,13 @@ router.get('/timeline', wrap(async (req, res) => {
       UNION ALL
       SELECT h.ChangedAt, 'DEAL', o.Title, N'โอกาสขาย ' + ISNULL(h.FromStage + N' → ', N'') + h.ToStage, h.Note, h.ChangedBy
       FROM dbo.Crm_OppHist h JOIN dbo.Crm_Opportunity o ON o.OppID = h.OppID WHERE o.CustomerID = @Cid
+      UNION ALL
+      SELECT CAST(l.ContactDate AS DATETIME2(0)), 'COLLECT', l.InvoiceNo,
+             N'ทวงหนี้ ' + CASE l.Channel WHEN 'PHONE' THEN N'โทรศัพท์' WHEN 'EMAIL' THEN N'อีเมล' WHEN 'LINE' THEN N'LINE' WHEN 'VISIT' THEN N'เข้าพบ' ELSE N'จดหมาย' END
+               + N' · ' + CASE l.Result WHEN 'PROMISE' THEN N'นัดจ่าย ' + CONVERT(NVARCHAR(10), l.PromiseDate, 103) WHEN 'NOANSWER' THEN N'ติดต่อไม่ได้'
+                               WHEN 'DISPUTE' THEN N'ลูกค้าโต้แย้ง' WHEN 'PAIDCLAIM' THEN N'ลูกค้าแจ้งว่าจ่ายแล้ว' ELSE N'อื่น ๆ' END,
+             l.Note, l.CreatedBy
+      FROM dbo.Ac_CollectLog l WHERE l.CustomerID = @Cid
     ) x
     WHERE @Kind IS NULL OR x.Kind = @Kind
     ORDER BY x.At DESC`);

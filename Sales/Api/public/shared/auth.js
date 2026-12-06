@@ -32,6 +32,10 @@
     .catch(() => { toLogin(""); return new Promise(() => {}); });
 
   function paint(u, roleText) {
+    /* ลิงก์ / การ์ดที่ใช้ได้เฉพาะบางบทบาท : data-roles="ACCOUNT SALES_MGR GM MD ADMIN" ผู้ใช้ไม่มีบทบาทนั้นจะไม่เห็น */
+    document.querySelectorAll("[data-roles]").forEach(el => {
+      if (!el.dataset.roles.split(/[\s,]+/).some(r => u.roles.includes(r))) el.style.display = "none";
+    });
     /* ช่องชื่อผู้บันทึกเดิม : ใส่ชื่อจากการเข้าระบบแล้วซ่อน */
     document.querySelectorAll("#uName").forEach(el => {
       el.value = u.name; el.readOnly = true;

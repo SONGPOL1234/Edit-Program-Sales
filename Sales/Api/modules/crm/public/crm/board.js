@@ -12,7 +12,7 @@ const lvCare = LV($("care"), {
   cols: [
     { k: "cid", t: "ลูกค้า", type: "cust", name: "name", wrap: true },
     { k: "segment", t: "สุขภาพ", type: "badge", tones: SEG }, { k: "score", t: "คะแนน", type: "num" },
-    { k: "overAr", t: "หนี้เกิน 30 วัน", type: "money" },
+    { k: "overAr", t: "หนี้เกินกำหนด", type: "money" },
     { k: "late", t: "เครื่องเลยกำหนด", type: "num", html: r => r.late ? `<span class="badge t-danger">${r.late}</span>` : "" },
     { k: "sale", t: "ผู้ดูแล" },
   ],
@@ -23,7 +23,7 @@ const lvSale = LV($("bySale"), {
   cols: [
     { k: "sale", t: "Sale", type: "key" },
     { k: "cust", t: "ลูกค้าที่ดูแล", type: "num", html: r => num(r.cust) + (r.care ? `<span class="age late">ต้องดูแล ${r.care}</span>` : "") },
-    { k: "overAr", t: "หนี้เกิน 30 วัน", type: "money" },
+    { k: "overAr", t: "หนี้เกินกำหนด", type: "money" },
     { k: "weighted", t: "ไปป์ไลน์ (ถ่วงโอกาส)", type: "money", html: r => r.deals ? `${money(r.weighted)}<span class="age">${r.deals} ดีล</span>` : "-" },
     { k: "waitAmt", t: "รอ PO", type: "money", html: r => r.wait ? `${money(r.waitAmt)}<span class="age">${r.wait} ใบ</span>` : "-" },
   ],
@@ -38,7 +38,7 @@ function draw() {
   const mineTxt = D.seeAll && !D.sale ? "ลูกค้าทั้งหมด" : "ลูกค้าของฉัน";
   $("kpis").innerHTML = [
     tile("../customers/", D.seeAll && !D.sale ? "ลูกค้าทั้งหมด" : "ลูกค้าที่ดูแล", num(C.n), `ต้องดูแล ${num(C.care)} ราย`, "brand"),
-    tile("../customers/", "หนี้คงค้าง", money(C.openAr), `เกิน 30 วัน ${money(C.overAr)} · ${num(C.overArN)} ราย`, C.overAr ? "danger" : "neutral"),
+    tile("../customers/", "หนี้คงค้าง", money(C.openAr), `เกินกำหนด ${money(C.overAr)} · ${num(C.overArN)} ราย`, C.overAr ? "danger" : "neutral"),
     tile("../pipeline/", "ไปป์ไลน์ที่เปิด (ถ่วงโอกาส)", money(P.weighted), `${num(P.n)} ดีล · มูลค่าเต็ม ${money(P.value)}`, "indigo"),
     tile("../quotation/#f=WAIT" + (D.sale ? "&sale=" + encodeURIComponent(D.sale) : ""), "ใบรอ PO", money(D.wait.amount), `${num(D.wait.n)} ใบ`, "warning"),
   ].join("");

@@ -81,21 +81,11 @@ async function credits() {
     SET NOCOUNT ON;
     DECLARE @pay INT = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30);
     DECLARE @today DATE = CAST(GETDATE() AS DATE);
-    ;WITH openInv AS (
-      SELECT CustomerID = t.CustomerID, Amount = SUM(ISNULL(t.UnitPrice, 0)), InvDate = MIN(t.InvoiceDate)
-      FROM dbo.St_ItemTrack t
-      WHERE t.TaxInvoiceNo IS NULL AND NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
-      GROUP BY t.CustomerID, t.InvoiceNo
-      UNION ALL
-      SELECT s.CustomerId, SUM(s.Qty * s.UnitPrice), MIN(s.InvoiceDate)
-      FROM dbo.Pd_SaleLine s
-      GROUP BY s.CustomerId, s.InvoiceNo
-    )
     SELECT TOP (300) p.CustomerNo, p.AccountName, p.CreditTerm, p.CreditDays, p.CreditLimit,
            OpenAmt = SUM(o.Amount),
-           OverAmt = SUM(CASE WHEN DATEADD(DAY, ISNULL(p.CreditDays, @pay), o.InvDate) < @today THEN o.Amount ELSE 0 END)
+           OverAmt = SUM(CASE WHEN o.IsOver = 1 THEN o.Amount ELSE 0 END)
     FROM dbo.Cus_Party p
-    LEFT JOIN openInv o ON o.CustomerID = p.CustomerNo
+    LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.CustomerID = p.CustomerNo
     WHERE p.IsActive = 1
     GROUP BY p.CustomerNo, p.AccountName, p.CreditTerm, p.CreditDays, p.CreditLimit
     HAVING p.CreditLimit IS NOT NULL OR SUM(o.Amount) > 0
@@ -208,25 +198,11 @@ async function forecast() {
     SET NOCOUNT ON;
     DECLARE @pay INT = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30);
     DECLARE @today DATE = CAST(GETDATE() AS DATE);
-    SELECT InvoiceNo, CustomerID, CustomerName, Amount, Due = CONVERT(CHAR(10), Due, 23),
-           Bucket = CASE WHEN Due < @today THEN 'OVER'
-                         WHEN Due <= DATEADD(DAY, 30, @today) THEN 'D30'
-                         WHEN Due <= DATEADD(DAY, 60, @today) THEN 'D60' ELSE 'LATER' END
-    FROM (
-      SELECT t.InvoiceNo, CustomerID = MIN(t.CustomerID), CustomerName = MIN(t.CustomerName),
-             Amount = SUM(ISNULL(t.UnitPrice, 0)),
-             Due = DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(t.InvoiceDate))
-      FROM dbo.St_ItemTrack t
-      LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = t.CustomerID
-      WHERE t.TaxInvoiceNo IS NULL AND NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
-      GROUP BY t.InvoiceNo
-      UNION ALL
-      SELECT s.InvoiceNo, MIN(s.CustomerId), MIN(COALESCE(p.AccountName, s.CustomerId)), SUM(s.Qty * s.UnitPrice),
-             DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(s.InvoiceDate))
-      FROM dbo.Pd_SaleLine s
-      LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
-      GROUP BY s.InvoiceNo
-    ) o`);
+    SELECT InvoiceNo, CustomerID, CustomerName, Amount, Due = CONVERT(CHAR(10), ExpectDate, 23),
+           Bucket = CASE WHEN ExpectDate < @today THEN 'OVER'
+                         WHEN ExpectDate <= DATEADD(DAY, 30, @today) THEN 'D30'
+                         WHEN ExpectDate <= DATEADD(DAY, 60, @today) THEN 'D60' ELSE 'LATER' END
+    FROM dbo.v_Ac_OpenInvoice`);
   const rows = q.recordset.map(r => ({
     no: t(r.InvoiceNo), cid: t(r.CustomerID), cust: t(r.CustomerName), amount: money(r.Amount), due: day(r.Due), bucket: t(r.Bucket),
   }));
