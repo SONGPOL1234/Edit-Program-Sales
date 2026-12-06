@@ -20,8 +20,11 @@ CREATE TABLE dbo.Pd_Category(
 );
 GO
 IF NOT EXISTS (SELECT 1 FROM dbo.Pd_Category)
-INSERT dbo.Pd_Category VALUES
+INSERT dbo.Pd_Category (CategoryId, CategoryName, MinGPPct) VALUES
  (0,N'วัสดุสิ้นเปลือง',25),(1,N'เครื่องมือวัด',15),(2,N'มาตรฐานอ้างอิง',12),(3,N'อะไหล่/อุปกรณ์เสริม',20);
+GO
+IF COL_LENGTH('dbo.Pd_Category', 'DutyPct') IS NULL
+  ALTER TABLE dbo.Pd_Category ADD DutyPct DECIMAL(5,2) NOT NULL CONSTRAINT DF_Pd_Category_Duty DEFAULT 0;
 GO
 
 IF OBJECT_ID('dbo.Pd_Supplier') IS NULL
@@ -106,6 +109,24 @@ CREATE TABLE dbo.Pd_PurchaseOrderLine(
   QtyReceived   DECIMAL(12,2) NOT NULL DEFAULT 0,
   PRIMARY KEY (VendorPONo, [LineNo])
 );
+GO
+IF OBJECT_ID('dbo.Pd_PoReceipt') IS NULL
+CREATE TABLE dbo.Pd_PoReceipt(
+  ReceiptId   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Pd_PoReceipt PRIMARY KEY,
+  VendorPONo  VARCHAR(20)   NOT NULL,
+  ReceiptDate DATE          NOT NULL,
+  DocNo       VARCHAR(30)   NULL,
+  FxRate      DECIMAL(12,6) NOT NULL CONSTRAINT DF_Pd_Rcpt_Fx DEFAULT 1,
+  Freight     DECIMAL(14,2) NOT NULL CONSTRAINT DF_Pd_Rcpt_Fr DEFAULT 0,
+  Insurance   DECIMAL(14,2) NOT NULL CONSTRAINT DF_Pd_Rcpt_In DEFAULT 0,
+  Clearance   DECIMAL(14,2) NOT NULL CONSTRAINT DF_Pd_Rcpt_Cl DEFAULT 0,
+  OtherCost   DECIMAL(14,2) NOT NULL CONSTRAINT DF_Pd_Rcpt_Ot DEFAULT 0,
+  GoodsThb    DECIMAL(14,2) NOT NULL,
+  DutyThb     DECIMAL(14,2) NOT NULL,
+  LandedThb   DECIMAL(14,2) NOT NULL,
+  CreatedBy   NVARCHAR(50)  NULL,
+  CreatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_Pd_Rcpt_At DEFAULT SYSDATETIME(),
+  CONSTRAINT FK_Pd_Rcpt_Head FOREIGN KEY (VendorPONo) REFERENCES dbo.Pd_PurchaseOrder(VendorPONo));
 GO
 
 /* ---------- 4. บรรทัดขาย (เก็บต้นทุน ณ วันขาย เพื่อคิด GP จริง) ---------- */
@@ -275,13 +296,29 @@ BEGIN
 END
 GO
 
-/* สร้าง PO (DRAFT) จากรายการแนะนำ แยกตามผู้ขาย */
+/* สร้าง PO (DRAFT) จากรายการแนะนำ แยกตามผู้ขาย
+   @Lines = NULL ใช้จำนวนแนะนำทั้งผู้ขาย, หรือ JSON [{"id":1,"qty":5}] จำนวนที่แก้จากหน้าจอ */
 CREATE OR ALTER PROCEDURE dbo.sp_Pd_CreatePOFromSuggest
-  @SupplierCode VARCHAR(10), @User NVARCHAR(50)=NULL, @VendorPONo VARCHAR(20)=NULL OUTPUT
+  @SupplierCode VARCHAR(10), @User NVARCHAR(50)=NULL, @VendorPONo VARCHAR(20)=NULL OUTPUT, @Lines NVARCHAR(MAX)=NULL
 AS
 BEGIN
   SET XACT_ABORT ON;
-  IF NOT EXISTS (SELECT 1 FROM dbo.v_Pd_ReorderSuggest WHERE SupplierCode=@SupplierCode) RETURN;
+  DECLARE @src TABLE(ProductId INT, Qty DECIMAL(12,2), Cost DECIMAL(14,4), Sku VARCHAR(20));
+  IF @Lines IS NULL
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM dbo.v_Pd_ReorderSuggest WHERE SupplierCode=@SupplierCode) RETURN;
+    INSERT @src SELECT ProductId, SuggestQty, AvgCost, Sku
+      FROM dbo.v_Pd_ReorderSuggest WHERE SupplierCode=@SupplierCode AND SuggestQty>0;
+  END
+  ELSE
+  BEGIN
+    INSERT @src
+    SELECT p.ProductId, j.qty, p.AvgCost, p.Sku
+    FROM OPENJSON(@Lines) WITH (id INT, qty DECIMAL(12,2)) j
+    JOIN dbo.Pd_Product p ON p.ProductId = j.id
+    WHERE p.SupplierCode = @SupplierCode AND j.qty > 0;
+    IF NOT EXISTS (SELECT 1 FROM @src) RETURN;
+  END
   DECLARE @yy CHAR(2)=RIGHT(CAST(YEAR(GETDATE()) AS VARCHAR),2);
   BEGIN TRAN;
     SELECT @VendorPONo='PO-V'+@yy+RIGHT('0000'+CAST(ISNULL(MAX(CAST(RIGHT(VendorPONo,4) AS INT)),0)+1 AS VARCHAR),4)
@@ -291,37 +328,63 @@ BEGIN
     SELECT @VendorPONo,@SupplierCode,CAST(GETDATE() AS DATE),DATEADD(DAY,LeadDays,CAST(GETDATE() AS DATE)),'DRAFT',@User
       FROM dbo.Pd_Supplier WHERE SupplierCode=@SupplierCode;
     INSERT dbo.Pd_PurchaseOrderLine(VendorPONo,[LineNo],ProductId,Qty,UnitCost)
-    SELECT @VendorPONo,ROW_NUMBER() OVER (ORDER BY Sku),ProductId,SuggestQty,AvgCost
-      FROM dbo.v_Pd_ReorderSuggest WHERE SupplierCode=@SupplierCode AND SuggestQty>0;
+    SELECT @VendorPONo, ROW_NUMBER() OVER (ORDER BY Sku), ProductId, Qty, Cost FROM @src;
   COMMIT;
 END
 GO
 
-/* รับของตาม PO: @Lines = JSON [{"line":1,"qty":5,"cost":420}] */
+/* รับของตาม PO: @Lines = JSON [{"line":1,"qty":5,"cost":420,"duty":5}]
+   cost คือราคาต่อหน่วยในสกุลของใบสั่ง duty คือ % ภาษีของบรรทัด
+   ค่าขนส่ง ประกัน พิธีการ และอื่น กระจายตามมูลค่าสินค้า แล้วเข้าทุนเฉลี่ยเป็นต้นทุนต่อหน่วย */
 CREATE OR ALTER PROCEDURE dbo.sp_Pd_ReceivePO
-  @VendorPONo VARCHAR(20), @Lines NVARCHAR(MAX), @DocNo VARCHAR(30)=NULL, @User NVARCHAR(50)=NULL
+  @VendorPONo VARCHAR(20), @Lines NVARCHAR(MAX), @DocNo VARCHAR(30)=NULL, @User NVARCHAR(50)=NULL,
+  @Fx DECIMAL(12,6)=NULL, @Freight DECIMAL(14,2)=0, @Insurance DECIMAL(14,2)=0, @Clearance DECIMAL(14,2)=0, @Other DECIMAL(14,2)=0
 AS
 BEGIN
   SET XACT_ABORT ON;
-  DECLARE @r TABLE([LineNo] SMALLINT, Qty DECIMAL(12,2), Cost DECIMAL(14,4));
-  INSERT @r SELECT j.line,j.qty,j.cost FROM OPENJSON(@Lines) WITH (line SMALLINT, qty DECIMAL(12,2), cost DECIMAL(14,4)) j WHERE j.qty>0;
+  IF ISNULL(@Freight,0)<0 OR ISNULL(@Insurance,0)<0 OR ISNULL(@Clearance,0)<0 OR ISNULL(@Other,0)<0
+    THROW 50000, N'ค่าใช้จ่ายนำเข้าติดลบไม่ได้', 1;
+  DECLARE @rate DECIMAL(12,6) = CASE WHEN @Fx IS NULL OR @Fx<=0 THEN 1 ELSE @Fx END;
+  DECLARE @ch DECIMAL(18,4) = ISNULL(@Freight,0)+ISNULL(@Insurance,0)+ISNULL(@Clearance,0)+ISNULL(@Other,0);
+  DECLARE @r TABLE([LineNo] SMALLINT, Qty DECIMAL(12,2), Cost DECIMAL(14,4), Duty DECIMAL(6,2), Thb DECIMAL(18,4), Landed DECIMAL(14,4));
+  INSERT @r([LineNo], Qty, Cost, Duty)
+  SELECT j.line, j.qty, j.cost, ISNULL(j.duty,0)
+  FROM OPENJSON(@Lines) WITH (line SMALLINT, qty DECIMAL(12,2), cost DECIMAL(14,4), duty DECIMAL(6,2)) j
+  WHERE j.qty>0;
+  IF EXISTS (SELECT 1 FROM @r WHERE Duty<0 OR Duty>100) THROW 50000, N'ภาษีนำเข้าต้องอยู่ระหว่าง 0 ถึง 100', 1;
+  DELETE r FROM @r r
+  WHERE NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseOrderLine l WHERE l.VendorPONo=@VendorPONo AND l.[LineNo]=r.[LineNo]);
+  UPDATE r SET Cost = ISNULL(r.Cost, l.UnitCost),
+               Qty = CASE WHEN r.Qty > l.Qty-l.QtyReceived THEN l.Qty-l.QtyReceived ELSE r.Qty END
+  FROM @r r JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo=@VendorPONo AND l.[LineNo]=r.[LineNo];
+  DELETE @r WHERE Qty<=0;
+  UPDATE @r SET Thb = Qty * ISNULL(Cost,0) * @rate;
+  DECLARE @tot DECIMAL(18,4) = ISNULL((SELECT SUM(Thb) FROM @r), 0);
+  UPDATE @r SET Landed = CAST(CASE WHEN Qty>0
+    THEN (Thb + CASE WHEN @tot>0 THEN @ch*Thb/@tot ELSE 0 END + Thb*Duty/100.0) / Qty
+    ELSE 0 END AS DECIMAL(14,4));
   BEGIN TRAN;
-    DECLARE @ln SMALLINT,@q DECIMAL(12,2),@c DECIMAL(14,4),@pid INT,@rem DECIMAL(12,2);
+    DECLARE @ln SMALLINT,@q DECIMAL(12,2),@fob DECIMAL(14,4),@landed DECIMAL(14,4),@pid INT,@got BIT=0;
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
-      SELECT r.[LineNo], r.Qty, ISNULL(r.Cost,l.UnitCost), l.ProductId, l.Qty-l.QtyReceived
+      SELECT r.[LineNo], r.Qty, r.Cost, r.Landed, l.ProductId
       FROM @r r JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo=@VendorPONo AND l.[LineNo]=r.[LineNo];
-    OPEN cur; FETCH NEXT FROM cur INTO @ln,@q,@c,@pid,@rem;
+    OPEN cur; FETCH NEXT FROM cur INTO @ln,@q,@fob,@landed,@pid;
     WHILE @@FETCH_STATUS=0
     BEGIN
-      IF @q>@rem SET @q=@rem;
-      IF @q>0
-      BEGIN
-        EXEC dbo.sp_Pd_Receive @ProductId=@pid,@Qty=@q,@UnitCost=@c,@DocNo=@DocNo,@VendorPONo=@VendorPONo,@User=@User;
-        UPDATE dbo.Pd_PurchaseOrderLine SET QtyReceived=QtyReceived+@q, UnitCost=@c WHERE VendorPONo=@VendorPONo AND [LineNo]=@ln;
-      END
-      FETCH NEXT FROM cur INTO @ln,@q,@c,@pid,@rem;
+      EXEC dbo.sp_Pd_Receive @ProductId=@pid,@Qty=@q,@UnitCost=@landed,@DocNo=@DocNo,@VendorPONo=@VendorPONo,@User=@User;
+      UPDATE dbo.Pd_PurchaseOrderLine SET QtyReceived=QtyReceived+@q, UnitCost=@fob WHERE VendorPONo=@VendorPONo AND [LineNo]=@ln;
+      SET @got=1;
+      FETCH NEXT FROM cur INTO @ln,@q,@fob,@landed,@pid;
     END
     CLOSE cur; DEALLOCATE cur;
+    IF @got=1
+      INSERT dbo.Pd_PoReceipt(VendorPONo,ReceiptDate,DocNo,FxRate,Freight,Insurance,Clearance,OtherCost,GoodsThb,DutyThb,LandedThb,CreatedBy)
+      SELECT @VendorPONo, CAST(GETDATE() AS DATE), @DocNo, @rate,
+             ISNULL(@Freight,0), ISNULL(@Insurance,0), ISNULL(@Clearance,0), ISNULL(@Other,0),
+             CAST(@tot AS DECIMAL(14,2)),
+             CAST(ISNULL((SELECT SUM(Thb*Duty/100.0) FROM @r),0) AS DECIMAL(14,2)),
+             CAST(@tot + @ch + ISNULL((SELECT SUM(Thb*Duty/100.0) FROM @r),0) AS DECIMAL(14,2)),
+             @User;
     UPDATE dbo.Pd_PurchaseOrder
        SET Status = CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseOrderLine WHERE VendorPONo=@VendorPONo AND QtyReceived<Qty)
                          THEN 'RECEIVED' ELSE 'PARTIAL' END
@@ -433,5 +496,17 @@ BEGIN
   WHEN MATCHED THEN UPDATE SET FollowStatus = @Status, Note = @Note, UpdatedBy = @User, UpdatedAt = SYSDATETIME()
   WHEN NOT MATCHED THEN INSERT (CustomerId, ProductId, LastInvoiceDate, FollowStatus, Note, UpdatedBy)
     VALUES (@CustomerId, @ProductId, @LastInvoiceDate, @Status, @Note, @User);
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_SetCategory
+  @CategoryId TINYINT, @MinGPPct DECIMAL(5,2), @DutyPct DECIMAL(5,2)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @MinGPPct < 0 OR @MinGPPct >= 100 THROW 50000, N'GP ขั้นต่ำต้องอยู่ระหว่าง 0 ถึง 99.99', 1;
+  IF @DutyPct < 0 OR @DutyPct > 100 THROW 50000, N'ภาษีนำเข้าต้องอยู่ระหว่าง 0 ถึง 100', 1;
+  UPDATE dbo.Pd_Category SET MinGPPct = @MinGPPct, DutyPct = @DutyPct WHERE CategoryId = @CategoryId;
+  IF @@ROWCOUNT = 0 THROW 50000, N'ไม่พบหมวดสินค้า', 1;
 END
 GO

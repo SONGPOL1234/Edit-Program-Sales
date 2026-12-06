@@ -7,6 +7,17 @@ const MINE = { OWN: ["ดูแลเอง", "info"], REFER: ["อีกกล�
 const href = x => x.kind === "QUOTE" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "INVOICE" ? "../finance/collect.html#aging" : "../customers/contracts.html";
 const today = new Date().toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
+/* วันยืนราคา : Due Date ของใบ  ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + 30 วัน */
+const in7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+const soon = x => x.valid && x.valid >= today && x.valid <= in7;
+const daysTo = s => Math.round((new Date(s) - new Date(today)) / 864e5);
+const validCell = x => {
+  const v = x.valid || x.due; if (!v) return "";
+  const est = x.valid && x.validEst ? `<span class="age">ประมาณ (ส่ง + 30 วัน)</span>` : "";
+  if (!x.valid) return ListView.date(v);
+  const d = daysTo(x.valid);
+  return `${ListView.date(x.valid)}${d < 0 ? `<span class="age late">หมดอายุแล้ว ${-d} วัน</span>` : d <= 7 ? `<span class="badge t-amber">อีก ${d} วัน</span>` : ""}${est}`;
+};
 ListView.tabs("tabs");
 const due = ListView($("dueList"), {
   search: { ph: "เรื่อง ลูกค้า เหตุ", keys: ["title", "who", "why"] },
@@ -22,18 +33,21 @@ const open = ListView($("openList"), {
   search: { ph: "QN ลูกค้า Sale", keys: ["no", "cid", "cust", "sale", "refer"] },
   selects: [{ k: "type", label: "ธุรกิจ", all: "ทุกประเภท" }, { k: "sale", label: "Sale", all: "ทุกคน" }],
   chips: { k: "st", tones: ListView.QST },
-  quick: [{ t: "ถึงนัดติดตาม", f: x => x.next && x.next <= today }, { t: "เลยกำหนด", f: x => x.due && x.due < today }, { t: "อีกกลุ่มส่งมา", f: x => x.mine === "REFER" }],
+  quick: [{ t: "ถึงนัดติดตาม", f: x => x.next && x.next <= today }, { t: "ราคาใกล้หมดอายุ (7 วัน)", f: soon },
+    { t: "ราคาหมดอายุแล้ว", f: x => x.valid && x.valid < today }, { t: "อีกกลุ่มส่งมา", f: x => x.mine === "REFER" }],
   kpis: [
     { l: "ใบที่ยังเปิด", tone: "brand", v: sum, money: true },
     { l: "รอ PO", tone: "warning", f: x => x.st === "WAIT_PO", v: sum, money: true },
     { l: "ร่าง (ยังไม่ส่ง)", tone: "neutral", f: x => x.st === "DRAFT", v: sum, money: true },
     { l: "ถึงนัดติดตาม", tone: "danger", f: x => x.next && x.next <= today, v: sum, money: true },
+    { l: "ราคาใกล้หมดอายุ (7 วัน)", tone: "amber", f: soon, v: sum, money: true },
     { l: "อีกกลุ่มส่งมา", tone: "violet", f: x => x.mine === "REFER", v: sum, money: true },
   ],
   cols: [{ k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a>` },
     { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, { k: "type", t: "ธุรกิจ" },
     { k: "st", t: "สถานะ", html: x => ListView.qst(x.st, x.stText), csv: x => x.stText },
-    { k: "mine", t: "ที่มา", type: "badge", tones: MINE }, { k: "due", t: "กำหนด", type: "date" },
+    { k: "mine", t: "ที่มา", type: "badge", tones: MINE },
+    { k: "valid", t: "ยืนราคาถึง", sortBy: x => x.valid || x.due, csv: x => x.valid || x.due, html: validCell },
     { k: "next", t: "นัดติดตาม", type: "date", html: x => x.next ? `<span class="${x.next <= today ? "badge t-danger" : ""}">${ListView.date(x.next)}</span>` : "" },
     { k: "amount", t: "มูลค่า", type: "money" },
     { k: "sale", t: "Sale", html: x => esc(x.sale) + (x.refer && x.mine !== "REFER" ? `<span class="age">ผู้แนะนำ ${esc(x.refer)}</span>` : "") }],

@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, inTran, wrap } = require('../../routes/util');
+const { has, MANAGERS } = require('../../routes/auth');
 
 const router = express.Router();
 
@@ -106,6 +107,7 @@ router.get('/data', wrap(async (req, res) => {
                                AND (h.Note = N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision)
                                  OR h.Note LIKE N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision) + N' · %'))
                        THEN 1 ELSE 0 END,
+           HasPo = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationFile f WHERE f.QNNo = q.QNNo AND f.Kind = 'PO') THEN 1 ELSE 0 END,
            RevStale = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationRevision v WHERE v.QNNo = q.QNNo)
                             AND ((SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC) IS NULL
                               OR (SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC)
@@ -138,12 +140,106 @@ router.get('/data', wrap(async (req, res) => {
     q: quotes.map(x => [x.QNNo, x.CustomerID || '', x.CustomerName, x.Inq, x.Sub, x.Due, money(x.QuoPrice), DB2UI[x.QStatus] || x.QStatus,
       x.SourceType, x.PONo || '', x.PODate, money(x.OrderReceived), x.RequestNo || '', x.Remarks || '', x.OrderNo || '',
       x.LostReasonCode || '', x.ContactName || '', x.ContactTel || '', x.InvoiceNo || '', x.InvDate, x.QuotationType || '',
-      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0]),
+      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0, x.HasPo ? 1 : 0]),
     it: items.filter(x => qi.has(x.QNNo)).map(x => [qi.get(x.QNNo), x.CalID || '', D.id(x.Description), x.SerialNo || '', x.Cert || '',
       x.OldReceiveNo || '', x.Due, money(x.LineTotal), x.NewReceiveNo || '', x.Model || '', M.id(x.Manufacturer), x.Cal, x.RecallID, x.LineStatus, x.OldQNNo || '']),
     desc: D.a, manuf: M.a,
     logs: logs.filter(x => qi.has(x.QNNo)).map(x => ({ no: x.QNNo, date: x.D, ch: x.Channel, res: x.ResultCode, next: x.NextD || '',
       who: x.ContactName || '', note: x.Note || '', by: x.CreatedBy || '', created: x.Created })),
+  });
+}));
+
+/* GET /api/quotation/dashboard?months=12&sale=   ภาพรวมหน้าแรกของโมดูล
+   วันยืนราคา = Due Date ของใบ  ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + VALID_DAYS
+   Sale เห็นเฉพาะใบของตัวเอง ผู้จัดการ / บัญชี / ผู้ดูแล เลือกดู Sale คนใดก็ได้ */
+const VALID_DAYS = 30, EXPIRE_SOON = 7;
+router.get('/dashboard', wrap(async (req, res) => {
+  const months = Math.min(Math.max(parseInt(req.query.months, 10) || 12, 1), 36);
+  const seeAll = has(req.user, ...MANAGERS, 'ACCOUNT', 'ADMIN') || !has(req.user, 'SALE');
+  const sale = seeAll ? str(req.query.sale, 100) : (req.user.saleName || '-');
+  const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
+  const q = await (await pool()).request()
+    .input('M', sql.Int, months).input('SaleKey', sql.NVarChar(100), sale ? key(sale) : null)
+    .input('VD', sql.Int, VALID_DAYS).input('Soon', sql.Int, EXPIRE_SOON).query(`
+    SET NOCOUNT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @from DATE = DATEADD(MONTH, 1 - @M, DATEFROMPARTS(YEAR(@today), MONTH(@today), 1));
+    SELECT l.QNNo, l.CustomerID, l.CustomerName, l.QStatus, l.QuotationType, l.ControlBy, l.LostReasonCode, l.SubmitDate, l.PODate,
+           QuoPrice = ISNULL(l.QuoPrice, 0), Ordered = ISNULL(l.OrderReceived, 0),
+           D = COALESCE(l.SubmitDate, l.InquiryDate, CAST(q.CreatedAt AS DATE)),
+           ValidTo = COALESCE(l.DueDate, DATEADD(DAY, @VD, l.SubmitDate)),
+           ValidEst = CASE WHEN l.DueDate IS NULL THEN 1 ELSE 0 END,
+           Won = CASE WHEN l.QStatus IN ('PARTIAL_PO','PO_RECEIVED','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END,
+           Sent = CASE WHEN l.QStatus NOT IN ('DRAFT','CANCELLED') THEN 1 ELSE 0 END,
+           IsOpen = CASE WHEN l.QStatus IN ('WAIT_PO','PARTIAL_PO') THEN 1 ELSE 0 END
+    INTO #q
+    FROM dbo.v_Qt_QuotationList l JOIN dbo.Qt_Quotation q ON q.QNNo = l.QNNo
+    WHERE @SaleKey IS NULL OR REPLACE(REPLACE(LOWER(ISNULL(l.ControlBy, N'')), N' ', N''), N'.', N'') = @SaleKey;
+
+    /* 0 ตามสถานะ (ในช่วงที่เลือก) */
+    SELECT QStatus, N = COUNT(*), Amount = SUM(QuoPrice), Ordered = SUM(Ordered) FROM #q WHERE D >= @from GROUP BY QStatus;
+    /* 1 รายเดือน */
+    SELECT Ym = CONVERT(CHAR(7), D, 126), Sent = SUM(Sent), SentAmt = SUM(CASE WHEN Sent = 1 THEN QuoPrice ELSE 0 END),
+           Won = SUM(Won), WonAmt = SUM(CASE WHEN Won = 1 THEN CASE WHEN Ordered > 0 THEN Ordered ELSE QuoPrice END ELSE 0 END),
+           Lost = SUM(CASE WHEN QStatus = 'LOST' THEN 1 ELSE 0 END)
+    FROM #q WHERE D >= @from GROUP BY CONVERT(CHAR(7), D, 126) ORDER BY Ym;
+    /* 2 ราย Sale */
+    SELECT Sale = ISNULL(NULLIF(LTRIM(RTRIM(ControlBy)), N''), N'(ไม่ระบุ)'), Sent = SUM(Sent),
+           SentAmt = SUM(CASE WHEN Sent = 1 THEN QuoPrice ELSE 0 END), Won = SUM(Won),
+           WonAmt = SUM(CASE WHEN Won = 1 THEN CASE WHEN Ordered > 0 THEN Ordered ELSE QuoPrice END ELSE 0 END),
+           Lost = SUM(CASE WHEN QStatus = 'LOST' THEN 1 ELSE 0 END),
+           OpenN = SUM(IsOpen), OpenAmt = SUM(CASE WHEN IsOpen = 1 THEN QuoPrice ELSE 0 END)
+    FROM #q WHERE D >= @from GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(ControlBy)), N''), N'(ไม่ระบุ)');
+    /* 3 เวลาจากส่งใบถึงได้ PO */
+    SELECT N = COUNT(*), AvgDays = AVG(CAST(DATEDIFF(DAY, SubmitDate, PODate) AS DECIMAL(9,1))),
+           Within14 = SUM(CASE WHEN DATEDIFF(DAY, SubmitDate, PODate) <= 14 THEN 1 ELSE 0 END)
+    FROM #q WHERE PODate >= @from AND SubmitDate IS NOT NULL AND PODate >= SubmitDate;
+    /* 4 เหตุผลไม่ได้งาน */
+    SELECT TOP (5) Code = ISNULL(x.LostReasonCode, N''), ReasonText = ISNULL(r.ReasonText, N'ไม่ระบุเหตุผล'), N = COUNT(*), Amount = SUM(x.QuoPrice)
+    FROM #q x LEFT JOIN dbo.Rc_CancelReason r ON r.ReasonCode = x.LostReasonCode
+    WHERE x.QStatus = 'LOST' AND x.D >= @from
+    GROUP BY ISNULL(x.LostReasonCode, N''), ISNULL(r.ReasonText, N'ไม่ระบุเหตุผล') ORDER BY COUNT(*) DESC, SUM(x.QuoPrice) DESC;
+    /* 5 งานค้าง (ไม่จำกัดช่วง) */
+    SELECT
+      Drafts = (SELECT COUNT(*) FROM #q WHERE QStatus = 'DRAFT'),
+      Approvals = (SELECT COUNT(*) FROM #q x JOIN dbo.v_Qt_ApprovalState s ON s.QNNo = x.QNNo WHERE s.State = 'PENDING'),
+      Reviews = (SELECT COUNT(*) FROM #q x WHERE x.QStatus = 'DRAFT' AND ISNULL(x.QuotationType, N'Calibration') = N'Calibration'
+                   AND ISNULL((SELECT TOP 1 rv.Result FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = x.QNNo ORDER BY rv.Attempt DESC), N'') <> 'PASS'),
+      Discrepancies = (SELECT COUNT(*) FROM dbo.Qt_Discrepancy d JOIN #q x ON x.QNNo = d.QNNo WHERE d.Status = 'OPEN'),
+      FollowUps = (SELECT COUNT(*) FROM #q x
+                   CROSS APPLY (SELECT Lv = CASE WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 30 THEN 30 WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 14 THEN 14
+                                                 WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 7 THEN 7 ELSE 0 END,
+                                      LastC = (SELECT MAX(ContactDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = x.QNNo),
+                                      NextD = (SELECT MIN(NextFollowDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = x.QNNo AND f.NextFollowDate <= @today)) f
+                   WHERE x.IsOpen = 1 AND x.SubmitDate IS NOT NULL
+                     AND (f.NextD IS NOT NULL OR (f.Lv > 0 AND (f.LastC IS NULL OR f.LastC < DATEADD(DAY, f.Lv, x.SubmitDate))))),
+      ExpSoonN = (SELECT COUNT(*) FROM #q WHERE IsOpen = 1 AND ValidTo BETWEEN @today AND DATEADD(DAY, @Soon, @today)),
+      ExpSoonAmt = (SELECT ISNULL(SUM(QuoPrice), 0) FROM #q WHERE IsOpen = 1 AND ValidTo BETWEEN @today AND DATEADD(DAY, @Soon, @today)),
+      ExpiredN = (SELECT COUNT(*) FROM #q WHERE IsOpen = 1 AND ValidTo < @today),
+      ExpiredAmt = (SELECT ISNULL(SUM(QuoPrice), 0) FROM #q WHERE IsOpen = 1 AND ValidTo < @today),
+      OpenN = (SELECT COUNT(*) FROM #q WHERE IsOpen = 1),
+      OpenAmt = (SELECT ISNULL(SUM(QuoPrice), 0) FROM #q WHERE IsOpen = 1),
+      AsOf = CONVERT(CHAR(10), @today, 23), FromDate = CONVERT(CHAR(10), @from, 23);
+    /* 6 ใบรอ PO มูลค่าสูงสุด */
+    SELECT TOP (10) QNNo, CustomerID, CustomerName, QuotationType, ControlBy, QuoPrice, QStatus,
+           Sub = CONVERT(CHAR(10), SubmitDate, 23), ValidTo = CONVERT(CHAR(10), ValidTo, 23), ValidEst
+    FROM #q WHERE IsOpen = 1 ORDER BY QuoPrice DESC, SubmitDate;
+    /* 7 รายชื่อ Sale ทั้งหมด (ตัวเลือก) */
+    SELECT DISTINCT Sale = LTRIM(RTRIM(ControlBy)) FROM dbo.Qt_Quotation WHERE NULLIF(LTRIM(RTRIM(ControlBy)), N'') IS NOT NULL ORDER BY Sale;
+    DROP TABLE #q;`);
+  const [byStatus, monthly, bySale, [cycle], lost, [p], top, sales] = q.recordsets;
+  const m = v => money(v) || 0;
+  res.json({
+    asof: p.AsOf, from: p.FromDate, months, sale: sale || '', seeAll, sales: seeAll ? sales.map(r => r.Sale) : [], validDays: VALID_DAYS, soonDays: EXPIRE_SOON,
+    byStatus: byStatus.map(r => ({ st: DB2UI[r.QStatus] || r.QStatus, n: r.N, amount: m(r.Amount), ordered: m(r.Ordered) })),
+    monthly: monthly.map(r => ({ ym: r.Ym, sent: r.Sent, sentAmt: m(r.SentAmt), won: r.Won, wonAmt: m(r.WonAmt), lost: r.Lost })),
+    bySale: bySale.map(r => ({ sale: r.Sale, sent: r.Sent, sentAmt: m(r.SentAmt), won: r.Won, wonAmt: m(r.WonAmt), lost: r.Lost, open: r.OpenN, openAmt: m(r.OpenAmt) })),
+    cycle: { n: cycle.N, avg: cycle.AvgDays == null ? null : Number(cycle.AvgDays), within14: cycle.Within14 || 0 },
+    lost: lost.map(r => ({ code: r.Code, text: r.ReasonText, n: r.N, amount: m(r.Amount) })),
+    pending: { drafts: p.Drafts, approvals: p.Approvals, reviews: p.Reviews, discrepancies: p.Discrepancies, followUps: p.FollowUps,
+      expSoon: p.ExpSoonN, expSoonAmt: m(p.ExpSoonAmt), expired: p.ExpiredN, expiredAmt: m(p.ExpiredAmt), open: p.OpenN, openAmt: m(p.OpenAmt) },
+    top: top.map(r => ({ no: r.QNNo, cid: r.CustomerID || '', cust: r.CustomerName || '', type: r.QuotationType || '', sale: r.ControlBy || '',
+      amount: m(r.QuoPrice), st: DB2UI[r.QStatus] || r.QStatus, sub: r.Sub || '', validTo: r.ValidTo || '', validEst: !!r.ValidEst })),
   });
 }));
 

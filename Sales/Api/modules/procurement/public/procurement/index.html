@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จัดซื้อ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>จัดซื้อ</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลจัดซื้อ</a> · <a href="../product/purchase.html">สั่งและรับของ</a> · <a href="../product/">สต็อก</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs">
+    <button data-t="ov">ภาพรวม</button>
+    <button data-t="sup">ผู้ขาย</button>
+    <button data-t="st">สถานะใบสั่ง</button>
+    <button data-t="cmp">เปรียบเทียบ</button>
+    <button data-t="hist">ประวัติและไทม์ไลน์</button>
+    <button data-t="doc">เอกสารรับของ</button>
+    <button data-t="cost">ต้นทุนนำเข้า</button>
+    <button data-t="rpt">สรุปผู้ขาย</button>
+  </div>
+
+  <section id="ov">
+    <div id="ovK"></div>
+    <div class="panel"><h3>ใบสั่งล่าสุด</h3><div id="ovRecent"></div></div>
+    <p class="note">เปิดใบสั่งและรับของอยู่ที่หน้าสั่งและรับของ แต่ละสินค้าผูกผู้ขายได้รายเดียว จึงยังไม่มีเอกสารใบขอราคา สัญญา การประเมิน ทะเบียนผู้ส่งต่อ คำขอส่งงานภายนอก หรือไฟล์แนบใบสั่ง</p>
+  </section>
+  <section id="sup" hidden><div id="supList"></div><p class="note">เพิ่มผู้ขายได้จากปุ่มบนรายการ แล้วไปสร้างใบสั่งที่หน้าสั่งและรับของ</p></section>
+  <section id="st" hidden><div id="stList"></div><p class="note">ของค้างคือจำนวนที่สั่งลบของที่รับแล้ว รับเข้าได้จากหน้าสั่งและรับของ</p></section>
+  <section id="cmp" hidden><div id="cmpList"></div><p class="note">แสดงผู้ขายที่ผูกกับสินค้าและทุนเฉลี่ย ระบบขายยังเทียบราคาหลายผู้ขายในสินค้าเดียวกันไม่ได้</p></section>
+  <section id="hist" hidden>
+    <div id="histList"></div>
+    <div class="panel"><h3 id="tlTitle">รายละเอียดใบสั่ง</h3><div id="tlDetail"><p class="note">คลิกใบสั่งเพื่อดูบรรทัดและครั้งที่รับของ</p></div></div>
+  </section>
+  <section id="doc" hidden><div id="docList"></div><p class="note">เลขเอกสารคือเลขที่บันทึกตอนรับของ ระบบขายไม่มีใบแจ้งหนี้ผู้ขายแยกจากเอกสารนี้</p></section>
+  <section id="cost" hidden><div id="costList"></div></section>
+  <section id="rpt" hidden><div id="rptList"></div><p class="note">สรุปจากใบสั่ง การรับของ และรายการที่ถึงจุดสั่งซื้อของผู้ขายแต่ละราย</p></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

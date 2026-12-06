@@ -11,7 +11,7 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | Account (ลูกหนี้) | `/account/` · `#inv=` | อ่านใบแจ้งหนี้ที่ซิงก์แล้ว |
 | การเงิน | `/finance/` | รายได้ตามธุรกิจและกำไรต่องาน |
 | รับเงินและเครดิต | `/finance/collect.html` | รับชำระ ใบกำกับ เครดิต พยากรณ์ |
-| เมนูทั้งระบบ | `/home/` | ทางเข้าสามโมดูล sales-quotation, crm, finance |
+| เมนูทั้งระบบ | `/home/` | ทางเข้าหกโมดูล sales-quotation, crm, finance, training, repair, procurement |
 | Product & Stock | `/product/` | [Product/Product_Stock.html](../Product/Product_Stock.html) |
 | ทบทวนสัญญา + ใบไม่ตรงกับสัญญา | `/quotation/review.html?no=` | ทะเบียนความไม่ตรงกันระหว่างใบเสนอราคากับ PO / สัญญา |
 | อนุมัติก่อนส่งใบ | `/quotation/approve.html` | หลายระดับตามยอดใบ |
@@ -21,8 +21,8 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 - อ่านจาก view (`v_Rc_RecallList`, `v_Qt_QuotationList`, `v_Qt_PriceHistory`, `v_Qt_DescriptionCatalog`, `v_St_Status`) และตาราง `Rc_` / `Qt_` / `Cus_` / `St_` / `Pd_`
 - ทุกการบันทึกเรียก stored procedure ใน [Recall_System.sql](../Recall/Recall_System.sql), [Quotation_List.sql](../Quatation%20List/Quotation_List.sql), [Quotation_Calibration.sql](../Quotation%20Calibration/Quotation_Calibration.sql), [Status_Checking.sql](../Status/Status_Checking.sql), [Product_Stock.sql](../Product/Product_Stock.sql) ยกเว้น 2 อย่างที่ทำตรง ๆ : ล้างเลข QN ใหม่ของงาน Recall (`sp_Rc_UpdateTask` ล้างค่าไม่ได้) และชุดเลข RN ของใบในหน้า List (`Qt_QuotationRN`)
 - หน้า Account อ่านอย่างเดียว การรับชำระ (RV) มาจากโปรแกรมเดิมตอนซิงก์
-- เมนู `/home/` แยกสามโมดูล: `sales-quotation` (ใบเสนอราคา), `crm` (ลูกค้า งานของฉัน Recall สถานะ ซ่อม สินค้า อบรม KPI) และ `finance` (ลูกหนี้ รับเงิน เครดิต ภาษี ค่าใช้จ่าย งบประมาณ) ที่อยู่หน้าจอเดิมยังใช้ได้
-- โค้ดอยู่ที่ `modules/sales-quotation/`, `modules/crm/`, `modules/finance/` API ยังเป็น `/api/quotation`, `/api/crm`, `/api/recall`, `/api/status`, `/api/product`, `/api/training`, `/api/account`
+- เมนู `/home/` แยกหกโมดูล: `sales-quotation` (ใบเสนอราคา), `crm` (ลูกค้า งานของฉัน Recall สถานะ สินค้า KPI), `finance` (ลูกหนี้ รับเงิน เครดิต ภาษี ค่าใช้จ่าย งบประมาณ), `training` (หลักสูตร รุ่น ประเมิน ค้างชำระ ใบประกาศ ต้นทุน วิทยากร), `repair` (รับเรื่อง บอร์ดสถานะ ประวัติ คิวช่าง ส่งผู้รับเหมา) และ `procurement` (ผู้ขาย ควรสั่งซื้อ ใบสั่ง สถานะ รับของ ประวัติ ต้นทุนนำเข้า) ที่อยู่หน้าจอเดิมยังใช้ได้
+- โค้ดอยู่ที่ `modules/sales-quotation/`, `modules/crm/`, `modules/finance/`, `modules/training/`, `modules/repair/`, `modules/procurement/` API ยังเป็น `/api/quotation`, `/api/sales-quotation`, `/api/crm`, `/api/recall`, `/api/status`, `/api/product`, `/api/training`, `/api/account`, `/api/finance`, `/api/scheduling/repair` และ `/api/procurement`
 - ใบสอบเทียบส่งลูกค้าได้เมื่อทบทวนสัญญาครั้งล่าสุดผ่าน และถ้ามีต้นทุนแล้วกำไรต่ำกว่า 30% ต้องมีคำขอที่อนุมัติแล้ว วงเงินที่กำหนดไว้กันการเปิดใบใหม่เมื่อหนี้คงค้างบวกยอดใบเกินวงเงิน
 - กฎที่นำมาจาก E-R-P Master ([SalesFlow_Rules.sql](../Database/SalesFlow_Rules.sql)) :
   - **อนุมัติหลายระดับ** ตามยอดใบใน `Qt_ApprovalLevel` (L1 ผู้จัดการฝ่ายขาย ตั้งแต่ 0 · L2 ผู้อำนวยการ ตั้งแต่ 500,000 · L3 กรรมการผู้จัดการ ตั้งแต่ 1,000,000) ตัดสินทีละระดับ แต่ละระดับต้องเป็นคนละคน ถ้ายอดใบเปลี่ยนหรือกำไรลดลงหลังขออนุมัติ คำขอเดิมใช้ไม่ได้ (`STALE`) ต้องขอใหม่ เกณฑ์ "ยอดถึงต้องอนุมัติ" คือ MinAmount ของระดับ 2
@@ -51,9 +51,12 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | `routes/util.js` | ตัวช่วยที่ทุกโมดูลใช้ : ตรวจข้อมูล, ชื่อผู้ใช้ที่เข้าระบบ, transaction |
 | `routes/auth.js` | เข้าระบบ session รหัสผ่าน สิทธิ์ตามบทบาท และ `/api/auth` |
 | `tools/user-add.js` | สร้างผู้ใช้จากบรรทัดคำสั่ง (ผู้ดูแลระบบคนแรก) |
-| `modules/sales-quotation/` | API และหน้าใบเสนอราคา |
-| `modules/crm/` | API และหน้าลูกค้า Recall สถานะ สินค้า อบรม KPI |
-| `modules/finance/` | API และหน้าการเงิน ลูกหนี้ |
+| `modules/sales-quotation/` | API และหน้าใบเสนอราคา เส้นทางอ่านตาม `/api/sales-quotation` |
+| `modules/crm/` | API และหน้าลูกค้า Recall สถานะ สินค้า KPI เส้นทางอ่านตาม `/api/crm` |
+| `modules/training/` | API และหน้าอบรม เส้นทางอ่านตาม `/api/training` ของระบบอบรม |
+| `modules/repair/` | API และหน้างานซ่อม ภาพรวม บอร์ดสถานะ ประวัติ คิวช่าง ส่งผู้รับเหมา เส้นทางตาม `/api/scheduling/repair` |
+| `modules/procurement/` | API และหน้าจัดซื้อ ภาพรวม ผู้ขาย สถานะใบสั่ง ประวัติ ต้นทุน เส้นทางตาม `/api/procurement` |
+| `modules/finance/` | API และหน้าการเงิน ลูกหนี้ รับเงิน ภาษี ค่าใช้จ่าย งบประมาณ เส้นทางอ่านตาม `/api/finance` |
 | `public/shared/pcal.js` | ใบเสนอราคาสำหรับพิมพ์ / PDF และแบบฟอร์ม (ใช้ร่วมทั้ง 2 หน้า Quotation) |
 | `test/recall_api_test.js`, `test/quotation_api_test.js`, `test/status_api_test.js`, `test/account_api_test.js`, `test/product_api_test.js` | ทดสอบ API กับฐานทดสอบ แล้วคืนข้อมูลเดิม |
 

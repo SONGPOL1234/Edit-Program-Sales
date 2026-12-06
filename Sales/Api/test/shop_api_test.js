@@ -64,7 +64,7 @@ async function call(path, body) {
       }
     }
   } finally {
-    if (qn) await p.request().input('No', sql.NVarChar(30), qn).query("DELETE dbo.Qt_RepairStage WHERE QNNo=@No; DELETE dbo.Qt_StatusHist WHERE QNNo=@No; DELETE dbo.Qt_QuotationRN WHERE QNNo=@No; DELETE dbo.Qt_Quotation WHERE QNNo=@No AND QStatus='DRAFT' AND CreatedBy<>N'CalLAB'");
+    if (qn) await p.request().input('No', sql.NVarChar(30), qn).query("DELETE dbo.Qt_RepairStageLog WHERE QNNo=@No; DELETE dbo.Qt_RepairSend WHERE QNNo=@No; DELETE dbo.Qt_RepairStage WHERE QNNo=@No; DELETE dbo.Qt_StatusHist WHERE QNNo=@No; DELETE dbo.Qt_QuotationRN WHERE QNNo=@No; DELETE dbo.Qt_Quotation WHERE QNNo=@No AND QStatus='DRAFT' AND CreatedBy<>N'CalLAB'");
     if (cid) await p.request().input('C', sql.VarChar(20), cid).input('L', sql.Decimal(18, 2), oldLimit).query('UPDATE dbo.Cus_Party SET CreditLimit=@L WHERE CustomerNo=@C');
     if (g2cid) await p.request().input('C', sql.VarChar(20), g2cid).query("DELETE h FROM dbo.Cus_GroupSaleHist h JOIN dbo.Cus_Party p ON p.PartyID = h.PartyID WHERE p.CustomerNo = @C AND h.GroupCode = 'G2' AND h.Note = N'กำหนดครั้งแรก'; DELETE g FROM dbo.Cus_GroupSale g JOIN dbo.Cus_Party p ON p.PartyID = g.PartyID WHERE p.CustomerNo = @C AND g.GroupCode = 'G2'");
   }

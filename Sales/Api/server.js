@@ -1,4 +1,4 @@
-/* Sales API : สามโมดูล sales-quotation, crm, finance
+/* Sales API : หกโมดูล sales-quotation, crm, finance, training, repair, procurement
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const express = require('express');
@@ -6,6 +6,9 @@ const { pool, DB_SERVER, DB_NAME } = require('./db');
 const salesQuotation = require('./modules/sales-quotation');
 const crm = require('./modules/crm');
 const finance = require('./modules/finance');
+const training = require('./modules/training');
+const repair = require('./modules/repair');
+const procurement = require('./modules/procurement');
 const { BadRequest } = require('./routes/util');
 const auth = require('./routes/auth');
 
@@ -34,19 +37,29 @@ app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 app.use('/api/account', auth.needForWrite('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', salesQuotation.api);
+app.use('/api/sales-quotation', salesQuotation.paths);
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
+app.use('/api/product', procurement.legacy);
 app.use('/api/product', crm.product);
+app.use('/api/procurement', procurement.api);
+app.use('/api/crm', repair.legacy);
 app.use('/api/crm', crm.api);
-app.use('/api/training', crm.training);
+app.use('/api/training', training.api);
+app.use('/api/repair', repair.api);
+app.use('/api/scheduling/repair', repair.api);
 app.use('/api/pipeline', crm.pipeline);
 app.use('/api/customer', crm.customer);
 app.use('/api/account', finance.api);
+app.use('/api/finance', finance.paths);
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales-quotation', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'crm', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'finance', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'training', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'repair', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'procurement', 'public')));
 app.get('/', (req, res) => res.redirect('/home/'));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
@@ -60,6 +73,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/home/  ${base}/sales-quotation/  ${base}/crm/  ${base}/finance/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/sales-quotation/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });

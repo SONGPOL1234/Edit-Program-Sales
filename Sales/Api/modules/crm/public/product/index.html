@@ -7,6 +7,25 @@
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
+<style>
+.ov{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:168px}
+.bars .b{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end}
+.bars .pair{display:flex;align-items:flex-end;gap:2px;height:132px;width:100%}
+.bars .sl,.bars .gp{flex:1;border-radius:3px 3px 0 0}
+.bars .sl{background:var(--brand2)}
+.bars .gp{background:var(--success)}
+.bars .m{font-size:var(--fs-xs);color:var(--muted);margin-top:4px}
+.lg{display:flex;gap:12px;font-size:var(--fs-xs);color:var(--muted);margin-bottom:8px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.lg .sl{background:var(--brand2)}
+.lg .gp{background:var(--success)}
+.hbar{display:grid;grid-template-columns:150px 1fr 120px;gap:8px;align-items:center;margin:5px 0;font-size:var(--fs-sm)}
+.hbar .track{background:var(--sunken);height:8px;border-radius:4px;overflow:hidden}
+.hbar .track i{display:block;height:100%;background:var(--brand2)}
+.hbar b{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:800px){.ov{grid-template-columns:1fr}.hbar{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <header>
@@ -15,8 +34,9 @@
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
-  <div class="utabs" id="tabs"><button data-t="stock">สต็อก</button><button data-t="hist">ความเคลื่อนไหว</button><button data-t="sold">ขาย</button></div>
-  <section id="stock"><div id="stockList"></div></section>
+  <div class="utabs" id="tabs"><button data-t="ov">ภาพรวม</button><button data-t="stock">สต็อก</button><button data-t="hist">ความเคลื่อนไหว</button><button data-t="sold">ขาย</button></div>
+  <section id="ov"><div id="ovBody"></div></section>
+  <section id="stock" hidden><div id="stockList"></div></section>
   <section id="hist" hidden><div id="histList"></div></section>
   <section id="sold" hidden><div id="soldList"></div></section>
   <p class="note">สินค้ากลุ่ม 2 บันทึกผ่าน <code>sp_Pd_SaveProduct</code> <code>sp_Pd_Receive</code> <code>sp_Pd_Issue</code> <code>sp_Pd_Adjust</code> ทุนเฉลี่ยเคลื่อนที่คำนวณในฐาน ขายแล้วไปโผล่ในหน้า Account</p>
@@ -29,6 +49,8 @@
       <div><label>ยี่ห้อ</label><input id="brand"></div>
       <div><label>รุ่น</label><input id="model"></div>
       <div><label>หน่วย</label><input id="unit" value="ชิ้น"></div>
+      <div class="w2"><label>ผู้ขาย</label><select id="sup"><option value="">ไม่ระบุ</option></select></div>
+      <div><label>รอบใช้งาน (วัน, 0 = ไม่เตือน)</label><input id="cycle" type="number" min="0" step="1" value="0"></div>
       <div><label>ราคาขาย</label><input id="price" type="number" min="0" step="0.01" value="0"></div>
       <div><label>จุดสั่งซื้อ</label><input id="rop" type="number" min="0" step="1" value="0"></div>
     </div></div>
@@ -53,7 +75,8 @@
     <div class="mcont"><div class="form">
       <div class="w4"><label>สินค้า</label><select id="gProd"></select></div>
       <div class="w2"><label>ราคาที่จะเสนอ</label><input id="gPrice" type="number" step="0.01" value="0"></div>
-      <div class="w2"><label>จำนวน</label><input id="gQty" type="number" step="0.01" value="1"></div>
+      <div><label>ส่วนลด %</label><input id="gDisc" type="number" min="0" max="100" step="0.01" value="0"></div>
+      <div><label>จำนวน</label><input id="gQty" type="number" step="0.01" value="1"></div>
       <div class="w4" id="gOut"></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bGp">ตรวจ GP</button></div>

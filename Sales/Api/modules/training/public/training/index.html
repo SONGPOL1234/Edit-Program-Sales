@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>อบรม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<style>
+.qrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 150px auto;gap:8px;align-items:end;margin-bottom:6px}
+.courses{max-height:140px;overflow:auto}
+.tall{max-height:70vh;overflow:auto}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#ov .gridwrap,#goal .gridwrap{max-height:280px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:160px}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.bar .col{width:100%;max-width:28px;display:flex;flex-direction:column-reverse;background:var(--sunken)}
+.bar .got{background:var(--brand2)}
+.bar .book{background:var(--violet)}
+.bar .m,.bar .n{font-size:var(--fs-xs);color:var(--muted);margin-top:4px;text-align:center}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px}
+.sw{width:12px;height:12px;display:inline-block;vertical-align:-2px;margin-right:4px;background:var(--c,var(--brand2))}
+.kpi[data-go],tr[data-open]{cursor:pointer}
+@media(max-width:900px){.split{grid-template-columns:1fr}}
+</style>
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>อบรม</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลอบรม</a> · <a href="../quotation/">Quotation</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs">
+    <button data-t="ov">ภาพรวม</button>
+    <button data-t="klass">ตารางอบรม</button>
+    <button data-t="cal">ปฏิทิน</button>
+    <button data-t="course">หลักสูตร</button>
+    <button data-t="att">ผู้เรียน / ใบประกาศ</button>
+    <button data-t="reg">ลงทะเบียน</button>
+    <button data-t="hist">ประวัติลูกค้า</button>
+    <button data-t="lead">ลูกค้าเป้าหมาย</button>
+    <button data-t="trainer">วิทยากร</button>
+    <button data-t="goal">เป้าทีม</button>
+    <button data-t="eval">แบบประเมิน</button>
+    <button data-t="pay">ค้างชำระ</button>
+    <button data-t="exp">ใบประกาศใกล้หมด</button>
+    <button data-t="warn">คำเตือนรุ่น</button>
+    <button data-t="cost">ต้นทุนรุ่น</button>
+  </div>
+
+  <section id="ov">
+    <div class="kpis" id="ovK"></div>
+    <div class="panel"><h3>รอบอบรมที่จะถึง</h3><div class="gridwrap"><table class="grid" id="ovUp"></table></div></div>
+    <div class="split">
+      <div class="panel"><h3>ค้างชำระ (อบรมจบแล้ว ยังไม่ได้รับเงิน)</h3><div class="gridwrap"><table class="grid" id="ovPay"></table></div></div>
+      <div class="panel"><h3>ใบประกาศหมดอายุใน 90 วัน (ตามบริษัท)</h3><div class="gridwrap"><table class="grid" id="ovExp"></table></div></div>
+    </div>
+    <div class="panel"><h3>แจ้งเตือนวิทยากรและความคุ้มทุน (รอบที่จะถึง)</h3><div class="gridwrap"><table class="grid" id="ovWarn"></table></div></div>
+  </section>
+  <section id="klass" hidden><div id="classList"></div><p class="note">คลิกแถวเพื่อเช็คชื่อ ให้คะแนน บันทึกต้นทุน ออกใบประกาศ และพิมพ์ใบลงชื่อ Public คิดราคาต่อคน In-house คิดราคาต่อรุ่น</p></section>
+  <section id="cal" hidden><div id="calList"></div></section>
+  <section id="course" hidden><div id="courseList"></div><p class="note">อายุใบประกาศใช้เตือนลูกค้าที่ต้องอบรมทบทวน หมวดเครื่องมือใช้จับคู่ลูกค้าที่ส่งสอบเทียบในกลุ่มเป้าหมาย A</p></section>
+  <section id="att" hidden><div id="attList"></div><p class="note">สถานะใบประกาศคำนวณจากวันหมดอายุ เปิดรุ่นจากตารางอบรมเพื่อเช็คชื่อ ให้คะแนน และออกเลขใบประกาศ</p></section>
+  <section id="reg" hidden><div id="regList"></div></section>
+  <section id="hist" hidden><div id="histList"></div><p class="note">รวมชื่อในบริษัทเดียวกันเพื่อใช้เป็นหลักฐานการฝึกอบรมตอนตรวจ ISO ใบประกาศใกล้หมดควรส่งต่อเป็นลูกค้าเป้าหมายกลุ่ม B</p></section>
+  <section id="lead" hidden><div id="leadList"></div><p class="note">A ส่งเครื่องสอบเทียบมากแต่ยังไม่เคยอบรม · B ใบประกาศใกล้หมดหรือหมดแล้ว · C เรียนหลักสูตรที่มีหลักสูตรต่อยอดแล้ว · D สนใจ In-house หรือบริการสอบเทียบจากแบบประเมินใน 12 เดือน</p></section>
+  <section id="trainer" hidden>
+    <div id="trainerList"></div>
+    <p class="note">หลักสูตรที่สอนได้คือหลักสูตรที่อนุมัติให้คนนี้สอน ถ้าเปิดรุ่นแล้วยังไม่ได้อนุมัติ หรือคุณสมบัติหมดอายุก่อนวันอบรม ระบบเตือนที่ตารางอบรม ผลงานนับรุ่นที่จบแล้วใน 12 เดือน คะแนนมาจากแบบประเมินหลังอบรม</p>
+  </section>
+  <section id="eval" hidden><div id="evalList"></div><p class="note">คะแนน 1 ถึง 5 บันทึกจากในรุ่นที่จบแล้ว ผู้ที่สนใจ In-house หรือสอบเทียบไปอยู่ลูกค้าเป้าหมายกลุ่ม D</p></section>
+  <section id="pay" hidden><div id="payList"></div><p class="note">เฉพาะรุ่นที่จบแล้วและยังรับเงินไม่ครบ</p></section>
+  <section id="exp" hidden><div id="expList"></div><p class="note">ใบที่หมดอายุใน 90 วันหรือหมดแล้ว ใช้ต่อเป็นลูกค้าเป้าหมายกลุ่ม B</p></section>
+  <section id="warn" hidden><div id="warnList"></div><p class="note">วิทยากรที่ยังไม่ได้รับอนุมัติหลักสูตร คุณสมบัติหมดอายุ ตารางสอนชน หรือที่นั่งยังไม่ถึงครึ่งใน 21 วัน</p></section>
+  <section id="cost" hidden><div id="costList"></div><p class="note">ต้นทุนรวมค่าวิทยากร สถานที่ อาหาร เอกสาร และอื่น ๆ กำไรคือรายได้ลบต้นทุนนั้น</p></section>
+  <section id="goal" hidden>
+    <div class="panel"><div class="filters">
+      <div><label>ปี</label><select id="gYear"></select></div>
+      <div><label>เป้าเติบโตจากปีก่อน (%)</label><input id="gPct" type="number" step="0.1"></div>
+      <div><button class="btn primary" id="bGoal" type="button">บันทึกเป้า</button></div>
+    </div><p class="note">เป้า = รายได้ปีก่อน × (1 + %) รายได้นับตามวันเริ่มอบรม ไม่รวมรุ่นที่ยกเลิก รุ่นที่ยังไม่ถึงวันนับเป็นยอดจอง</p><p class="err" id="gErr"></p></div>
+    <div class="kpis" id="gK"></div>
+    <div class="split">
+      <div class="panel"><h3>รายได้รายเดือนเทียบเป้า</h3>
+        <div class="legend"><span><i class="sw" style="--c:var(--brand2)"></i>เกิดแล้ว</span><span><i class="sw" style="--c:var(--violet)"></i>ยอดจองล่วงหน้า</span></div>
+        <div class="bars" id="gBars"></div>
+      </div>
+      <div class="panel"><h3>ที่มาของผู้สมัคร</h3><div class="gridwrap" style="max-height:none"><table class="grid" id="gSrc"></table></div></div>
+    </div>
+    <div class="panel"><h3>ผลงานตามหลักสูตร</h3><div class="gridwrap" style="max-height:none"><table class="grid" id="gCo"></table></div></div>
+  </section>
+
+  <div class="mback" id="dlgCourse"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3 id="coHead">หลักสูตร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รหัสหลักสูตร *</label><input id="cCode"></div>
+      <div class="w3"><label>ชื่อ *</label><input id="cName"></div>
+      <div><label>ชั่วโมง</label><input id="cHours" type="number" value="6"></div>
+      <div><label>ราคา/คน</label><input id="cPub" type="number" value="0"></div>
+      <div><label>ราคา in-house/รุ่น</label><input id="cIn" type="number" value="0"></div>
+      <div><label>ที่นั่งมาตรฐาน</label><input id="cSeats" type="number" value="25"></div>
+      <div><label>อายุใบประกาศ (ปี)</label><input id="cValid" type="number" min="1" max="20" value="3"></div>
+      <div><label>เกี่ยวกับเครื่องมือ</label><select id="cCat"></select></div>
+      <div class="w2"><label>หลักสูตรต่อยอด</label><select id="cNext"></select></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCourse">บันทึกหลักสูตร</button></div>
+  </div></div>
+  <div class="mback" id="dlgTrainer"><div class="mbox" style="max-width:860px">
+    <div class="mhead"><h3 id="trHead">ลงทะเบียนวิทยากร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont tall"><div class="form">
+      <input type="hidden" id="trId">
+      <div class="w2"><label>ชื่อวิทยากร *</label><input id="tName"></div>
+      <div><label>ประเภท</label><select id="tType"><option value="I">ภายใน</option><option value="E">ภายนอก</option></select></div>
+      <div><label>ค่าตอบแทน/วัน</label><input id="tFee" type="number" min="0" step="0.01"></div>
+      <div><label>โทรศัพท์</label><input id="tPhone"></div>
+      <div><label>อีเมล</label><input id="tEmail" type="email"></div>
+      <div class="w2"><label>ความเชี่ยวชาญ</label><input id="tExp"></div>
+      <div class="w4 chk"><label><input type="checkbox" id="tActive" checked> ใช้งาน</label></div>
+      <div class="w4"><label>หลักสูตรที่สอนได้</label><div class="chk courses" id="cChecks"></div></div>
+      <div class="w4"><label>คุณสมบัติ / หลักฐาน</label><div id="qRows"></div><button class="btn" type="button" id="bQual">+ เพิ่มหลักฐาน</button></div>
+      <div class="w4" id="trHist"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bTrainer">บันทึกวิทยากร</button></div>
+  </div></div>
+  <div class="mback" id="dlgClass"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>เปิดรุ่นอบรม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>หลักสูตร</label><select id="kCourse"></select></div>
+      <div><label>ชนิด</label><select id="kType"><option value="P">Public</option><option value="I">In-house</option></select></div>
+      <div><label>วันเริ่ม *</label><input id="kStart" type="date"></div>
+      <div><label>จำนวนวัน</label><input id="kDays" type="number" min="1" max="30" value="1"></div>
+      <div><label>ที่นั่ง</label><input id="kSeats" type="number" value="25"></div>
+      <div><label>วิทยากร</label><select id="kTrainer"></select></div>
+      <div class="w2"><label>สถานที่</label><input id="kVenue"></div>
+      <div class="w2"><label>รหัสลูกค้า (in-house)</label><input id="kCust"></div>
+      <div class="w4"><p class="note" id="kWarn"></p></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bClass">เปิดรุ่น</button></div>
+  </div></div>
+  <div class="mback" id="dlgView"><div class="mbox">
+    <div class="mhead"><h3 id="cvHead">รุ่นอบรม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont tall" id="cvBody"></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
+      <button class="btn" type="button" id="bSign">พิมพ์ใบลงชื่อ</button>
+      <button class="btn" type="button" id="bCerts">พิมพ์ใบประกาศ</button>
+      <button class="btn" type="button" id="bIssue">ออกใบประกาศ</button>
+      <button class="btn" data-close>ปิด</button>
+      <button class="btn primary" type="button" id="bSaveClass">บันทึกผลอบรม</button>
+    </div>
+  </div></div>
+  <div class="mback" id="dlgEval"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3 id="evHead">แบบประเมินหลังอบรม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <input type="hidden" id="evId">
+      <div><label>เนื้อหา (1–5)</label><input id="evContent" type="number" min="1" max="5" value="5"></div>
+      <div><label>วิทยากร (1–5)</label><input id="evTrainer" type="number" min="1" max="5" value="5"></div>
+      <div><label>สถานที่ (1–5)</label><input id="evVenue" type="number" min="1" max="5" value="5"></div>
+      <div><label>สนใจเพิ่ม</label><select id="evInterest"><option value="">ไม่ระบุ</option><option value="IH">สนใจ In-house</option><option value="CAL">สนใจบริการสอบเทียบ</option></select></div>
+      <div class="w4"><label>ความเห็น</label><textarea id="evComment"></textarea></div>
+      <div class="w4"><p class="note">ผู้ที่ตอบว่าสนใจ In-house หรือบริการสอบเทียบ จะไปอยู่ในลูกค้าเป้าหมายกลุ่ม D</p></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bEval">บันทึกแบบประเมิน</button></div>
+  </div></div>
+  <div class="mback" id="dlgReg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>ลงทะเบียน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>รุ่น</label><select id="rClass"></select></div>
+      <div class="w2"><label>รหัสลูกค้า *</label><input id="rCust"></div>
+      <div><label>ที่มา</label><select id="rSource"><option value="TEAM">ทีมอบรม</option><option value="SALE">Sale สอบเทียบส่งต่อ</option><option value="WEB">เว็บ</option></select></div>
+      <div><label>Sale ที่ส่งต่อ</label><input id="rRefer"></div>
+      <div class="w4"><label>ชื่อผู้เข้า (คนละบรรทัด)</label><textarea id="rNames" placeholder="ชื่อหนึ่ง"></textarea></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bReg">บันทึกลงทะเบียน</button></div>
+  </div></div>
+  <div class="mback" id="dlgHist"><div class="mbox">
+    <div class="mhead"><h3 id="hiHead">ประวัติการฝึกอบรม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont tall" id="hiBody"></div>
+    <div class="mfoot"><span class="sp"></span><button class="btn" type="button" id="bHistPrint">พิมพ์ประวัติ</button><button class="btn" data-close>ปิด</button></div>
+  </div></div>
+  <div class="mback" id="dlgLead"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>ติดตามลูกค้าเป้าหมาย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <input type="hidden" id="ldType"><input type="hidden" id="ldCid"><input type="hidden" id="ldCourse">
+      <div class="w4"><p id="ldWho"></p></div>
+      <div class="w2"><label>สถานะ</label><select id="ldSt"><option value="C">ติดต่อแล้ว</option><option value="Q">เสนอราคาแล้ว</option><option value="W">ได้สมัคร</option><option value="X">ไม่สนใจ</option></select></div>
+      <div class="w4"><label>บันทึก</label><textarea id="ldNote"></textarea></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bLead">บันทึกการติดตาม</button></div>
+  </div></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

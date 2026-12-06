@@ -25,7 +25,9 @@ const SRC = {R:"จาก Recall", M:"สร้างเอง"};
 const CURR = ["THB","USD","EUR","JPY"];
 const QTYPE = ["Calibration","Repair","Training","Product","Rental"];
 const WAIT_LATE = 14;   // รอ PO เกินกี่วันให้เตือน
-const FU_LEVELS = [7,14,30];   // แจ้งเตือน Sale เมื่อส่ง QN ไปแล้วกี่วันแต่ยังไม่ได้ PO
+const FU_LEVELS = [7,14,30];
+const VALID_DAYS = 30;   // ใบที่ไม่มี Due Date (ใบเก่าจาก CalLAB) ถือว่ายืนราคา 30 วันนับจากวันส่ง เท่ากับค่าเริ่มต้นของใบใหม่
+const EXP_SOON = 7;      // เตือนเมื่อราคาจะหมดอายุภายในกี่วัน   // แจ้งเตือน Sale เมื่อส่ง QN ไปแล้วกี่วันแต่ยังไม่ได้ PO
 /* ชุดเดียวกับหน้า Recall */
 const CHANNEL = {PHONE:"โทรศัพท์",EMAIL:"อีเมล",LINE:"LINE",VISIT:"เข้าพบ",OTHER:"อื่น ๆ"};
 let REASON = {};
@@ -72,7 +74,7 @@ function loadData(D){
   BASE_Q = D.q.map(r=>({ no:r[0], cid:r[1], cust:r[2], inq:r[3]||"", sub:r[4]||"", due:r[5]||"", amount:r[6]||0, st:r[7], src:r[8],
     po:r[9], poDate:r[10]||"", order:r[11]||0, rnList:r[12], remark:r[13], orderNo:r[14], lostReason:r[15], contact:r[16], tel:r[17],
     invNo:r[18], invDate:r[19]||"", type:r[20], subject:r[21], curr:(r[22]||"THB").trim(), sale:r[23], legacy:!!r[24], lostNote:r[25],
-    review:r[26]||"", below:!!r[27], approved:!!r[28], revStale:!!r[29], unsentRev:!!r[30],
+    review:r[26]||"", below:!!r[27], approved:!!r[28], revStale:!!r[29], unsentRev:!!r[30], hasPo:!!r[31],
     items:[], hist:null }));
   IT = D.it.map((r,i)=>({ i, qi:r[0], calid:r[1], desc:D.desc[r[2]]||"", sn:r[3], cert:r[4], rn:r[5], due:r[6]||"", price:r[7]||0,
     newrn:r[8], model:r[9], manuf:D.manuf[r[10]]||"", cal:r[11]||"", recallId:r[12], lst:r[13], oldqn:r[14]||"" }));
@@ -114,6 +116,12 @@ function rebuild(){
     q.reqNo = q.rnList || q.newRns.join(", ");
     q.oldRns = [...new Set(its.map(x=>x.rn).filter(Boolean))];
     q.waitDays = ((q.st==="WAIT"||q.st==="PARTIAL") && q.sub) ? daysBetween(q.sub, ASOF) : null;
+    /* วันยืนราคา : นับเฉพาะใบที่ส่งแล้วและยังรอ PO */
+    const openQ = q.st==="WAIT" || q.st==="PARTIAL";
+    q.validTo = openQ ? (q.due || (q.sub ? addDays(q.sub, VALID_DAYS) : "")) : "";
+    q.validEst = !!q.validTo && !q.due;
+    q.validLeft = q.validTo ? daysBetween(ASOF, q.validTo) : null;
+    q.exp = q.validLeft == null ? "" : q.validLeft < 0 ? "X" : q.validLeft <= EXP_SOON ? "S" : "";
     q.fu = followInfo(q); q.nLogs = logsOf(q.no).length;
     q.remarkShow = (q.st==="LOST" && q.lostReason ? "["+(REASON[q.lostReason]||q.lostReason)+"] " : "") + (q.st==="LOST"&&q.lostNote ? q.lostNote+" · " : "") + (q.remark||"");
     q.search = (q.no+" "+q.po+" "+(q.invNo||"")+" "+q.rnList+" "+its.map(x=>x.calid+" "+x.sn+" "+x.rn+" "+x.cert+" "+x.newrn).join(" ")).toUpperCase();
@@ -150,6 +158,8 @@ const QUICK = [
   ["⏰ ต้องติดตามวันนี้", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.due; }],
   [`รอ PO เกิน ${WAIT_LATE} วัน`, ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.waitDays>WAIT_LATE; }],
   ["ได้ PO แต่ยังไม่รับเครื่อง", ()=>{ setSt(["PO","PARTIAL"]); $("fYear").value=""; }],
+  [`ราคาใกล้หมดอายุ (${EXP_SOON} วัน)`, ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp==="S"; }],
+  ["ราคาหมดอายุ ยังไม่ได้ PO", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp==="X"; }],
   ["ร่างที่ยังไม่ส่ง", ()=>{ setSt(["DRAFT"]); $("fYear").value=""; }],
   ["ออกจาก Recall", ()=>{ $("fSrc").value="R"; $("fYear").value=""; setSt(ST_ORDER); }],
   ["ล้างตัวกรอง", ()=>{ ["fCid","fCust","fQn","fPo","fText","fModel","fManuf","fFrom","fTo","fInv"].forEach(id=>$(id).value=""); $("fType").value=""; $("fSale").value=""; $("fSrc").value=""; $("fYear").value=years.includes(ASOF.slice(2,4))?ASOF.slice(2,4):""; applyUser(); setSt([...ST_DEFAULT]); }],
@@ -174,11 +184,11 @@ function filtered(ignoreStatus){
     if (po && !(q.po||"").toUpperCase().includes(po)) return false;
     if (txt && !q.search.includes(txt)) return false;
     if ((mdl || mfr) && !q.items.some(i=>{ const x=IT[i]; return (!mdl || x.mkey.includes(mdl)) && (!mfr || x.manuf.toUpperCase().includes(mfr)); })) return false;
-    if (sale && q.sale!==sale) return false;
+    if (sale && !sameSale(q.sale, sale)) return false;
     if (src && q.src!==src) return false;
     if (typ && q.type!==typ) return false;
     if (inv && !(q.invDate||"").startsWith(inv)) return false;
-    if (ME.sale && q.sale!==ME.sale) return false;
+    if (ME.sale && !sameSale(q.sale, ME.sale)) return false;
     if (from && (!q.sub || q.sub<from)) return false;
     if (to && (!q.sub || q.sub>to)) return false;
     if (!ignoreStatus && !sts.has(q.st)) return false;
@@ -191,12 +201,13 @@ function filtered(ignoreStatus){
 const COLS = [
   ["no","Quo. No.",q=>`<b>${esc(q.no)}</b>`, q=>q.year+q.no],
   ["src","ที่มา",q=>`<span class="badge src-${q.src}">${SRC[q.src]}</span>`],
-  ["st","สถานะ",q=>`<span class="badge s-${q.st}">${ST[q.st].t}</span>`+waitAge(q), q=>ST_ORDER.indexOf(q.st)],
+  ["st","สถานะ",q=>`<span class="badge s-${q.st}">${ST[q.st].t}</span>`+waitAge(q)+blockMark(q), q=>ST_ORDER.indexOf(q.st)],
   ["fu","ติดตาม",q=>fuBadge(q), q=>q.fu?(q.fu.due?2:1)*1000+q.fu.age:-1],
   ["cid","Customer ID",q=>`<span class="cid">${esc(q.cid)}</span>`],
   ["cust","Customer Name",q=>esc(q.cust),null,"cn"],
   ["type","Type",q=>esc(q.type)],
   ["sub","Submit Date",q=>fmtD(q.sub)],
+  ["validTo","ยืนราคาถึง",q=>validCell(q), q=>q.validTo||""],
   ["reqNo","Request No. (RN)",q=>esc(q.reqNo)||(q.src==="R"?`<span class="age">RN เดิม ${esc(q.oldRns.slice(0,2).join(", "))}${q.oldRns.length>2?" …":""}</span>`:"")],
   ["nItems","เครื่อง",q=>q.nItems?fmtN(q.nItems):"-",null,"r"],
   ["po","PO No.",q=>esc(q.po)+(q.poDate?`<span class="age">${fmtD(q.poDate)}</span>`:"")],
@@ -206,6 +217,31 @@ const COLS = [
   ["sale","Control By",q=>esc(q.sale)],
   ["remark","Remarks",q=>esc(q.remarkShow),null,"rm"],
 ];
+const saleKey = s => String(s || "").toLowerCase().replace(/[\s.]+/g, "");
+function sameSale(a, b){ const y = saleKey(b); return !!y && saleKey(a) === y; }
+function sendWhy(q){
+  if (q.st !== "DRAFT" && !(q.st === "WAIT" && q.unsentRev)) return "";
+  if (!q.cust) return "กรุณาเลือกลูกค้า";
+  if (!q.nItems) return "ยังไม่มีรายการในใบ";
+  if (!q.sale) return "กรุณาเลือก Control By";
+  const cal = !q.type || q.type === "Calibration";
+  if (cal && q.review !== "PASS") return "ทบทวนสัญญายังไม่ผ่าน";
+  if ((+q.amount || 0) >= 500000 && !q.approved) return "ยอดตั้งแต่ 500,000 ยังไม่อนุมัติ";
+  if (q.below && !q.approved) return "กำไรต่ำกว่า 30% ยังไม่อนุมัติ";
+  if (cal && q.revStale) return "ทบทวนสัญญาหลัง Revision ก่อนส่งฉบับนี้";
+  return "";
+}
+function blockMark(q){
+  const why = sendWhy(q); if (!why) return "";
+  if (why.indexOf("ทบทวนสัญญา") === 0) return `<a class="age late" href="review.html?no=${encodeURIComponent(q.no)}">${esc(why)}</a>`;
+  return `<span class="age late">${esc(why)}</span>`;
+}
+function validCell(q){
+  if (!q.validTo) return "";
+  const d = q.validLeft;
+  const tag = d < 0 ? `<span class="age late">หมดอายุแล้ว ${-d} วัน</span>` : d <= EXP_SOON ? `<span class="badge t-amber">อีก ${d} วัน</span>` : "";
+  return fmtD(q.validTo) + tag + (q.validEst ? `<span class="age" title="ใบนี้ไม่มี Due Date : ประมาณจากวันส่ง + ${VALID_DAYS} วัน">ประมาณ</span>` : "");
+}
 function waitAge(q){
   if (q.waitDays == null) return "";
   if (q.waitDays < 0) return `<span class="age">ยังไม่ถึงวันส่ง</span>`;
@@ -247,10 +283,14 @@ function renderKpi(){
   const won = p.length + j.length, closed = won + l.length;
   const late = w.filter(q=>q.waitDays>WAIT_LATE).length;
   const rc = base.filter(q=>q.src==="R");
+  const openW = base.filter(q=>q.st==="WAIT"||q.st==="PARTIAL");
+  const expS = openW.filter(q=>q.exp==="S"), expX = openW.filter(q=>q.exp==="X");
   $("kpis").innerHTML = [
     `<div class="kpi" data-k="ALL"><div class="l">ใบเสนอราคาทั้งหมด</div><div class="v">${fmtN(cur.length)}</div><div class="s">ร่าง ${fmtN(cur.filter(q=>q.st==="DRAFT").length)} ใบ</div></div>`,
     `<div class="kpi k-wait" data-k="WAIT"><div class="l">รอ PO</div><div class="v">${fmtN(w.length)}</div><div class="s">${fmtM(sum(w,q=>q.amount))} ฿ · <b style="color:var(--over)">เกิน ${WAIT_LATE} วัน ${late}</b></div></div>`,
     `<div class="kpi k-lost" data-k="FU"><div class="l">⏰ ต้องติดตามวันนี้</div><div class="v">${fmtN(w.filter(q=>q.fu&&q.fu.due).length)}</div><div class="s">ครบ 7 / 14 / 30 วันหลังส่ง QN</div></div>`,
+    `<div class="kpi" style="--k:var(--amber)" data-k="EXPS"><div class="l">ราคาใกล้หมดอายุ (${EXP_SOON} วัน)</div><div class="v">${fmtN(expS.length)}</div><div class="s">${fmtM(sum(expS,q=>q.amount))} ฿ · ยังไม่ได้ PO</div></div>`,
+    `<div class="kpi" style="--k:var(--danger)" data-k="EXPX"><div class="l">ราคาหมดอายุแล้ว ยังไม่ได้ PO</div><div class="v">${fmtN(expX.length)}</div><div class="s">${fmtM(sum(expX,q=>q.amount))} ฿ · ออก Revision หรือปิดใบ</div></div>`,
     `<div class="kpi k-po" data-k="PO"><div class="l">ได้ PO แล้ว / บางรายการ (รอรับเครื่อง)</div><div class="v">${fmtN(p.length)}</div><div class="s">${fmtM(sum(p,q=>q.order))} ฿</div></div>`,
     `<div class="kpi k-job" data-k="JOB"><div class="l">รับงานแล้ว / ออก Invoice</div><div class="v">${fmtN(j.length)}</div><div class="s">${fmtM(sum(j,q=>q.order))} ฿</div></div>`,
     `<div class="kpi k-lost" data-k="LOST"><div class="l">ไม่ได้งาน</div><div class="v">${fmtN(l.length)}</div><div class="s">${fmtM(sum(l,q=>q.amount))} ฿</div></div>`,
@@ -259,12 +299,13 @@ function renderKpi(){
   ].join("");
 }
 $("kpis").addEventListener("click", e=>{ const k=e.target.closest("[data-k]"); if(!k) return; extra=null;
-  const v=k.dataset.k; if(v==="FU"){ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.due; } else if(v==="ALL") setSt(ST_ORDER); else if(v==="RC"){ $("fSrc").value="R"; setSt(ST_ORDER); } else setSt(ST_GROUP[v]||[v]); page=1; render(); });
+  const v=k.dataset.k; if(v==="FU"){ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.due; }
+  else if(v==="EXPS"||v==="EXPX"){ const c=v==="EXPS"?"S":"X"; setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp===c; } else if(v==="ALL") setSt(ST_ORDER); else if(v==="RC"){ $("fSrc").value="R"; setSt(ST_ORDER); } else setSt(ST_GROUP[v]||[v]); page=1; render(); });
 ["fCid","fCust","fQn","fPo","fText","fModel","fManuf"].forEach(id=>$(id).addEventListener("input", debounce(()=>{page=1;render();},250)));
 ["fYear","fSale","fSrc","fFrom","fTo","fType","fInv"].forEach(id=>$(id).addEventListener("change", ()=>{page=1;render();}));
 $("fStatus").addEventListener("change", ()=>{page=1;render();});
 $("moreBtn").onclick = ()=>{ page++; render(); };
-$("gbody").addEventListener("click", e=>{ const tr=e.target.closest("tr[data-no]"); if(tr) openQ(tr.dataset.no); });
+$("gbody").addEventListener("click", e=>{ if (e.target.closest("a")) return; const tr=e.target.closest("tr[data-no]"); if(tr) openQ(tr.dataset.no); });
 function debounce(f,ms){ let t; return ()=>{ clearTimeout(t); t=setTimeout(f,ms); }; }
 
 /* ---------- modal helpers ---------- */
@@ -364,11 +405,11 @@ function drawQ(q){
       : `<div class="empty">ยังไม่มีบันทึกการติดตาม</div>`}`;
   const body = {info, items, hist, cust, fu:fuHtml}[tab];
   const acts = e ? `<span class="sp"></span><button class="btn" data-a="cancelEdit">Cancel</button><button class="btn primary" data-a="save">Save</button>`
-    : `${q.st==="DRAFT"?`<button class="btn" data-a="go" data-s="WAIT">ส่งลูกค้าแล้ว → รอ PO</button>`:""}
-       ${q.st==="WAIT" && q.unsentRev ? `<button class="btn" data-a="go" ${q.type==="Calibration" && q.revStale ? "disabled title=\"ทบทวนสัญญาหลัง Revision ก่อนส่งฉบับนี้\"" : ""}>ส่งฉบับแก้ไข</button>` : ""}
+    : `       ${q.st==="DRAFT"?`<button class="btn" data-a="go" data-s="WAIT" ${sendWhy(q)?`disabled title="${esc(sendWhy(q))}"`:""}>ส่งลูกค้าแล้ว → รอ PO</button>`:""}
+       ${q.st==="WAIT" && q.unsentRev ? `<button class="btn" data-a="go" ${sendWhy(q)?`disabled title="${esc(sendWhy(q))}"`:""}>ส่งฉบับแก้ไข</button>` : ""}
        ${q.st==="WAIT"||q.st==="PARTIAL"?`<button class="btn ok" data-a="poDlg">บันทึกได้รับ PO</button><button class="btn danger" data-a="lostDlg">ไม่ได้งาน</button>`:""}
        ${q.st==="PO"||q.st==="PARTIAL"?`<button class="btn" data-a="rnDlg">รับเครื่องแล้ว (ใส่ RN)</button>`:""}
-       <span class="sp"></span><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a><a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a><a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดใน Quotation Calibration ↗</a><button class="btn" data-a="print">Print</button><button class="btn primary" data-a="edit">Edit</button>`;
+       <span class="sp"></span><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a>${q.hasPo?`<a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a>`:""}<a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดใน Quotation Calibration ↗</a><button class="btn" data-a="print">Print</button><button class="btn primary" data-a="edit">Edit</button>`;
   showModal(head, `<div class="mcont"><div class="mtabs">
       <button data-tab="info" class="${tab==="info"?"on":""}">รายละเอียด</button>
       <button data-tab="items" class="${tab==="items"?"on":""}">เครื่องในใบเสนอราคา (${its.length})</button>
@@ -644,9 +685,20 @@ $("bExport").onclick = ()=>{
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download = `Quotation_List_${ASOF}.csv`; a.click();
 };
 
-/* ---------- deep link: #cid= / #qn= / #calid= / #rn= ---------- */
+/* ---------- deep link: #cid= / #qn= / #calid= / #rn= / #f= (ตัวกรองด่วน จากหน้าแดชบอร์ด) / #sale= ---------- */
+const HASH_F = {
+  WAIT: ()=>{ setSt(["WAIT","PARTIAL"]); },
+  FU:   ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.fu&&q.fu.due; },
+  LATE: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.waitDays>WAIT_LATE; },
+  EXPS: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.exp==="S"; },
+  EXPX: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.exp==="X"; },
+  DRAFT:()=>{ setSt(["DRAFT"]); },
+  LOST: ()=>{ setSt(["LOST"]); },
+};
 function applyHash(){
   const h = new URLSearchParams(location.hash.slice(1)); if (![...h.keys()].length) return;
+  if (HASH_F[h.get("f")]) { extra=null; $("fYear").value=""; HASH_F[h.get("f")](); }
+  if (h.get("sale") && !$("fSale").disabled) $("fSale").value = h.get("sale");
   if (h.get("cid")) $("fCid").value = h.get("cid");
   if (h.get("calid")||h.get("rn")) { $("fText").value = h.get("calid")||h.get("rn"); $("fYear").value=""; setSt(ST_ORDER); }
   if (h.get("qn")) { $("fQn").value = h.get("qn"); $("fYear").value=""; setSt(ST_ORDER); }

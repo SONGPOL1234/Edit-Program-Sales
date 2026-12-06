@@ -142,8 +142,9 @@ $("quick").addEventListener("click", e=>{
   bucketFilter=null; render();
 });
 let bucketFilter = null;
-// default: this month to +90 days
-$("fFrom").value = ASOF.slice(0,8)+"01"; $("fTo").value = addDays(ASOF,90);
+// ค่าเริ่มต้น: งานที่เกินกำหนดแล้วทั้งหมด + อีก 90 วันข้างหน้า
+$("fFrom").value = "2000-01-01"; $("fTo").value = addDays(ASOF,90);
+$("quick").children[5].classList.add("on");
 
 function baseFilter(ignoreDate, stsOverride){
   const f=$("fFrom").value||"0000", t=$("fTo").value||"9999", sale=$("fSale").value,
@@ -500,7 +501,15 @@ $("bulk").addEventListener("click",e=>{
 });
 $("expandAll").onclick=()=>{ document.querySelectorAll(".grp").forEach(el=>{ const g=groups[+el.dataset.g]; if(!el.classList.contains("open")){el.classList.add("open");openSet.add(g.key);refreshGroup(el);} }); };
 $("collapseAll").onclick=()=>{ openSet.clear(); document.querySelectorAll(".grp.open").forEach(el=>el.classList.remove("open")); };
+function showOverdueAll(){
+  $("fFrom").value = "2000-01-01";
+  $("fTo").value = addDays(ASOF, -1);
+  [...$("quick").children].forEach((x, n) => x.classList.toggle("on", n === 0));
+  bucketFilter = "over";
+  render();
+}
 $("kpis").addEventListener("click",e=>{
+  if(e.target.closest("[data-over-all]")){ showOverdueAll(); return; }
   const t=e.target.closest(".kpi[data-b]"); if(!t) return;
   const b=t.dataset.b||null;
   if(b==="done" && bucketFilter!=="done") ["RECEIVED","CANCELLED"].forEach(v=>{ $("fStatus").querySelector(`input[value="${v}"]`).checked=true; });
@@ -580,7 +589,12 @@ const SALES_ALL = [...new Set(R.map(x=>x.sale))].filter(Boolean).sort();
 const isOpenX = x => { const s=effStatus(x); return s!=="RECEIVED" && s!=="CANCELLED"; };
 const lastLog = k => { const l=logsFor(k); return l.length ? l.reduce((a,b)=>(b.date+b.created)>(a.date+a.created)?b:a) : null; };
 const saleOpts = (sel, allLabel) => (allLabel?`<option value="">${allLabel}</option>`:"") + SALES_ALL.map(s=>`<option ${s===sel?"selected":""}>${esc(s)}</option>`).join("");
-function defaultSale(){ return $("fSale").value || SALES_ALL[0]; }
+const saleKey = s => String(s || "").toLowerCase().replace(/[\s.]+/g, "");
+function saleOfUser(name){
+  const k = saleKey(name);
+  return k ? (SALES_ALL.find(s => saleKey(s) === k) || "") : "";
+}
+function defaultSale(){ return $("fSale").value || saleOfUser(window.AUTH && window.AUTH.saleName) || ""; }
 
 function showView(v){
   VIEW=v;
@@ -625,14 +639,14 @@ function todayTasks(sale){
   return [...m.values()].sort((a,b)=>a.tier-b.tier || a.first.localeCompare(b.first) || b.v-a.v);
 }
 function renderToday(){
-  tdSale = tdSale || defaultSale();
+  if(tdSale == null) tdSale = defaultSale();
   const all=todayTasks(tdSale), cnt={1:0,2:0,3:0,4:0,5:0}, items={1:0,2:0,3:0,4:0,5:0};
   all.forEach(t=>{ cnt[t.tier]++; items[t.tier]+=t.items.length; });
   const list=tdTier?all.filter(t=>t.tier===tdTier):all;
   const show=list.slice(0,tdShown);
   $("vToday").innerHTML = `
   <div class="vbar"><h2>⭐ งานของฉันวันนี้ · ${fmtD(ASOF)}</h2>
-    <div><label>Sale</label><select id="tdSale">${saleOpts(tdSale)}</select></div>
+    <div><label>Sale</label><select id="tdSale">${saleOpts(tdSale, "เลือก Sale")}</select></div>
     <button class="btn" id="tdMail">ตัวอย่างอีเมลสรุปเช้า</button></div>
   <div class="tiers">${[1,2,3,4,5].map(n=>`<div class="tier ${TIERS[n].c} ${tdTier===n?"sel":""}" data-t="${n}"><div class="l">${n}. ${TIERS[n].t}</div><div class="v">${fmtN(cnt[n])} <small style="font-size:12px;font-weight:400;color:var(--muted)">ลูกค้า · ${fmtN(items[n])} เครื่อง</small></div></div>`).join("")}</div>
   <div class="sub" style="margin-bottom:8px">เรียงตามความเร่งด่วน: นัดติดตาม → เกินกำหนดไม่นาน (ยังตามง่าย) → ครบใน 7 วัน → เกิน 31–90 วัน → เกิน 90 วัน · ในแต่ละกลุ่มเรียงจาก Due เก่าสุด · ${tdTier?`<a class="custlink" id="tdAll">แสดงทุกกลุ่ม</a>`:"คลิกการ์ดด้านบนเพื่อกรอง"}</div>
@@ -649,14 +663,14 @@ function renderToday(){
       <div class="r"><b>${t.items.length}</b> <span class="sm">เครื่อง</span></div>
       <div class="r"><b>${fmtM(t.v)}</b></div>
       <div class="acts"><button class="btn tdlog">📝 บันทึก</button><button class="btn tdprint">🖨 ใบแจ้ง</button></div></div>`; }).join("")
-    : `<div class="empty">ไม่มีงานค้างสำหรับ ${esc(tdSale)} 🎉</div>`}
+    : `<div class="empty">${tdSale ? `ไม่มีงานค้างสำหรับ ${esc(tdSale)}` : "เลือก Sale เพื่อดูงานของคนนั้น"}</div>`}
   ${list.length>show.length?`<div class="more"><button class="btn" id="tdMore">แสดงเพิ่ม (${fmtN(list.length-show.length)})</button></div>`:""}`;
 }
 $("vToday").addEventListener("click", e=>{
   const tr=e.target.closest(".tier"); if(tr){ const n=+tr.dataset.t; tdTier=tdTier===n?null:n; tdShown=60; renderToday(); return; }
   if(e.target.id==="tdAll"){ tdTier=null; renderToday(); return; }
   if(e.target.id==="tdMore"){ tdShown+=60; renderToday(); return; }
-  if(e.target.id==="tdMail"){ openModal("ตัวอย่างอีเมลสรุปเช้าให้ Sale", saleSummaryHTML(tdSale)); return; }
+  if(e.target.id==="tdMail"){ if(tdSale) openModal("ตัวอย่างอีเมลสรุปเช้าให้ Sale", saleSummaryHTML(tdSale)); return; }
   const task=e.target.closest(".task"); if(!task) return;
   const keys=task.dataset.keys.split("~");
   if(e.target.closest(".tdlog")) openLogModal(keys);

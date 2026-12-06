@@ -24,14 +24,25 @@ async function call(path, body) {
     const id = (await p.request().input('s', sql.VarChar(20), SKU).query(`SELECT ProductId FROM dbo.Pd_Product WHERE Sku = @s`)).recordset[0];
     if (!id) return;
     await p.request().input('id', sql.Int, id.ProductId).query(`
+      DELETE dbo.Pd_GpApproval WHERE ProductId = @id;
+      DELETE dbo.Pd_ReorderFollow WHERE ProductId = @id;
       DELETE dbo.Pd_SaleLine WHERE ProductId = @id;
       DELETE dbo.Pd_StockMove WHERE ProductId = @id;
+      DECLARE @pos TABLE(VendorPONo VARCHAR(20));
+      INSERT @pos SELECT DISTINCT VendorPONo FROM dbo.Pd_PurchaseOrderLine WHERE ProductId = @id;
+      DELETE rc FROM dbo.Pd_PoReceipt rc
+        JOIN @pos po ON po.VendorPONo = rc.VendorPONo
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseOrderLine l WHERE l.VendorPONo = rc.VendorPONo AND l.ProductId <> @id);
+      DELETE dbo.Pd_PurchaseOrderLine WHERE ProductId = @id;
+      DELETE h FROM dbo.Pd_PurchaseOrder h
+        JOIN @pos po ON po.VendorPONo = h.VendorPONo
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseOrderLine l WHERE l.VendorPONo = h.VendorPONo);
       DELETE dbo.Pd_Product WHERE ProductId = @id;`);
   }
   await wipe();
   try {
     let r = await call('data');
-    ok(r.status === 200 && r.body.categories.length >= 1, 'GET data มีหมวดสินค้า', r.body.categories && r.body.categories.length);
+    ok(r.status === 200 && r.body.categories.length >= 1 && Array.isArray(r.body.months) && typeof r.body.categories[0].duty === 'number', 'GET data มีหมวด ภาษี และยอดรายเดือน', r.body.categories && r.body.categories.length);
     r = await call('product', { sku: SKU, name: 'สินค้าทดสอบ API', categoryId: 0, price: 200, rop: 2, unit: 'ชิ้น' });
     ok(r.status === 200 && r.body.sku === SKU, 'สร้างสินค้า', r.body);
     const id = r.body.id;
@@ -39,7 +50,7 @@ async function call(path, body) {
     ok(r.status === 200, 'รับเข้า 5 ชิ้น', r.body);
     let d = (await call('data')).body;
     let prod = d.products.find(x => x.sku === SKU);
-    ok(prod && prod.onHand === 5 && prod.cost === 100, 'คงเหลือ 5 ทุนเฉลี่ย 100', prod && { onHand: prod.onHand, cost: prod.cost });
+    ok(prod && prod.onHand === 5 && prod.cost === 100 && prod.cycle === 0, 'คงเหลือ 5 ทุนเฉลี่ย 100', prod && { onHand: prod.onHand, cost: prod.cost, cycle: prod.cycle });
     r = await call('issue', { id, qty: 2, price: 250, invoice: 'IV-API-TEST', customer: cid, sale: USER });
     ok(r.status === 200, 'ขาย 2 ชิ้น', r.body);
     d = (await call('data')).body;

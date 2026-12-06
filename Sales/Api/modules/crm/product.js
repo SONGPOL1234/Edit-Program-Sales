@@ -1,5 +1,6 @@
 /* API สินค้ากลุ่ม 2 : สต็อก รับเข้า จ่ายออก ปรับยอด ตรวจ GP
-   อ่าน Pd_Product / Pd_StockMove / Pd_SaleLine  เขียนผ่าน sp_Pd_* ใน Product_Stock.sql */
+   อ่าน Pd_Product / Pd_StockMove / Pd_SaleLine  เขียนผ่าน sp_Pd_* ใน Product_Stock.sql
+   ผู้ขาย ใบสั่งซื้อ และรับของตามใบสั่งอยู่ที่โมดูล procurement */
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, num, wrap } = require('../../routes/util');
@@ -15,11 +16,13 @@ router.get('/data', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23);
-    SELECT CategoryId, CategoryName, MinGPPct FROM dbo.Pd_Category ORDER BY CategoryId;
+    SELECT CategoryId, CategoryName, MinGPPct, DutyPct FROM dbo.Pd_Category ORDER BY CategoryId;
     SELECT SupplierCode, SupplierName FROM dbo.Pd_Supplier WHERE Active = 1 ORDER BY SupplierName;
 
     SELECT p.ProductId, p.Sku, p.ProductName, p.Brand, p.Model, p.CategoryId, c.CategoryName, p.Unit,
            p.SupplierCode, p.OnHand, p.Reserved, p.Available, p.ReorderPoint, p.AvgCost, p.ListPrice, c.MinGPPct, p.Active,
+           p.UsageCycleDays,
+           LastSale = CONVERT(CHAR(10), (SELECT MAX(s.InvoiceDate) FROM dbo.Pd_SaleLine s WHERE s.ProductId = p.ProductId), 23),
            OnOrder = ISNULL((SELECT SUM(l.Qty - l.QtyReceived)
                              FROM dbo.Pd_PurchaseOrderLine l
                              JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
@@ -37,18 +40,35 @@ router.get('/data', wrap(async (req, res) => {
            s.CustomerId, s.SaleName, s.ProductId, p.Sku, s.Qty, s.UnitPrice, s.UnitCostAtSale, s.GPPct
     FROM dbo.Pd_SaleLine s JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId
     ORDER BY s.SaleLineId DESC;
+
+    SELECT Ym = CONVERT(CHAR(7), InvoiceDate, 23),
+           SalesAmt = SUM(Qty * UnitPrice),
+           GpAmt = SUM(Qty * (UnitPrice - UnitCostAtSale))
+    FROM dbo.Pd_SaleLine
+    WHERE InvoiceDate >= DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1))
+    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23);
+
+    SELECT TOP (8) p.Sku, p.ProductName,
+           Amt = SUM(s.Qty * s.UnitPrice),
+           Gp = SUM(s.Qty * (s.UnitPrice - s.UnitCostAtSale))
+    FROM dbo.Pd_SaleLine s
+    JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId
+    WHERE s.InvoiceDate > DATEADD(DAY, -365, CAST(GETDATE() AS DATE))
+    GROUP BY p.Sku, p.ProductName
+    ORDER BY Amt DESC;
   `);
   const n = v => v == null ? 0 : Number(v);
   const t = v => v == null ? null : String(v).trim() || null;
   res.json({
     asof: t(q.recordsets[0][0].AsOf),
-    categories: q.recordsets[1].map(c => ({ id: c.CategoryId, name: c.CategoryName, minGp: n(c.MinGPPct) })),
+    categories: q.recordsets[1].map(c => ({ id: c.CategoryId, name: c.CategoryName, minGp: n(c.MinGPPct), duty: n(c.DutyPct) })),
     suppliers: q.recordsets[2].map(s => ({ code: s.SupplierCode, name: s.SupplierName })),
     products: q.recordsets[3].map(p => ({
       id: p.ProductId, sku: p.Sku, name: p.ProductName, brand: t(p.Brand), model: t(p.Model),
       categoryId: p.CategoryId, category: p.CategoryName, unit: p.Unit, supplier: t(p.SupplierCode),
       onHand: n(p.OnHand), reserved: n(p.Reserved), available: n(p.Available), onOrder: n(p.OnOrder),
       rop: n(p.ReorderPoint), cost: n(p.AvgCost), price: n(p.ListPrice), minGp: n(p.MinGPPct), active: !!p.Active,
+      cycle: n(p.UsageCycleDays), lastSale: t(p.LastSale),
     })),
     moves: q.recordsets[4].map(m => ({
       id: Number(m.MoveId), date: t(m.D), type: t(m.MoveType), productId: m.ProductId, sku: m.Sku,
@@ -59,6 +79,8 @@ router.get('/data', wrap(async (req, res) => {
       sale: t(s.SaleName), productId: s.ProductId, sku: s.Sku, qty: n(s.Qty), price: n(s.UnitPrice),
       cost: n(s.UnitCostAtSale), gp: s.GPPct == null ? null : n(s.GPPct),
     })),
+    months: q.recordsets[6].map(m => ({ ym: t(m.Ym), sales: n(m.SalesAmt), gp: n(m.GpAmt) })),
+    top: q.recordsets[7].map(m => ({ sku: m.Sku, name: m.ProductName, amt: n(m.Amt), gp: n(m.Gp) })),
   });
 }));
 
@@ -160,82 +182,6 @@ router.post('/gp', wrap(async (req, res) => {
   });
 }));
 
-router.get('/purchase', wrap(async (req, res) => {
-  const q = await (await pool()).request().query(`
-    SET NOCOUNT ON;
-    SELECT SupplierCode, SupplierName, LeadDays FROM dbo.Pd_Supplier WHERE Active = 1 ORDER BY SupplierName;
-    SELECT ProductId, Sku, ProductName, SupplierCode, SupplierName, Available, OnOrder, ReorderPoint, SuggestQty, AvgCost
-    FROM dbo.v_Pd_ReorderSuggest ORDER BY SupplierCode, Sku;
-    SELECT h.VendorPONo, h.SupplierCode, PODate = CONVERT(CHAR(10), h.PODate, 23),
-           ETA = CONVERT(CHAR(10), h.ETA, 23), h.Status, h.CreatedBy,
-           l.[LineNo], l.ProductId, p.Sku, l.Qty, l.UnitCost, l.QtyReceived
-    FROM dbo.Pd_PurchaseOrder h
-    JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo = h.VendorPONo
-    JOIN dbo.Pd_Product p ON p.ProductId = l.ProductId
-    ORDER BY h.VendorPONo DESC, l.[LineNo];
-  `);
-  const n = v => v == null ? 0 : Number(v);
-  const t = v => v == null ? null : String(v).trim() || null;
-  const orders = [];
-  for (const r of q.recordsets[2]) {
-    let o = orders.find(x => x.no === r.VendorPONo);
-    if (!o) {
-      o = { no: r.VendorPONo, supplier: t(r.SupplierCode), date: t(r.PODate), eta: t(r.ETA), st: t(r.Status), by: t(r.CreatedBy), lines: [] };
-      orders.push(o);
-    }
-    o.lines.push({ line: r.LineNo, id: r.ProductId, sku: r.Sku, qty: n(r.Qty), cost: n(r.UnitCost), received: n(r.QtyReceived) });
-  }
-  res.json({
-    suppliers: q.recordsets[0].map(s => ({ code: s.SupplierCode, name: s.SupplierName, lead: n(s.LeadDays) })),
-    suggest: q.recordsets[1].map(s => ({
-      id: s.ProductId, sku: s.Sku, name: s.ProductName, supplier: t(s.SupplierCode), supplierName: t(s.SupplierName),
-      available: n(s.Available), onOrder: n(s.OnOrder), rop: n(s.ReorderPoint), suggest: n(s.SuggestQty), cost: n(s.AvgCost),
-    })),
-    orders,
-  });
-}));
-
-router.post('/supplier', wrap(async (req, res) => {
-  const b = req.body || {};
-  const code = str(b.code, 10);
-  const name = str(b.name, 200);
-  if (!code || !name) bad('ต้องมีรหัสและชื่อผู้ขาย');
-  await (await pool()).request()
-    .input('SupplierCode', sql.VarChar(10), code)
-    .input('SupplierName', sql.NVarChar(200), name)
-    .input('LeadDays', sql.SmallInt, num(b.lead, 'ระยะส่ง', 0, 365) || 14)
-    .execute('dbo.sp_Pd_SaveSupplier');
-  res.json({ ok: true, code });
-}));
-
-router.post('/po', wrap(async (req, res) => {
-  const code = str((req.body || {}).supplier, 10);
-  if (!code) bad('ต้องระบุผู้ขาย');
-  const r = await (await pool()).request()
-    .input('SupplierCode', sql.VarChar(10), code)
-    .input('User', sql.NVarChar(50), user50(req))
-    .output('VendorPONo', sql.VarChar(20))
-    .execute('dbo.sp_Pd_CreatePOFromSuggest');
-  if (!r.output.VendorPONo) bad('ไม่มีรายการที่ควรสั่งของผู้ขายนี้');
-  res.json({ ok: true, no: r.output.VendorPONo });
-}));
-
-router.post('/receive-po', wrap(async (req, res) => {
-  const b = req.body || {};
-  const no = str(b.no, 20);
-  const lines = Array.isArray(b.lines) ? b.lines.map(l => ({
-    line: num(l.line, 'บรรทัด', 1), qty: num(l.qty, 'จำนวน', 0.01), cost: num(l.cost, 'ต้นทุน', 0),
-  })).filter(l => l.line && l.qty) : [];
-  if (!no || !lines.length) bad('ต้องมีเลขใบสั่งและจำนวนที่รับ');
-  await (await pool()).request()
-    .input('VendorPONo', sql.VarChar(20), no)
-    .input('Lines', sql.NVarChar(sql.MAX), JSON.stringify(lines))
-    .input('DocNo', sql.VarChar(30), str(b.doc, 30))
-    .input('User', sql.NVarChar(50), user50(req))
-    .execute('dbo.sp_Pd_ReceivePO');
-  res.json({ ok: true });
-}));
-
 router.get('/gp-queue', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
@@ -245,6 +191,14 @@ router.get('/gp-queue', wrap(async (req, res) => {
     ORDER BY a.ApprovalId DESC;
     SELECT TOP (100) SaleLineId, InvoiceNo, Sku, ProductName, Qty, UnitPrice, GPPct, MinGPPct, ApprovalStatus
     FROM dbo.v_Pd_LowGP ORDER BY SaleLineId DESC;
+    SELECT c.CategoryId, c.CategoryName, c.MinGPPct, c.DutyPct,
+           SalesAmt = ISNULL(SUM(CASE WHEN s.InvoiceDate > DATEADD(DAY, -365, CAST(GETDATE() AS DATE)) THEN s.Qty * s.UnitPrice END), 0),
+           GpAmt = ISNULL(SUM(CASE WHEN s.InvoiceDate > DATEADD(DAY, -365, CAST(GETDATE() AS DATE)) THEN s.Qty * (s.UnitPrice - s.UnitCostAtSale) END), 0)
+    FROM dbo.Pd_Category c
+    LEFT JOIN dbo.Pd_Product p ON p.CategoryId = c.CategoryId
+    LEFT JOIN dbo.Pd_SaleLine s ON s.ProductId = p.ProductId
+    GROUP BY c.CategoryId, c.CategoryName, c.MinGPPct, c.DutyPct
+    ORDER BY c.CategoryId;
   `);
   const n = v => Number(v);
   const t = v => v == null ? null : String(v).trim() || null;
@@ -258,7 +212,26 @@ router.get('/gp-queue', wrap(async (req, res) => {
       id: Number(r.SaleLineId), invoice: r.InvoiceNo, sku: r.Sku, name: r.ProductName, qty: n(r.Qty),
       price: n(r.UnitPrice), gp: n(r.GPPct), minGp: n(r.MinGPPct), approval: t(r.ApprovalStatus),
     })),
+    categories: q.recordsets[2].map(c => ({
+      id: c.CategoryId, name: c.CategoryName, minGp: n(c.MinGPPct), duty: n(c.DutyPct),
+      sales: n(c.SalesAmt), gpAmt: n(c.GpAmt),
+      gp: n(c.SalesAmt) > 0 ? Math.round(n(c.GpAmt) / n(c.SalesAmt) * 1000) / 10 : null,
+    })),
   });
+}));
+
+router.post('/category', wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'หมวด', 0, 255);
+  const minGp = num(b.minGp, 'GP ขั้นต่ำ', 0, 99.99);
+  const duty = num(b.duty, 'ภาษีนำเข้า', 0, 100);
+  if (id == null || !Number.isInteger(id) || minGp == null || duty == null) bad('ต้องระบุหมวด เกณฑ์กำไร และภาษี');
+  await (await pool()).request()
+    .input('CategoryId', sql.TinyInt, id)
+    .input('MinGPPct', sql.Decimal(5, 2), minGp)
+    .input('DutyPct', sql.Decimal(5, 2), duty)
+    .execute('dbo.sp_Pd_SetCategory');
+  res.json({ ok: true });
 }));
 
 router.post('/gp-request', wrap(async (req, res) => {

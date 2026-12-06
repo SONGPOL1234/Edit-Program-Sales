@@ -400,33 +400,89 @@ GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveCourse
   @CourseCode VARCHAR(20), @CourseName NVARCHAR(250), @Hours DECIMAL(5,1), @PublicPrice DECIMAL(12,2), @InhousePrice DECIMAL(12,2),
-  @Seats SMALLINT = 25, @Category TINYINT = 5
+  @Seats SMALLINT = 25, @Category TINYINT = NULL, @ValidYears TINYINT = NULL,
+  @NextCourseId INT = NULL, @SetNext BIT = 0
 AS
 BEGIN
   SET NOCOUNT ON;
   IF NULLIF(LTRIM(RTRIM(@CourseCode)), '') IS NULL OR NULLIF(LTRIM(RTRIM(@CourseName)), '') IS NULL
     THROW 50110, N'ต้องมีรหัสและชื่อหลักสูตร', 1;
   IF @Hours IS NULL OR @Hours <= 0 OR @PublicPrice < 0 OR @InhousePrice < 0 THROW 50111, N'ชั่วโมงและราคาไม่ถูกต้อง', 1;
+  IF @ValidYears IS NOT NULL AND (@ValidYears < 1 OR @ValidYears > 20) THROW 50121, N'อายุใบประกาศต้องอยู่ระหว่าง 1 ถึง 20 ปี', 1;
+  IF @SetNext = 1 AND @NextCourseId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Tr_Course WHERE CourseId = @NextCourseId)
+    THROW 50122, N'หลักสูตรต่อยอดไม่มีในระบบ', 1;
   IF EXISTS (SELECT 1 FROM dbo.Tr_Course WHERE CourseCode = @CourseCode)
     UPDATE dbo.Tr_Course
        SET CourseName = @CourseName, Hours = @Hours, PublicPrice = @PublicPrice, InhousePrice = @InhousePrice,
-           DefaultSeats = ISNULL(@Seats, DefaultSeats), InstCategory = @Category
+           DefaultSeats = ISNULL(@Seats, DefaultSeats), InstCategory = COALESCE(@Category, InstCategory),
+           CertValidYears = COALESCE(@ValidYears, CertValidYears)
      WHERE CourseCode = @CourseCode;
   ELSE
-    INSERT dbo.Tr_Course (CourseCode, CourseName, InstCategory, Hours, PublicPrice, InhousePrice, DefaultSeats)
-    VALUES (@CourseCode, @CourseName, @Category, @Hours, @PublicPrice, @InhousePrice, ISNULL(@Seats, 25));
+    INSERT dbo.Tr_Course (CourseCode, CourseName, InstCategory, Hours, PublicPrice, InhousePrice, DefaultSeats, CertValidYears)
+    VALUES (@CourseCode, @CourseName, COALESCE(@Category, 5), @Hours, @PublicPrice, @InhousePrice, ISNULL(@Seats, 25), COALESCE(@ValidYears, 3));
+  IF @SetNext = 1 AND @NextCourseId = (SELECT CourseId FROM dbo.Tr_Course WHERE CourseCode = @CourseCode)
+    THROW 50123, N'ต่อยอดเป็นหลักสูตรเดียวกันไม่ได้', 1;
+  IF @SetNext = 1 UPDATE dbo.Tr_Course SET NextCourseId = @NextCourseId WHERE CourseCode = @CourseCode;
   SELECT CourseId, CourseCode FROM dbo.Tr_Course WHERE CourseCode = @CourseCode;
 END
 GO
 
+/* ลงทะเบียนวิทยากร: ไม่ส่ง @TrainerId = คนใหม่, ส่ง = แก้ไขคนเดิม
+   @Courses / @Quals เป็น NULL = ไม่แตะรายการเดิม, เป็น JSON (รวม []) = แทนที่ทั้งชุด */
 CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveTrainer
-  @TrainerName NVARCHAR(150), @Expertise NVARCHAR(200) = NULL
+  @TrainerName NVARCHAR(150), @Expertise NVARCHAR(200) = NULL, @TrainerId INT = NULL,
+  @TrainerType CHAR(1) = 'I', @Phone VARCHAR(30) = NULL, @Email VARCHAR(150) = NULL,
+  @FeePerDay DECIMAL(12,2) = NULL, @Active BIT = 1,
+  @Courses NVARCHAR(MAX) = NULL, @Quals NVARCHAR(MAX) = NULL, @User NVARCHAR(50) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
   IF NULLIF(LTRIM(RTRIM(@TrainerName)), '') IS NULL THROW 50112, N'ต้องมีชื่อวิทยากร', 1;
-  INSERT dbo.Tr_Trainer (TrainerName, Expertise) VALUES (@TrainerName, @Expertise);
-  SELECT TrainerId = SCOPE_IDENTITY(), TrainerName = @TrainerName;
+  IF @TrainerType NOT IN ('I', 'E') THROW 50114, N'ประเภทวิทยากรต้องเป็นภายในหรือภายนอก', 1;
+  IF @FeePerDay < 0 THROW 50115, N'ค่าตอบแทนติดลบไม่ได้', 1;
+  IF @Email IS NOT NULL AND @Email NOT LIKE '%_@_%._%' THROW 50116, N'อีเมลไม่ถูกต้อง', 1;
+  IF @TrainerId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Tr_Trainer WHERE TrainerId = @TrainerId)
+    THROW 50117, N'ไม่พบวิทยากร', 1;
+
+  IF @TrainerId IS NULL
+  BEGIN
+    INSERT dbo.Tr_Trainer (TrainerName, Expertise, IsExternal, FeePerDay, Active, TrainerType, Phone, Email)
+    VALUES (@TrainerName, @Expertise, CASE WHEN @TrainerType = 'E' THEN 1 ELSE 0 END, @FeePerDay, ISNULL(@Active, 1), @TrainerType, @Phone, @Email);
+    SET @TrainerId = SCOPE_IDENTITY();
+  END
+  ELSE
+    UPDATE dbo.Tr_Trainer
+       SET TrainerName = @TrainerName, Expertise = @Expertise,
+           IsExternal = CASE WHEN @TrainerType = 'E' THEN 1 ELSE 0 END,
+           FeePerDay = @FeePerDay, Active = ISNULL(@Active, 1),
+           TrainerType = @TrainerType, Phone = @Phone, Email = @Email
+     WHERE TrainerId = @TrainerId;
+
+  IF @Courses IS NOT NULL
+  BEGIN
+    IF ISJSON(@Courses) <> 1 THROW 50118, N'รายการหลักสูตรไม่ถูกต้อง', 1;
+    IF EXISTS (
+      SELECT 1 FROM OPENJSON(@Courses) j
+      WHERE TRY_CONVERT(INT, j.[value]) IS NULL
+         OR NOT EXISTS (SELECT 1 FROM dbo.Tr_Course c WHERE c.CourseId = TRY_CONVERT(INT, j.[value])))
+      THROW 50119, N'มีหลักสูตรที่ไม่มีในระบบ', 1;
+    DELETE dbo.Tr_TrainerCourse WHERE TrainerId = @TrainerId;
+    INSERT dbo.Tr_TrainerCourse (TrainerId, CourseId, ApprovedBy, ApprovedAt)
+    SELECT DISTINCT @TrainerId, TRY_CONVERT(INT, j.[value]), @User, CAST(GETDATE() AS DATE)
+    FROM OPENJSON(@Courses) j;
+  END
+
+  IF @Quals IS NOT NULL
+  BEGIN
+    IF ISJSON(@Quals) <> 1 THROW 50120, N'รายการคุณสมบัติไม่ถูกต้อง', 1;
+    DELETE dbo.Tr_TrainerQualification WHERE TrainerId = @TrainerId;
+    INSERT dbo.Tr_TrainerQualification (TrainerId, QualName, EvidenceNo, ExpireDate)
+    SELECT @TrainerId, LEFT(LTRIM(RTRIM(q.name)), 250), NULLIF(LEFT(LTRIM(RTRIM(q.evidence)), 50), ''), TRY_CONVERT(DATE, NULLIF(q.expire, ''))
+    FROM OPENJSON(@Quals) WITH (name NVARCHAR(250) '$.name', evidence NVARCHAR(50) '$.evidence', expire NVARCHAR(10) '$.expire') q
+    WHERE NULLIF(LTRIM(RTRIM(q.name)), '') IS NOT NULL;
+  END
+
+  SELECT TrainerId = @TrainerId, TrainerName = @TrainerName;
 END
 GO
 
@@ -437,5 +493,127 @@ BEGIN
   SET NOCOUNT ON;
   UPDATE dbo.Tr_Attendee SET Attended = @Attended, Score = @Score WHERE AttendeeId = @AttendeeId;
   IF @@ROWCOUNT = 0 THROW 50113, N'ไม่พบผู้เข้าอบรม', 1;
+END
+GO
+
+/* เช็คชื่อ ให้คะแนน และตำแหน่งทั้งรุ่น : attended เป็น '' = ยังไม่บันทึก, 1 = มา, 0 = ขาด */
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveResults @ClassNo VARCHAR(20), @Rows NVARCHAR(MAX)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NOT EXISTS (SELECT 1 FROM dbo.Tr_Class WHERE ClassNo = @ClassNo) THROW 50124, N'ไม่พบรุ่นอบรม', 1;
+  IF ISJSON(@Rows) <> 1 THROW 50125, N'ผลอบรมไม่ถูกต้อง', 1;
+  UPDATE x
+     SET Attended = CASE j.attended WHEN '' THEN NULL WHEN '1' THEN 1 WHEN '0' THEN 0 ELSE x.Attended END,
+         Score = TRY_CONVERT(DECIMAL(5, 1), NULLIF(j.score, '')),
+         Position = LEFT(NULLIF(LTRIM(RTRIM(j.position)), ''), 100)
+  FROM dbo.Tr_Attendee x
+  JOIN dbo.Tr_Registration g ON g.RegId = x.RegId
+  JOIN OPENJSON(@Rows) WITH (id INT '$.id', attended NVARCHAR(5) '$.attended', score NVARCHAR(20) '$.score', position NVARCHAR(100) '$.position') j
+    ON j.id = x.AttendeeId
+  WHERE g.ClassNo = @ClassNo;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetClassCost
+  @ClassNo VARCHAR(20), @Trainer DECIMAL(12,2) = 0, @Venue DECIMAL(12,2) = 0,
+  @Food DECIMAL(12,2) = 0, @Doc DECIMAL(12,2) = 0, @Other DECIMAL(12,2) = 0
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @Trainer < 0 OR @Venue < 0 OR @Food < 0 OR @Doc < 0 OR @Other < 0 THROW 50126, N'ต้นทุนติดลบไม่ได้', 1;
+  UPDATE dbo.Tr_Class
+     SET CostTrainer = @Trainer, CostVenue = @Venue, CostFoodPPD = @Food, CostDocPP = @Doc, CostOther = @Other
+   WHERE ClassNo = @ClassNo;
+  IF @@ROWCOUNT = 0 THROW 50124, N'ไม่พบรุ่นอบรม', 1;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveEvaluation
+  @AttendeeId INT, @Content TINYINT, @Trainer TINYINT, @Venue TINYINT,
+  @Interest VARCHAR(3) = '', @Comment NVARCHAR(1000) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @Content NOT BETWEEN 1 AND 5 OR @Trainer NOT BETWEEN 1 AND 5 OR @Venue NOT BETWEEN 1 AND 5
+    THROW 50127, N'คะแนนประเมินต้องอยู่ระหว่าง 1 ถึง 5', 1;
+  IF @Interest NOT IN ('', 'IH', 'CAL') THROW 50128, N'ความสนใจไม่ถูกต้อง', 1;
+  IF NOT EXISTS (SELECT 1 FROM dbo.Tr_Attendee WHERE AttendeeId = @AttendeeId) THROW 50113, N'ไม่พบผู้เข้าอบรม', 1;
+  MERGE dbo.Tr_Evaluation AS t
+  USING (SELECT @AttendeeId AS AttendeeId) s ON t.AttendeeId = s.AttendeeId
+  WHEN MATCHED THEN UPDATE SET ScoreContent = @Content, ScoreTrainer = @Trainer, ScoreVenue = @Venue,
+      Interest = @Interest, Comment = @Comment, SubmittedAt = SYSDATETIME()
+  WHEN NOT MATCHED THEN INSERT (AttendeeId, ScoreContent, ScoreTrainer, ScoreVenue, Interest, Comment)
+      VALUES (@AttendeeId, @Content, @Trainer, @Venue, @Interest, @Comment);
+END
+GO
+
+/* กลุ่ม D ใช้ CourseId ติดลบได้เมื่อสนใจบริการสอบเทียบ จึงขยายข้อจำกัดประเภท */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID('dbo.Tr_LeadFollow') AND definition NOT LIKE '%''D''%')
+BEGIN
+  DECLARE @ck NVARCHAR(MAX);
+  SELECT @ck = N'ALTER TABLE dbo.Tr_LeadFollow DROP CONSTRAINT ' + QUOTENAME(name)
+  FROM sys.check_constraints
+  WHERE parent_object_id = OBJECT_ID('dbo.Tr_LeadFollow') AND definition LIKE '%LeadType%';
+  EXEC sp_executesql @ck;
+  ALTER TABLE dbo.Tr_LeadFollow ADD CONSTRAINT CK_Tr_LeadFollow_Type CHECK (LeadType IN ('A', 'B', 'C', 'D'));
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetLeadFollow
+  @LeadType CHAR(1), @CustomerId VARCHAR(20), @CourseId INT, @Status CHAR(1),
+  @Note NVARCHAR(300) = NULL, @User NVARCHAR(50) = NULL
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @LeadType NOT IN ('A', 'B', 'C', 'D') THROW 50129, N'ประเภทโอกาสไม่ถูกต้อง', 1;
+  IF @Status NOT IN ('C', 'Q', 'W', 'X') THROW 50130, N'สถานะติดตามไม่ถูกต้อง', 1;
+  IF @LeadType <> 'D' AND NOT EXISTS (SELECT 1 FROM dbo.Tr_Course WHERE CourseId = @CourseId)
+    THROW 50134, N'มีหลักสูตรที่ไม่มีในระบบ', 1;
+  MERGE dbo.Tr_LeadFollow AS t
+  USING (SELECT @LeadType AS LeadType, @CustomerId AS CustomerId, @CourseId AS CourseId) s
+    ON t.LeadType = s.LeadType AND t.CustomerId = s.CustomerId AND t.CourseId = s.CourseId
+  WHEN MATCHED THEN UPDATE SET FollowStatus = @Status, Note = @Note, UpdatedBy = @User, UpdatedAt = SYSDATETIME()
+  WHEN NOT MATCHED THEN INSERT (LeadType, CustomerId, CourseId, FollowStatus, Note, UpdatedBy)
+      VALUES (@LeadType, @CustomerId, @CourseId, @Status, @Note, @User);
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetPay @RegId INT, @PayStatus VARCHAR(5)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @PayStatus NOT IN ('', 'INV', 'PAID') THROW 50131, N'สถานะการชำระไม่ถูกต้อง', 1;
+  UPDATE dbo.Tr_Registration SET PayStatus = @PayStatus WHERE RegId = @RegId;
+  IF @@ROWCOUNT = 0 THROW 50132, N'ไม่พบการลงทะเบียน', 1;
+END
+GO
+
+/* เลขใบประกาศต้องไม่ซ้ำเมื่อมีเลขแล้ว แต่ผู้เรียนที่ยังไม่ได้รับใบต้องอยู่ร่วมกันได้ */
+IF EXISTS (
+  SELECT 1 FROM sys.key_constraints kc
+  JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id
+  JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+  WHERE kc.parent_object_id = OBJECT_ID('dbo.Tr_Attendee') AND kc.type = 'UQ' AND c.name = 'CertNo')
+BEGIN
+  DECLARE @uq NVARCHAR(MAX);
+  SELECT @uq = N'ALTER TABLE dbo.Tr_Attendee DROP CONSTRAINT ' + QUOTENAME(kc.name)
+  FROM sys.key_constraints kc
+  JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id
+  JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+  WHERE kc.parent_object_id = OBJECT_ID('dbo.Tr_Attendee') AND kc.type = 'UQ' AND c.name = 'CertNo';
+  EXEC sp_executesql @uq;
+END
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Tr_Attendee_CertNo' AND object_id = OBJECT_ID(N'dbo.Tr_Attendee'))
+  CREATE UNIQUE INDEX UX_Tr_Attendee_CertNo ON dbo.Tr_Attendee(CertNo) WHERE CertNo IS NOT NULL;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetTargetGrowth @Pct DECIMAL(6,2)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF @Pct IS NULL OR @Pct < -50 OR @Pct > 200 THROW 50133, N'เป้าเติบโตต้องอยู่ระหว่าง -50 ถึง 200', 1;
+  UPDATE dbo.Tr_Setting SET SettingValue = CONVERT(NVARCHAR(20), @Pct) WHERE SettingKey = 'TargetGrowthPct';
 END
 GO

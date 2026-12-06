@@ -10,8 +10,8 @@ async function api(path, body) {
   return j;
 }
 const lv = ListView($("list"), {
-  search: { ph: "ลูกค้า SKU", keys: ["cid", "sku", "note"] },
-  selects: [{ k: "sku", label: "SKU", all: "ทุกรายการ" }],
+  search: { ph: "ลูกค้า SKU Sale", keys: ["cid", "sku", "note", "sale"] },
+  selects: [{ k: "sku", label: "SKU", all: "ทุกรายการ" }, { k: "sale", label: "Sale", all: "ทุก Sale" }],
   dates: { k: "due", label: "ครบรอบ" },
   chips: { k: "follow", label: "ติดตาม", tones: ST, off: ["X"] },
   quick: [{ t: "เลยรอบแล้ว", f: x => x.days < 0 }, { t: "ภายใน 30 วัน", f: x => x.days >= 0 && x.days <= 30 }],
@@ -20,7 +20,8 @@ const lv = ListView($("list"), {
   cols: [{ k: "cid", t: "ลูกค้า", type: "cust" }, { k: "sku", t: "SKU", type: "key" }, { k: "last", t: "ซื้อล่าสุด", type: "date" }, { k: "due", t: "ครบรอบ", type: "date" },
     { k: "days", t: "อีก (วัน)", type: "num", html: x => x.days < 0 ? `<span class="badge t-danger">เลย ${-x.days}</span>` : String(x.days) },
     { k: "follow", t: "ติดตาม", type: "badge", tones: ST }, { k: "note", t: "หมายเหตุ", wrap: true },
-    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-i="${esc(x.cid)}|${x.id}|${esc(x.last)}|C">ติดต่อแล้ว</button> <button class="btn sm ok" data-i="${esc(x.cid)}|${x.id}|${esc(x.last)}|O">ได้สั่ง</button>` }],
+    { k: "sale", t: "Sale" },
+    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-i="${esc(x.cid)}|${x.id}|${esc(x.last)}|C">ติดต่อแล้ว</button> <button class="btn sm ok" data-i="${esc(x.cid)}|${x.id}|${esc(x.last)}|O">ได้สั่ง</button> <button class="btn sm danger" data-i="${esc(x.cid)}|${x.id}|${esc(x.last)}|X">ไม่สั่งแล้ว</button>` }],
   title: "รอบซื้อซ้ำ", unit: "รายการ", csvName: "Reorder", empty: "ยังไม่มีลูกค้าที่ถึงรอบ สินค้าต้องมีรอบใช้งานและมีการขายแล้ว", sort: { k: "days" },
 });
 $("list").addEventListener("click", e => {

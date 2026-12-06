@@ -187,6 +187,14 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand);width:auto;min-
 .kpi .l,.kpi .s{font-size:var(--fs-xs);color:var(--muted)}
 .kpi .s{margin-top:2px}
 .kpi.on,.kpi.sel{outline:2px solid var(--info);outline-offset:-1px}
+a.kpi{display:block;text-decoration:none;color:inherit}
+a.kpi:hover{color:inherit}
+/* แถบสัดส่วนในตาราง (เช่น อัตราได้งาน) : สีเดียว ตัวเลขอยู่ข้างแถบเสมอ */
+.meter{display:inline-block;width:72px;height:6px;margin-left:6px;vertical-align:middle;background:var(--sunken);border-radius:3px;overflow:hidden}
+.meter>i{display:block;height:100%;background:var(--k,var(--brand2));border-radius:3px}
+/* สองคอลัมน์ (แดชบอร์ด) */
+.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;margin-bottom:12px}
+@media(max-width:1000px){.cols2{grid-template-columns:1fr}}
 .k1,.k-amt,.kpi.cost{--k:var(--brand)}
 .k2,.k-wait,.kpi.d30{--k:var(--warning)}
 .k3,.k-lost,.k-over,.kpi.over{--k:var(--danger)}

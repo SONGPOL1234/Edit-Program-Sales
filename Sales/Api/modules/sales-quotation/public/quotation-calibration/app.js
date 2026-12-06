@@ -299,14 +299,46 @@ function readForm(){
 }
 
 /* ---------- Recall link ---------- */
+let rcLeft = { cid:"", xs:null, loading:false };
+function freeRecall(xs){
+  const inQ = new Set(Q.lines.filter(l=>l.k!=null).map(l=>+l.k));
+  return xs.filter(x => !inQ.has(+x.id) && !(x.inQn && x.inQn !== Q.no));
+}
+function ensureRecallLeft(){
+  if (!Q || !Q.cid || !Q.recall || !ASOF) return;
+  if (rcLeft.cid === Q.cid && (rcLeft.xs || rcLeft.loading)) return;
+  const cid = Q.cid;
+  rcLeft = { cid, xs:null, loading:true };
+  api(`recall-candidates?cid=${encodeURIComponent(cid)}&from=${addDays(ASOF,-180)}&to=${addDays(ASOF,120)}`)
+    .then(xs => { if (!Q || Q.cid !== cid) return; rcLeft = { cid, xs, loading:false }; paintRecallLeft(); })
+    .catch(() => { if (!Q || Q.cid !== cid) return; rcLeft = { cid, xs:[], loading:false }; });
+}
+function leftRecallHtml(){
+  ensureRecallLeft();
+  const n = rcLeft.xs && rcLeft.cid === Q.cid ? freeRecall(rcLeft.xs).length : 0;
+  const text = n ? `อีก ${fmtN(n)} เครื่องของลูกค้านี้ครบกำหนดสอบเทียบในช่วง -180 ถึง +120 วัน ยังไม่อยู่ในใบนี้` : "";
+  const btn = n && !edit ? `<button type="button" class="btn" data-rc-open data-rc-view>ดูเครื่องที่ยังไม่ใส่</button>` : "";
+  return `<span data-rc-left>${text}</span>${btn}`;
+}
+function paintRecallLeft(){
+  const slot = document.querySelector("[data-rc-left]");
+  if (!slot || !Q || rcLeft.cid !== Q.cid || !rcLeft.xs || !Q.recall) return;
+  const n = freeRecall(rcLeft.xs).length;
+  slot.textContent = n ? `อีก ${fmtN(n)} เครื่องของลูกค้านี้ครบกำหนดสอบเทียบในช่วง -180 ถึง +120 วัน ยังไม่อยู่ในใบนี้` : "";
+  const old = slot.parentElement.querySelector("[data-rc-view]");
+  if (n && !edit && !old) slot.insertAdjacentHTML("afterend", `<button type="button" class="btn" data-rc-open data-rc-view>ดูเครื่องที่ยังไม่ใส่</button>`);
+  else if ((!n || edit) && old) old.remove();
+}
 function recallBox(){
-  const its = Q.lines.filter(l=>l.k!=null&&l.rc).map(l=>l.rc); if(!its.length) return `<div class="linkbox"><b>QN Type: Recall</b> ยังไม่ได้เลือกเครื่อง ${edit?`<button class="btn vio" id="bMoreRc">+ เพิ่มเครื่องจาก Recall</button>`:""}</div>`;
+  const its = Q.lines.filter(l=>l.k!=null&&l.rc).map(l=>l.rc);
+  const extra = leftRecallHtml();
+  if(!its.length) return `<div class="linkbox"><b>QN Type: Recall</b> ยังไม่ได้เลือกเครื่อง ${extra} ${edit?`<button class="btn vio" data-rc-open>+ เพิ่มเครื่องจาก Recall</button>`:""}</div>`;
   const dues = its.map(x=>x.due).filter(Boolean).sort();
   return `<div class="linkbox"><b>เชื่อมกับ Recall</b><span>เครื่อง ${its.length}</span><span>RN เดิม: ${esc([...new Set(its.map(x=>x.rn).filter(Boolean))].join(", "))}</span>
-    <span>QN เดิม: ${esc([...new Set(its.map(x=>x.oldqn).filter(Boolean))].join(", "))}</span><span>Due ${fmtD(dues[0])} – ${fmtD(dues[dues.length-1])}</span>
-    ${edit?`<button class="btn vio" id="bMoreRc">+ เพิ่มเครื่องจาก Recall</button>`:""}</div>`;
+    <span>QN เดิม: ${esc([...new Set(its.map(x=>x.oldqn).filter(Boolean))].join(", "))}</span><span>ครบกำหนดสอบเทียบ ${fmtD(dues[0])} – ${fmtD(dues[dues.length-1])}</span>
+    ${extra}${edit?`<button class="btn vio" data-rc-open>+ เพิ่มเครื่องจาก Recall</button>`:""}</div>`;
 }
-document.addEventListener("click", e=>{ if(e.target.id==="bMoreRc"){ readForm(); openRecall(); } });
+document.addEventListener("click", e=>{ if(e.target.closest("[data-rc-open]")){ readForm(); openRecall(); } });
 async function openRecall(){
   let xs;
   busy(true);
@@ -314,16 +346,16 @@ async function openRecall(){
   catch(e) { toast(e.message); return; } finally { busy(false); }
   const inQ = new Set(Q.lines.filter(l=>l.k!=null).map(l=>+l.k));
   showModal(`<h3>เลือกเครื่องที่ครบกำหนดจาก Recall · ${esc(Q.cust)}</h3>`, `<div class="mcont"><div class="hint">ระบบจะเติม <b>Description + Cal. ID, Manufacturer, Model, Serial, ราคาครั้งก่อน</b> และตั้ง Quote By ตาม Sale ที่ดูแลเครื่อง</div>
-    ${xs.length?`<div class="tw" style="max-height:420px"><table class="t"><thead><tr><th><input type="checkbox" id="rAll"></th><th>Cal. ID</th><th>Description</th><th>Manuf.</th><th>Model</th><th>Serial</th><th>Due</th><th>สถานะ</th><th>RN เดิม</th><th>QN เดิม</th><th class="r">ราคาครั้งก่อน</th></tr></thead><tbody>
-    ${xs.map((x,i)=>{ const u = x.inQn && x.inQn!==Q.no ? x.inQn : "", mine = inQ.has(x.id), d=days(ASOF,x.due), dis=u||mine;
+    ${xs.length?`<div class="tw" style="max-height:420px"><table class="t"><thead><tr><th><input type="checkbox" id="rAll" ${edit?"":"disabled"}></th><th>Cal. ID</th><th>Description</th><th>Manuf.</th><th>Model</th><th>Serial</th><th>Due</th><th>สถานะ</th><th>RN เดิม</th><th>QN เดิม</th><th class="r">ราคาครั้งก่อน</th></tr></thead><tbody>
+    ${xs.map((x,i)=>{ const u = x.inQn && x.inQn!==Q.no ? x.inQn : "", mine = inQ.has(+x.id), d=days(ASOF,x.due), dis=u||mine||!edit;
       return `<tr><td><input type="checkbox" data-k="${i}" ${dis?"disabled":""} ${mine?"checked":""}></td><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc)}</td><td>${esc(x.manuf)}</td><td>${esc(x.model)}</td><td>${esc(x.sn)}</td><td>${fmtD(x.due)}</td>
       <td>${u?`<span class="badge src-R">อยู่ใน ${esc(u)}</span>`:mine?'<span class="badge s-PO">อยู่ในใบนี้</span>':d<0?`<span class="badge s-LOST">เกิน ${-d} วัน</span>`:`<span class="badge s-WAIT">อีก ${d} วัน</span>`}</td><td>${esc(x.rn)}</td><td>${esc(x.oldqn)}</td><td class="r">${fmtM(x.price)}</td></tr>`; }).join("")}</tbody></table></div>`
       : `<div class="empty">ลูกค้ารายนี้ไม่มีเครื่องที่ครบกำหนดในช่วง -180 ถึง +120 วัน</div>`}</div>
-    <div class="mfoot"><span id="rSum" style="color:var(--muted)"></span><span class="sp"></span><button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="rOk">เพิ่มรายการ</button></div>`);
+    <div class="mfoot"><span id="rSum" style="color:var(--muted)"></span><span class="sp"></span>${edit?"":`<span style="color:var(--muted)">กด Edit ก่อน จึงจะเพิ่มเครื่องลงใบนี้</span>`}<button class="btn" data-close>ปิด</button>${edit?`<button class="btn primary" id="rOk">เพิ่มรายการ</button>`:""}</div>`);
   const picked = ()=>[...document.querySelectorAll("#mBody input[data-k]:checked:not(:disabled)")].map(e=>xs[+e.dataset.k]);
   const sum=()=>{ const c=picked(); $("rSum").textContent=c.length?`เลือก ${c.length} เครื่อง · ${fmtM(c.reduce((s,x)=>s+x.price,0))} บาท`:""; };
   $("mBody").onchange = e=>{ if(e.target.id==="rAll") document.querySelectorAll("#mBody input[data-k]:not(:disabled)").forEach(c=>c.checked=e.target.checked); sum(); };
-  $("rOk").onclick = ()=>{ const c=picked();
+  if ($("rOk")) $("rOk").onclick = ()=>{ const c=picked();
     if(!c.length){ closeModal(); if(!Q.lines.some(l=>l.k!=null)){ Q.recall=false; render(); } return; }
     Q.recall=true; Q.lines = Q.lines.concat(c.map(x=>blankLine({k:x.id, rc:{calid:x.calid, due:x.due, rn:x.rn, oldqn:x.oldqn}, desc:(x.desc+"  "+x.calid).trim(), manuf:x.manuf, model:x.model, sn:x.sn, up:r2(x.price), last:r2(x.price)})));
     const cnt={}; c.forEach(x=>{ if(x.sale) cnt[x.sale]=(cnt[x.sale]||0)+1; }); const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]; if(top) Q.quoteBy=top;

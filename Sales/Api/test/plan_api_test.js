@@ -6,7 +6,7 @@ const USER = 'API Test';
 const SKU = 'SKU-PLAN';
 const SUP = 'SUP-PLAN';
 const COURSE = 'TR-PLAN';
-let pass = 0, fail = 0, qn = null, classNo = null, productId = null;
+let pass = 0, fail = 0, qn = null, classNo = null, productId = null, growth = null;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
 async function call(path, body) {
@@ -28,6 +28,22 @@ async function call(path, body) {
       } catch (e) { /* ลบไปแล้ว */ }
     }
     await p.request().input('c', sql.VarChar(20), COURSE).query(`
+      DELETE e FROM dbo.Tr_Evaluation e
+        JOIN dbo.Tr_Attendee a ON a.AttendeeId = e.AttendeeId
+        JOIN dbo.Tr_Registration g ON g.RegId = a.RegId
+        JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+        JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+       WHERE co.CourseCode = @c;
+      DELETE f FROM dbo.Tr_LeadFollow f
+       WHERE f.CourseId IN (SELECT CourseId FROM dbo.Tr_Course WHERE CourseCode = @c)
+          OR f.CustomerId IN (
+            SELECT g.CustomerId FROM dbo.Tr_Registration g
+            JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+            JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+            WHERE co.CourseCode = @c);
+      UPDATE dbo.Tr_Course SET NextCourseId = NULL, PrereqCourseId = NULL WHERE CourseCode = @c;
+      UPDATE c SET NextCourseId = NULL FROM dbo.Tr_Course c JOIN dbo.Tr_Course x ON x.CourseId = c.NextCourseId WHERE x.CourseCode = @c;
+      UPDATE c SET PrereqCourseId = NULL FROM dbo.Tr_Course c JOIN dbo.Tr_Course x ON x.CourseId = c.PrereqCourseId WHERE x.CourseCode = @c;
       DELETE a FROM dbo.Tr_Attendee a
         JOIN dbo.Tr_Registration g ON g.RegId = a.RegId
         JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
@@ -38,14 +54,19 @@ async function call(path, body) {
         JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
        WHERE co.CourseCode = @c;
       DELETE c FROM dbo.Tr_Class c JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId WHERE co.CourseCode = @c;
+      DELETE tc FROM dbo.Tr_TrainerCourse tc JOIN dbo.Tr_Course co ON co.CourseId = tc.CourseId WHERE co.CourseCode = @c;
       DELETE dbo.Tr_Course WHERE CourseCode = @c;`);
-    await p.request().input('t', sql.NVarChar(150), 'วิทยากรทดสอบแผน').query(`DELETE dbo.Tr_Trainer WHERE TrainerName = @t`);
+    await p.request().input('t', sql.NVarChar(150), 'วิทยากรทดสอบแผน').query(`
+      DELETE q FROM dbo.Tr_TrainerQualification q JOIN dbo.Tr_Trainer t ON t.TrainerId = q.TrainerId WHERE t.TrainerName = @t;
+      DELETE c FROM dbo.Tr_TrainerCourse c JOIN dbo.Tr_Trainer t ON t.TrainerId = c.TrainerId WHERE t.TrainerName = @t;
+      DELETE dbo.Tr_Trainer WHERE TrainerName = @t;`);
     const prod = (await p.request().input('s', sql.VarChar(20), SKU).query(`SELECT ProductId FROM dbo.Pd_Product WHERE Sku = @s`)).recordset[0];
     const id = prod && prod.ProductId;
     if (id) {
       await p.request().input('id', sql.Int, id).input('sup', sql.VarChar(10), SUP).query(`
         DELETE dbo.Pd_GpApproval WHERE ProductId = @id;
         DELETE dbo.Pd_ReorderFollow WHERE ProductId = @id;
+        DELETE rc FROM dbo.Pd_PoReceipt rc JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
          WHERE l.ProductId = @id OR h.SupplierCode = @sup;
         DELETE dbo.Pd_PurchaseOrder WHERE SupplierCode = @sup;
@@ -54,6 +75,7 @@ async function call(path, body) {
         DELETE dbo.Pd_Product WHERE ProductId = @id;`);
     } else {
       await p.request().input('sup', sql.VarChar(10), SUP).query(`
+        DELETE rc FROM dbo.Pd_PoReceipt rc JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE dbo.Pd_PurchaseOrder WHERE SupplierCode = @sup;`);
     }
@@ -85,20 +107,56 @@ async function call(path, body) {
 
     r = await call('/api/training/course', { code: COURSE, name: 'หลักสูตรทดสอบแผน', hours: 6, publicPrice: 1000, inhousePrice: 8000, seats: 10 });
     ok(r.status === 200 && r.body.code === COURSE, 'สร้างหลักสูตร', r.body);
-    r = await call('/api/training/trainer', { name: 'วิทยากรทดสอบแผน' });
+    const courseId = (await call('/api/training/data')).body.courses.find(c => c.code === COURSE).id;
+    r = await call('/api/training/trainer', { name: 'วิทยากรทดสอบแผน', type: 'E', phone: '0812345678', email: 'trainer@example.com', fee: 6000, expertise: 'ไฟฟ้า', courses: [courseId], quals: [{ name: 'ใบรับรองทดสอบ', evidence: 'CERT-1', expire: '2020-01-01' }] });
     const trainerId = r.body.id;
-    ok(r.status === 200 && trainerId, 'เพิ่มวิทยากร', r.body);
+    const saved = (await call('/api/training/data')).body.trainers.find(t => t.id === trainerId);
+    ok(r.status === 200 && saved && saved.type === 'E' && saved.fee === 6000 && saved.courses.some(c => c.id === courseId) && saved.quals[0].name === 'ใบรับรองทดสอบ' && saved.quals[0].expire === '2020-01-01', 'ลงทะเบียนวิทยากร', saved);
     const today = new Date().toISOString().slice(0, 10);
     r = await call('/api/training/class', { courseId: (await call('/api/training/data')).body.courses.find(c => c.code === COURSE).id, type: 'P', start: today, seats: 10, trainerId });
     classNo = r.body.no;
     ok(r.status === 200 && classNo, 'เปิดรุ่น', r.body);
+    const opened = (await call('/api/training/data')).body.classes.find(c => c.no === classNo);
+    ok(opened && opened.warns.some(w => w.type === 'QUAL_EXPIRED'), 'เตือนคุณสมบัติวิทยากรหมดอายุ', opened && opened.warns);
     r = await call('/api/training/register', { classNo, customer: String(cid).slice(0, 20), names: [{ name: 'ผู้เข้าทดสอบ' }] });
     ok(r.status === 200 && r.body.id, 'ลงทะเบียน', r.body);
     const att = (await call('/api/training/data')).body.attendees.find(a => a.classNo === classNo);
     r = await call('/api/training/result', { id: att.id, attended: true, score: 80 });
     ok(r.status === 200, 'บันทึกผลอบรม', r.body);
+    r = await call('/api/training/results', { classNo, rows: [{ id: att.id, attended: '1', score: 80, position: 'วิศวกร' }] });
+    ok(r.status === 200, 'บันทึกผลทั้งรุ่น', r.body);
     r = await call('/api/training/certificates', { classNo });
     ok(r.status === 200 && r.body.certs.length === 1, 'ออกใบประกาศ', r.body);
+    const done = await call('/api/training/data');
+    const person = done.body.attendees.find(a => a.classNo === classNo);
+    ok(person && person.position === 'วิศวกร' && person.certSt === 'VALID' && person.cert, 'ผู้เรียนมีใบประกาศใช้ได้', person);
+    ok(done.body.unpaid.some(g => g.classNo === classNo), 'รุ่นที่จบแล้วยังค้างชำระ', done.body.unpaid);
+    r = await call('/api/training/pay', { id: done.body.regs.find(g => g.classNo === classNo).id, status: 'PAID' });
+    ok(r.status === 200, 'บันทึกรับเงินแล้ว', r.body);
+    r = await call('/api/training/class-cost', { classNo, trainer: 1000, venue: 500, food: 100, doc: 50, other: 0 });
+    ok(r.status === 200, 'บันทึกต้นทุนรุ่น', r.body);
+    r = await call('/api/training/evaluation', { id: att.id, content: 5, trainer: 4, venue: 3, interest: 'IH', comment: 'ทดสอบ' });
+    ok(r.status === 200, 'บันทึกแบบประเมิน', r.body);
+    const after = await call('/api/training/data');
+    const lead = after.body.leads.find(l => l.type === 'D' && l.cid === String(cid).slice(0, 20));
+    ok(!!lead, 'ลูกค้าเป้าหมายกลุ่ม D', after.body.leads.filter(l => l.type === 'D'));
+    ok(!after.body.unpaid.some(g => g.classNo === classNo), 'ค้างชำระหายหลังรับเงิน', after.body.unpaid);
+    const priced = after.body.classes.find(c => c.no === classNo);
+    ok(priced && priced.profit === -650, 'กำไรหลังหักต้นทุน', priced && priced.profit);
+    if (lead) {
+      r = await call('/api/training/lead', { type: 'D', customer: lead.cid, courseId: lead.courseId, status: 'C', note: 'ทดสอบ' });
+      ok(r.status === 200, 'บันทึกติดตามเป้าหมาย', r.body);
+    } else ok(false, 'บันทึกติดตามเป้าหมาย', 'ไม่มีกลุ่ม D');
+    const year = new Date().getFullYear();
+    growth = (await call('/api/training/targets?year=' + year)).body.pct;
+    r = await call('/api/training/target', { pct: 12 });
+    const grew = await call('/api/training/targets?year=' + year);
+    ok(r.status === 200 && grew.body.pct === 12 && Array.isArray(grew.body.months), 'เป้าทีมอบรม', grew.body.pct);
+    await call('/api/training/target', { pct: growth });
+    growth = null;
+    r = await call('/api/training/course', { code: COURSE, name: 'หลักสูตรทดสอบแผน', hours: 6, publicPrice: 1000, inhousePrice: 8000, seats: 10, category: 4, validYears: 2, nextId: null });
+    const co = (await call('/api/training/data')).body.courses.find(c => c.code === COURSE);
+    ok(r.status === 200 && co && co.category === 4 && co.validYears === 2 && co.categoryName === 'ไฟฟ้า' && co.nextId == null, 'หลักสูตรมีหมวดและอายุใบประกาศ', co);
 
     r = await call('/api/product/supplier', { code: SUP, name: 'ผู้ขายทดสอบแผน', lead: 7 });
     ok(r.status === 200, 'สร้างผู้ขาย', r.body);
@@ -126,6 +184,7 @@ async function call(path, body) {
   } catch (e) {
     ok(false, 'ข้อผิดพลาดระหว่างทดสอบ', e.message);
   } finally {
+    if (growth != null) { try { await call('/api/training/target', { pct: growth }); } catch (e) { /* คืนค่าเป้าเดิม */ } }
     await wipe();
     const left = (await p.request().input('s', sql.VarChar(20), SKU).query(`SELECT n = COUNT(*) FROM dbo.Pd_Product WHERE Sku = @s`)).recordset[0].n;
     const course = (await p.request().input('c', sql.VarChar(20), COURSE).query(`SELECT n = COUNT(*) FROM dbo.Tr_Course WHERE CourseCode = @c`)).recordset[0].n;

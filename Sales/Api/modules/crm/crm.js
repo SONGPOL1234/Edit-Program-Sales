@@ -1,5 +1,5 @@
-/* CRM ขาย : ภาพรวม, งานของฉัน, ลูกค้า, งานซ่อม, ไปป์ไลน์ KPI
-   อ่านจากใบเสนอราคา ทะเบียนลูกค้า และวิว KPI  ใบซ่อมสร้างผ่าน sp_Qt_Save (ชนิด Repair) */
+/* CRM ขาย : ภาพรวม, งานของฉัน, ลูกค้า, ไปป์ไลน์ KPI
+   อ่านจากใบเสนอราคา ทะเบียนลูกค้า และวิว KPI  งานซ่อมอยู่ที่โมดูล repair */
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
@@ -49,6 +49,8 @@ router.get('/my-work', wrap(async (req, res) => {
     SELECT TOP (200) q.QNNo, q.CustomerID, q.CustomerName, q.QuotationType, q.QStatus, s.StatusText,
            q.ControlBy, q.ReferSaleName, Due = CONVERT(CHAR(10), q.DueDate, 23), q.QuoPrice,
            NextFollow = CONVERT(CHAR(10), f.NextFollowDate, 23),
+           ValidTo = CONVERT(CHAR(10), CASE WHEN q.QStatus IN ('WAIT_PO','PARTIAL_PO') THEN COALESCE(q.DueDate, DATEADD(DAY, 30, q.SubmitDate)) END, 23),
+           ValidEst = CASE WHEN q.DueDate IS NULL THEN 1 ELSE 0 END,
            Mine = CASE WHEN @User IS NOT NULL AND q.ReferSaleName = @User AND ISNULL(q.ControlBy, N'') <> @User THEN 'REFER' ELSE 'OWN' END
     FROM dbo.Qt_Quotation q
     JOIN dbo.Qt_Status s ON s.QStatus = q.QStatus
@@ -87,6 +89,19 @@ router.get('/my-work', wrap(async (req, res) => {
       WHERE x.Why IS NOT NULL
       ORDER BY x.WhenDate
     ) qdue
+    UNION ALL
+    /* ราคาใกล้หมดอายุ (7 วัน) หรือหมดอายุไม่เกิน 30 วัน แต่ยังไม่ได้ PO : วันยืนราคา = Due Date หรือวันส่ง + 30 วัน */
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      SELECT TOP (80) Kind = 'QUOTE', WhenDate = v.ValidTo, Title = q.QNNo, Who = q.CustomerName,
+             Ref = CASE WHEN v.ValidTo < @today THEN N'ราคาหมดอายุแล้ว ยังไม่ได้ PO'
+                        ELSE N'ราคาจะหมดอายุใน ' + CONVERT(NVARCHAR(10), DATEDIFF(DAY, @today, v.ValidTo)) + N' วัน' END,
+             Sale = q.ControlBy
+      FROM dbo.Qt_Quotation q
+      CROSS APPLY (SELECT ValidTo = COALESCE(q.DueDate, DATEADD(DAY, 30, q.SubmitDate))) v
+      WHERE q.QStatus IN ('WAIT_PO','PARTIAL_PO') AND v.ValidTo BETWEEN DATEADD(DAY, -30, @today) AND DATEADD(DAY, 7, @today)
+        AND (@User IS NULL OR q.ControlBy = @User OR q.ReferSaleName = @User)
+      ORDER BY v.ValidTo
+    ) vdue
     UNION ALL
     SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
       SELECT TOP (80) Kind = 'RECALL', WhenDate = l.DueDate, Title = l.CalID, Who = l.EndUserName, Ref = N'เลยกำหนดสอบเทียบ', Sale = l.SaleName
@@ -143,6 +158,7 @@ router.get('/my-work', wrap(async (req, res) => {
       no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), type: t(r.QuotationType),
       st: t(r.QStatus), stText: t(r.StatusText), sale: t(r.ControlBy), refer: t(r.ReferSaleName),
       mine: t(r.Mine), due: d(r.Due), amount: n(r.QuoPrice), next: d(r.NextFollow),
+      valid: d(r.ValidTo), validEst: !!r.ValidEst,
     })),
     training: q.recordsets[1].map(r => ({
       classNo: t(r.ClassNo), course: t(r.CourseName), cid: t(r.CustomerId),
@@ -331,12 +347,16 @@ router.get('/customer', wrap(async (req, res) => {
     JOIN dbo.Pd_Product pr ON pr.ProductId = s.ProductId
     WHERE s.CustomerId = @Cid
     ORDER BY s.InvoiceDate DESC;
-    SELECT TOP (20) g.ClassNo, co.CourseName, StartDate = CONVERT(CHAR(10), c.StartDate, 23), g.Amount, g.ReferSaleName
-    FROM dbo.Tr_Registration g
+    SELECT TOP (40) x.FullName, x.Position, co.CourseName, c.ClassNo,
+           StartDate = CONVERT(CHAR(10), c.StartDate, 23), x.Score, x.CertNo,
+           Expire = CONVERT(CHAR(10), x.CertExpireDate, 23), st.CertStatus
+    FROM dbo.Tr_Attendee x
+    JOIN dbo.Tr_Registration g ON g.RegId = x.RegId
     JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
     JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
-    WHERE g.CustomerId = @Cid
-    ORDER BY c.StartDate DESC;
+    JOIN dbo.v_Tr_CertStatus st ON st.AttendeeId = x.AttendeeId
+    WHERE g.CustomerId = @Cid AND c.Status <> 'CANCEL'
+    ORDER BY c.StartDate DESC, x.AttendeeId;
     SELECT i.Section, i.LabelTH, r.Note
     FROM dbo.Cus_Request r
     JOIN dbo.Cus_Party p ON p.PartyID = r.PartyID
@@ -375,48 +395,16 @@ router.get('/customer', wrap(async (req, res) => {
     invoices: q.recordsets[2].map(r => ({ no: t(r.InvoiceNo), date: d(r.InvoiceDate), amount: Math.round(n(r.Amount) * 100) / 100, paid: n(r.Paid), items: n(r.Items) })),
     contacts: q.recordsets[3].map(r => ({ name: t(r.ContactName), position: t(r.Position), phone: t(r.Phone), email: t(r.Email) })),
     products: q.recordsets[4].map(r => ({ no: t(r.InvoiceNo), date: d(r.InvoiceDate), sku: t(r.Sku), name: t(r.ProductName), qty: n(r.Qty), amount: Math.round(n(r.Amount) * 100) / 100 })),
-    training: q.recordsets[5].map(r => ({ classNo: t(r.ClassNo), course: t(r.CourseName), start: d(r.StartDate), amount: Math.round(n(r.Amount) * 100) / 100, refer: t(r.ReferSaleName) })),
+    training: q.recordsets[5].map(r => ({
+      name: t(r.FullName), position: t(r.Position), course: t(r.CourseName), classNo: t(r.ClassNo), start: d(r.StartDate),
+      score: r.Score == null ? null : n(r.Score), cert: t(r.CertNo), expire: d(r.Expire), certStatus: t(r.CertStatus),
+    })),
     requests: (q.recordsets[6] || []).map(r => ({ section: t(r.Section), label: t(r.LabelTH), note: t(r.Note) || '' })),
     instruments: (q.recordsets[7] || []).map(r => ({ calid: t(r.CalID), due: d(r.Due), desc: t(r.Description), st: t(r.RecallStatus) })),
     csat: q.recordsets[8][0] ? { date: d(q.recordsets[8][0].SurveyDate), score: n(q.recordsets[8][0].ScoreOverall), comment: t(q.recordsets[8][0].Comment) || '' } : null,
     complaints: (q.recordsets[9] || []).map(r => ({ id: n(r.ComplaintID), status: t(r.Status), category: t(r.CategoryText), text: t(r.Description) })),
     agents: (q.recordsets[10] || []).map(r => ({ no: t(r.CustomerNo), name: t(r.AccountName), via: t(r.NotifyVia) })),
   });
-}));
-
-router.get('/repair', wrap(async (req, res) => {
-  const q = await (await pool()).request().query(`
-    SET NOCOUNT ON;
-    SELECT TOP (400) q.QNNo, q.CustomerID, q.CustomerName, q.QStatus, s.StatusText, q.Subject, q.QuoPrice, q.ControlBy,
-           Due = CONVERT(CHAR(10), q.DueDate, 23), q.PONo, Inq = CONVERT(CHAR(10), q.InquiryDate, 23),
-           Shop = g.Stage, ShopNote = g.Note
-    FROM dbo.Qt_Quotation q
-    JOIN dbo.Qt_Status s ON s.QStatus = q.QStatus
-    LEFT JOIN dbo.Qt_RepairStage g ON g.QNNo = q.QNNo
-    WHERE q.QuotationType = N'Repair'
-    ORDER BY q.InquiryDate DESC, q.QNNo DESC;
-  `);
-  res.json({
-    rows: q.recordset.map(r => ({
-      no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), st: t(r.QStatus), stText: t(r.StatusText),
-      subject: t(r.Subject), amount: n(r.QuoPrice), sale: t(r.ControlBy), due: d(r.Due), po: t(r.PONo), inq: d(r.Inq),
-      shop: t(r.Shop), shopNote: t(r.ShopNote),
-    })),
-  });
-}));
-
-const SHOP = ['RECV', 'PART', 'DONE', 'BACK', 'BILL'];
-router.post('/repair-stage', wrap(async (req, res) => {
-  const no = str(req.body && req.body.no, 30) || bad('กรุณาระบุเลข QN');
-  const stage = str(req.body.stage, 10);
-  if (!SHOP.includes(stage)) bad('สถานะงานซ่อมไม่ถูกต้อง');
-  await (await pool()).request()
-    .input('QNNo', sql.NVarChar(30), no)
-    .input('Stage', sql.VarChar(10), stage)
-    .input('Note', sql.NVarChar(400), str(req.body.note, 400))
-    .input('UserName', sql.NVarChar(100), userOf(req))
-    .execute('dbo.sp_Qt_SetRepairStage');
-  res.json({ ok: true });
 }));
 
 router.get('/kpi', wrap(async (req, res) => {

@@ -689,6 +689,10 @@ BEGIN
         EXEC sys.sp_executesql N'DELETE dbo.Kpi_QuotationBizSplit WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
     IF OBJECT_ID('dbo.Qt_ContractReview') IS NOT NULL
         EXEC sys.sp_executesql N'DELETE dbo.Qt_ContractReview WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
+    IF OBJECT_ID('dbo.Qt_RepairStageLog') IS NOT NULL
+        EXEC sys.sp_executesql N'DELETE dbo.Qt_RepairStageLog WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
+    IF OBJECT_ID('dbo.Qt_RepairSend') IS NOT NULL
+        EXEC sys.sp_executesql N'DELETE dbo.Qt_RepairSend WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
     IF OBJECT_ID('dbo.Qt_RepairStage') IS NOT NULL
         EXEC sys.sp_executesql N'DELETE dbo.Qt_RepairStage WHERE QNNo = @no', N'@no NVARCHAR(30)', @no = @QNNo;
     DELETE dbo.Qt_Quotation WHERE QNNo = @QNNo;
@@ -758,7 +762,7 @@ GO
 */
 
 /* สถานะงานซ่อมที่ฝ่ายขายบันทึก : รับเครื่อง รออะไหล่ ซ่อมเสร็จ ส่งคืน วางบิล
-   ไม่มีแถว = ยังไม่รับเครื่อง  โต๊ะช่างไม่อยู่ในตารางนี้ */
+   ไม่มีแถว = ยังไม่รับเครื่อง  Tech = ช่างที่รับคิว  Qt_RepairStageLog เก็บทุกครั้งที่เปลี่ยน */
 IF OBJECT_ID('dbo.Qt_RepairStage') IS NULL
 CREATE TABLE dbo.Qt_RepairStage (
     QNNo      NVARCHAR(30) NOT NULL PRIMARY KEY REFERENCES dbo.Qt_Quotation(QNNo),
@@ -768,17 +772,84 @@ CREATE TABLE dbo.Qt_RepairStage (
     UpdatedAt DATETIME2(0) NOT NULL DEFAULT SYSDATETIME()
 );
 GO
+IF COL_LENGTH('dbo.Qt_RepairStage', 'Tech') IS NULL
+    ALTER TABLE dbo.Qt_RepairStage ADD Tech NVARCHAR(100) NULL;
+GO
+IF OBJECT_ID('dbo.Qt_RepairStageLog') IS NULL
+CREATE TABLE dbo.Qt_RepairStageLog (
+    LogId     INT IDENTITY(1,1) PRIMARY KEY,
+    QNNo      NVARCHAR(30) NOT NULL REFERENCES dbo.Qt_Quotation(QNNo),
+    Stage     VARCHAR(10)  NOT NULL,
+    Note      NVARCHAR(400) NULL,
+    Tech      NVARCHAR(100) NULL,
+    UpdatedBy NVARCHAR(100) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL DEFAULT SYSDATETIME()
+);
+GO
 CREATE OR ALTER PROCEDURE dbo.sp_Qt_SetRepairStage
-    @QNNo NVARCHAR(30), @Stage VARCHAR(10), @Note NVARCHAR(400) = NULL, @UserName NVARCHAR(100) = NULL
+    @QNNo NVARCHAR(30), @Stage VARCHAR(10), @Note NVARCHAR(400) = NULL, @UserName NVARCHAR(100) = NULL,
+    @Tech NVARCHAR(100) = NULL, @SetTech BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @Stage NOT IN ('RECV','PART','DONE','BACK','BILL') THROW 50420, N'สถานะงานซ่อมไม่ถูกต้อง', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo AND QuotationType = N'Repair')
         THROW 50421, N'ตั้งสถานะซ่อมได้เฉพาะใบเสนอราคาชนิด Repair', 1;
+    DECLARE @who NVARCHAR(100) = CASE WHEN @SetTech = 1 THEN NULLIF(LTRIM(@Tech), N'') ELSE NULL END;
     MERGE dbo.Qt_RepairStage AS t
     USING (SELECT @QNNo QNNo) AS s ON t.QNNo = s.QNNo
-    WHEN MATCHED THEN UPDATE SET Stage = @Stage, Note = @Note, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME()
-    WHEN NOT MATCHED THEN INSERT (QNNo, Stage, Note, UpdatedBy) VALUES (@QNNo, @Stage, @Note, @UserName);
+    WHEN MATCHED THEN UPDATE SET Stage = @Stage, Note = @Note, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME(),
+        Tech = CASE WHEN @SetTech = 1 THEN @who ELSE t.Tech END
+    WHEN NOT MATCHED THEN INSERT (QNNo, Stage, Note, Tech, UpdatedBy) VALUES (@QNNo, @Stage, @Note, @who, @UserName);
+    INSERT dbo.Qt_RepairStageLog (QNNo, Stage, Note, Tech, UpdatedBy)
+    SELECT @QNNo, @Stage, @Note, Tech, @UserName FROM dbo.Qt_RepairStage WHERE QNNo = @QNNo;
+END;
+GO
+/* ส่งเครื่องให้ผู้รับเหมา : ผู้ขายในทะเบียนสินค้า  รับคืนแล้ว Status = BACK */
+IF OBJECT_ID('dbo.Qt_RepairSend') IS NULL
+CREATE TABLE dbo.Qt_RepairSend (
+    SendId       INT IDENTITY(1,1) PRIMARY KEY,
+    QNNo         NVARCHAR(30) NOT NULL REFERENCES dbo.Qt_Quotation(QNNo),
+    SupplierCode VARCHAR(10)  NOT NULL REFERENCES dbo.Pd_Supplier(SupplierCode),
+    SentDate     DATE         NOT NULL,
+    Status       VARCHAR(10)  NOT NULL DEFAULT 'SENT' CHECK (Status IN ('WAIT','SENT','REPAIR','READY','BACK')),
+    Note         NVARCHAR(400) NULL,
+    ReceivedDate DATE         NULL,
+    UpdatedBy    NVARCHAR(100) NULL,
+    UpdatedAt    DATETIME2(0) NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_SaveRepairSend
+    @QNNo NVARCHAR(30), @SupplierCode VARCHAR(10), @SentDate DATE = NULL, @Note NVARCHAR(400) = NULL,
+    @UserName NVARCHAR(100) = NULL, @SendId INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo AND QuotationType = N'Repair')
+        THROW 50422, N'ส่งผู้รับเหมาได้เฉพาะใบซ่อม', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Pd_Supplier WHERE SupplierCode = @SupplierCode AND Active = 1)
+        THROW 50423, N'ไม่พบผู้ขาย', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Qt_RepairSend WHERE QNNo = @QNNo AND Status <> 'BACK')
+        THROW 50424, N'ใบนี้มีงานที่ยังไม่รับคืนจากผู้รับเหมา', 1;
+    INSERT dbo.Qt_RepairSend (QNNo, SupplierCode, SentDate, Status, Note, UpdatedBy)
+    VALUES (@QNNo, @SupplierCode, ISNULL(@SentDate, CAST(GETDATE() AS DATE)), 'SENT', NULLIF(LTRIM(@Note), N''), @UserName);
+    SET @SendId = SCOPE_IDENTITY();
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_SetRepairSend
+    @SendId INT, @Status VARCHAR(10), @Note NVARCHAR(400) = NULL, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Status NOT IN ('WAIT','SENT','REPAIR','READY','BACK') THROW 50425, N'สถานะงานผู้รับเหมาไม่ถูกต้อง', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Qt_RepairSend WHERE SendId = @SendId) THROW 50426, N'ไม่พบงานที่ส่งผู้รับเหมา', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Qt_RepairSend WHERE SendId = @SendId AND Status = 'BACK')
+        THROW 50427, N'รับคืนแล้ว แก้สถานะไม่ได้', 1;
+    UPDATE dbo.Qt_RepairSend
+    SET Status = @Status,
+        Note = COALESCE(NULLIF(LTRIM(@Note), N''), Note),
+        ReceivedDate = CASE WHEN @Status = 'BACK' THEN CAST(GETDATE() AS DATE) ELSE ReceivedDate END,
+        UpdatedBy = @UserName, UpdatedAt = SYSDATETIME()
+    WHERE SendId = @SendId;
 END;
 GO

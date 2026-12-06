@@ -20,7 +20,7 @@ let D = { products: [], moves: [], sales: [], categories: [] };
 ListView.tabs("tabs");
 const stock = ListView($("stockList"), {
   search: { ph: "SKU ชื่อ ยี่ห้อ รุ่น", keys: ["sku", "name", "brand", "model"] },
-  selects: [{ k: "category", label: "หมวด", all: "ทุกหมวด" }, { k: "brand", label: "ยี่ห้อ", all: "ทุกยี่ห้อ" }],
+  selects: [{ k: "category", label: "หมวด", all: "ทุกหมวด" }, { k: "supplierName", label: "ผู้ขาย", all: "ทุกผู้ขาย" }, { k: "brand", label: "ยี่ห้อ", all: "ทุกยี่ห้อ" }],
   chips: { k: "st", label: "สต็อก", tones: ST },
   kpis: [
     { l: "มูลค่าสต็อก (ทุน)", tone: "brand", v: val, money: true },
@@ -59,24 +59,74 @@ const sold = ListView($("soldList"), {
     { k: "total", t: "ยอด", type: "money" }, { k: "sale", t: "Sale" }],
   title: "ขายสินค้า", unit: "บรรทัด", sum: "total", csvName: "Product_Sales", empty: "ยังไม่มีการขาย", sort: { k: "date", desc: true },
 });
+const MO = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+function ymdShift(iso, days) {
+  const [y, m, d] = String(iso || "").split("-").map(Number);
+  const dt = new Date(y || 2000, (m || 1) - 1, d || 1);
+  dt.setDate(dt.getDate() + days);
+  return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+}
+function monthKeys(iso) {
+  const [y, m] = String(iso || "").split("-").map(Number);
+  const out = [];
+  for (let i = 11; i >= 0; i--) {
+    const dt = new Date(y || 2000, (m || 1) - 1 - i, 1);
+    out.push(dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0"));
+  }
+  return out;
+}
+function hbars(rows) {
+  if (!rows.length) return `<p class="note">ยังไม่มีข้อมูล</p>`;
+  const max = Math.max(1, ...rows.map(r => r.v));
+  return rows.map(r => `<div class="hbar"><span>${esc(r.t)}</span><span class="track"><i style="width:${Math.max(0, r.v) / max * 100}%"></i></span><b>${fmtM(r.v)}</b></div>`).join("");
+}
+function renderOv() {
+  const keys = monthKeys(D.asof);
+  const by = new Map((D.months || []).map(m => [m.ym, m]));
+  const series = keys.map(k => by.get(k) || { sales: 0, gp: 0 });
+  const max = Math.max(1, ...series.map(m => Math.max(m.sales, Math.max(0, m.gp))));
+  const bars = keys.map((k, i) => {
+    const m = series[i];
+    const sh = Math.max(0, m.sales) / max * 100, gh = Math.max(0, m.gp) / max * 100;
+    const label = MO[(+k.slice(5)) - 1] || k;
+    return `<div class="b" title="${esc(k)} ขาย ${fmtM(m.sales)} กำไร ${fmtM(m.gp)}"><div class="pair"><span class="sl" style="height:${sh}%"></span><span class="gp" style="height:${gh}%"></span></div><div class="m">${label}</div></div>`;
+  }).join("");
+  const cats = new Map();
+  for (const p of D.products) cats.set(p.category, (cats.get(p.category) || 0) + p.onHand * p.cost);
+  const catRows = [...cats.entries()].map(([t, v]) => ({ t, v })).sort((a, b) => b.v - a.v);
+  const top = (D.top || []).map(x => ({ t: x.sku + " " + x.name, v: x.amt }));
+  const cut = ymdShift(D.asof, -180);
+  const slow = D.products.filter(p => p.onHand > 0 && (!p.lastSale || p.lastSale < cut))
+    .sort((a, b) => b.onHand * b.cost - a.onHand * a.cost).slice(0, 12);
+  const slowHtml = slow.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>SKU</th><th>สินค้า</th><th>ขายล่าสุด</th><th class="r">คงเหลือ</th><th class="r">มูลค่าทุน</th></tr></thead><tbody>${slow.map(p => `<tr><td>${esc(p.sku)}</td><td class="wrap">${esc(p.name)}</td><td>${esc(p.lastSale || "ไม่เคยขาย")}</td><td class="r">${fmt(p.onHand)}</td><td class="r">${fmtM(p.onHand * p.cost)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">ไม่มีสินค้าค้างสต็อกที่ไม่ได้ขายใน 180 วัน</p>`;
+  $("ovBody").innerHTML = `<div class="panel"><div class="lg"><span><i class="sl"></i>ยอดขาย</span><span><i class="gp"></i>กำไรขั้นต้น</span></div><div class="bars">${bars}</div><p class="note">12 เดือนล่าสุด รวมทุกรายการขาย</p></div>
+    <div class="ov"><div class="panel"><h2>ขายดี 12 เดือน</h2>${hbars(top)}</div><div class="panel"><h2>มูลค่าสต็อกตามหมวด</h2>${hbars(catRows)}</div></div>
+    <div class="panel"><h2>สต็อกไม่เคลื่อนไหว</h2><p class="note">คงเหลือมากกว่า 0 และไม่ได้ขายตั้งแต่ ${esc(cut)} หรือไม่เคยขาย</p>${slowHtml}</div>`;
+}
 async function reload() {
   D = await api("data");
-  D.products.forEach(p => { p.st = stockOf(p); });
+  const names = new Map((D.suppliers || []).map(s => [s.code, s.name]));
+  D.products.forEach(p => { p.st = stockOf(p); p.supplierName = names.get(p.supplier) || ""; });
   (D.sales || []).forEach(s => { s.total = Math.round(s.qty * s.price * 100) / 100; });
   $("asof").textContent = "ข้อมูล ณ " + (D.asof || "") + " · " + D.products.length + " รายการ";
   $("cat").innerHTML = D.categories.map(c => `<option value="${c.id}">${esc(c.name)} (GP ขั้นต่ำ ${c.minGp}%)</option>`).join("");
+  $("sup").innerHTML = `<option value="">ไม่ระบุ</option>` + (D.suppliers || []).map(s => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("");
   const opts = D.products.map(p => `<option value="${p.id}">${esc(p.sku)} · ${esc(p.name)}</option>`).join("");
   $("mProd").innerHTML = opts; $("gProd").innerHTML = opts;
+  renderOv();
   stock.set(D.products); hist.set(D.moves); sold.set(D.sales || []);
 }
 function openProduct(p) {
   $("sku").value = p ? p.sku : ""; $("sku").disabled = !!p; $("name").value = p ? p.name : ""; $("brand").value = p ? p.brand || "" : "";
   $("model").value = p ? p.model || "" : ""; $("unit").value = p ? p.unit : "ชิ้น"; $("price").value = p ? p.price : 0; $("rop").value = p ? p.rop : 0;
+  $("cycle").value = p ? p.cycle || 0 : 0;
+  if (p && p.supplier && ![...$("sup").options].some(o => o.value === p.supplier)) $("sup").insertAdjacentHTML("beforeend", `<option value="${esc(p.supplier)}">${esc(p.supplier)}</option>`);
+  $("sup").value = p && p.supplier ? p.supplier : "";
   if (p) $("cat").value = p.categoryId;
   dP.open();
 }
 function openMove(id) { if (id) $("mProd").value = id; ["mDoc", "mCust", "mNote"].forEach(k => { $(k).value = ""; }); $("mQty").value = 1; dM.open(); }
-function openGp(id) { if (id) { $("gProd").value = id; const p = D.products.find(x => x.id === +id); if (p) $("gPrice").value = p.price; } $("gOut").innerHTML = ""; dG.open(); }
+function openGp(id) { if (id) { $("gProd").value = id; const p = D.products.find(x => x.id === +id); if (p) $("gPrice").value = p.price; } $("gDisc").value = 0; $("gOut").innerHTML = ""; dG.open(); }
 $("stockList").addEventListener("click", e => {
   const m = e.target.closest("button[data-mv]"), g = e.target.closest("button[data-gp]");
   if (m) openMove(m.dataset.mv); if (g) openGp(g.dataset.gp);
@@ -85,14 +135,16 @@ async function run(dlg, fn) {
   document.body.classList.add("busy");
   try { await fn(); dlg.close(); await reload(); } catch (e) { dlg.err(e.message); } finally { document.body.classList.remove("busy"); }
 }
-$("bSave").onclick = () => run(dP, () => api("product", { sku: $("sku").value, name: $("name").value, categoryId: +$("cat").value, brand: $("brand").value, model: $("model").value, unit: $("unit").value, price: +$("price").value, rop: +$("rop").value }));
+$("bSave").onclick = () => run(dP, () => api("product", { sku: $("sku").value, name: $("name").value, categoryId: +$("cat").value, brand: $("brand").value, model: $("model").value, unit: $("unit").value, supplier: $("sup").value, cycle: +$("cycle").value, price: +$("price").value, rop: +$("rop").value }));
 $("bIn").onclick = () => run(dM, () => api("receive", { id: +$("mProd").value, qty: +$("mQty").value, cost: +$("mCost").value, doc: $("mDoc").value, note: $("mNote").value }));
 $("bOut").onclick = () => run(dM, async () => { const me = await window.authReady; return api("issue", { id: +$("mProd").value, qty: +$("mQty").value, price: +$("mPrice").value, invoice: $("mDoc").value, customer: $("mCust").value, sale: me.saleName || me.name }); });
 $("bAdj").onclick = () => run(dM, () => api("adjust", { id: +$("mProd").value, qty: +$("mQty").value, note: $("mNote").value }));
 $("bGp").onclick = async () => {
   try {
     dG.err("");
-    const g = await api("gp", { id: +$("gProd").value, price: +$("gPrice").value, qty: +$("gQty").value });
+    const disc = Math.min(100, Math.max(0, +$("gDisc").value || 0));
+    const net = Math.round(+$("gPrice").value * (1 - disc / 100) * 100) / 100;
+    const g = await api("gp", { id: +$("gProd").value, price: net, qty: +$("gQty").value });
     ListView.kpis($("gOut"), [
       { l: "GP", v: g.gp == null ? "-" : g.gp + "%", s: "เกณฑ์ " + g.minGp + "%", tone: g.needApproval ? "danger" : "success" },
       { l: "ทุน", v: g.cost, money: true, tone: "brand" },
@@ -100,7 +152,7 @@ $("bGp").onclick = async () => {
       { l: "พร้อมขาย", v: g.available, s: g.short ? "สต็อกไม่พอ" : "", tone: g.short ? "warning" : "teal" },
     ]);
     $("gOut").insertAdjacentHTML("afterend", "");
-    $("gOut").insertAdjacentHTML("beforeend", `<div class="hint ${g.needApproval ? "danger" : "info"}" style="grid-column:1/-1;margin:0">${g.needApproval ? `<b>ต้องขออนุมัติ</b> เพราะต่ำกว่าเกณฑ์ ส่งคำขอได้ที่ <a href="gp.html">อนุมัติ GP</a>` : "ผ่านเกณฑ์ GP"}</div>`);
+    $("gOut").insertAdjacentHTML("beforeend", `<div class="hint ${g.needApproval ? "danger" : "info"}" style="grid-column:1/-1;margin:0">${disc ? `ราคาสุทธิหลังส่วนลด ${fmtM(net)} · ` : ""}${g.needApproval ? `<b>ต้องขออนุมัติ</b> เพราะต่ำกว่าเกณฑ์ ส่งคำขอได้ที่ <a href="gp.html">อนุมัติ GP</a>` : "ผ่านเกณฑ์ GP"}</div>`);
   } catch (e) { dG.err(e.message); }
 };
 try { await reload(); } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
