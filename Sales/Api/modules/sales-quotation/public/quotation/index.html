@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quotation List</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<style>
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.kpi{cursor:pointer}
+.gridwrap{max-height:calc(100vh - 140px);margin-bottom:0}
+.grid td.cn{white-space:normal;min-width:220px;max-width:340px}
+.grid td.rm{white-space:normal;min-width:140px;max-width:260px;color:var(--muted);font-size:12px}
+.form .auto{font-size:10px;color:var(--vio);margin-left:4px}
+@media (max-width:900px){.form{grid-template-columns:1fr 1fr}.form .w4{grid-column:span 2}}
+.sub th,.sub td{white-space:nowrap}
+.sub td.desc{white-space:normal;min-width:180px}
+.pick th:first-child,.pick td:first-child{width:28px}
+.rcbar{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1.3fr;gap:10px;align-items:end;margin-bottom:10px}
+.logform{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px;background:var(--panel-alt);border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:12px}
+.logform .w2{grid-column:span 2}.logform .w4{grid-column:span 4}
+.letter h2{text-align:center;font-size:17px;margin:6px 0 10px}
+.letter .meta{display:grid;grid-template-columns:1fr 1fr;gap:2px 20px;font-size:12.5px}
+@media print{
+  @page{size:A4;margin:12mm}
+  body > *:not(#printArea){display:none !important}
+  .qf thead{display:table-header-group}
+  .qf tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Quotation List</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation-calibration/">Calibration</a> · <a href="../status/">Status</a></span>
+  <span class="asof" id="asof"></span>
+  <label>ผู้ใช้งาน <select id="uSel"></select></label>
+</header>
+<main>
+  <section class="panel">
+    <div class="filters">
+      <div><label>Customer ID</label><input type="text" id="fCid" placeholder="เช่น CUS00123 (คั่นหลายรหัสด้วย ,)" list="cidList"><datalist id="cidList"></datalist></div>
+      <div style="grid-column:span 2"><label>ชื่อลูกค้า</label><input type="text" id="fCust" placeholder="พิมพ์ชื่อบางส่วน" list="custList"><datalist id="custList"></datalist></div>
+      <div><label>ปี (ตามเลข QN)</label><select id="fYear"></select></div>
+      <div><label>Quotation No.</label><input type="text" id="fQn" placeholder="เช่น QN00123"></div>
+      <div><label>PO No.</label><input type="text" id="fPo"></div>
+      <div><label>RN / Cal. ID / Serial / Cert</label><input type="text" id="fText" placeholder="เช่น RN00133 หรือ PCAL1804"></div>
+      <div><label>Model</label><input type="text" id="fModel" placeholder="เช่น 34401A"></div>
+      <div><label>Manuf.</label><input type="text" id="fManuf" placeholder="เช่น Agilent"></div>
+      <div><label>Control By</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+      <div><label>Type</label><select id="fType"><option value="">ทุกประเภท</option></select></div>
+      <div><label>เดือน Invoice (Inv.)</label><input type="month" id="fInv"></div>
+      <div><label>ที่มา</label><select id="fSrc"><option value="">ทั้งหมด</option><option value="R">สร้างจาก Recall</option><option value="M">สร้างเอง</option></select></div>
+      <div><label>วันที่ส่งใบเสนอราคา ตั้งแต่</label><input type="date" id="fFrom"></div>
+      <div><label>ถึง</label><input type="date" id="fTo"></div>
+    </div>
+    <div style="margin-top:10px"><span class="flabel">สถานะ</span><div class="chk" id="fStatus"></div></div>
+    <div class="quick" id="quick"></div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <div class="toolbar">
+    <button class="btn primary" id="bAdd">＋ เพิ่มใบเสนอราคา</button>
+    <button class="btn vio" id="bRecall">⤵ สร้างจากงาน Recall</button>
+    <button class="btn" id="bImport" title="สร้างใบเสนอราคาจริงจากใบร่างที่ Sale ออกไว้ในหน้า Calibration Recall">นำเข้าร่างจากหน้า Recall (<span id="impN">0</span>)</button>
+    <button class="btn" id="bMail">ตัวอย่างอีเมลแจ้งเตือน Sale</button>
+    <button class="btn" id="bForm">ตั้งค่าแบบฟอร์มใบเสนอราคา</button>
+    <span class="sp"></span>
+    <span class="count" id="count"></span>
+    <button class="btn" id="bInst" title="แทนหน้า Instrument Detail">📋 รายการเครื่องตามรุ่น</button>
+    <button class="btn" id="bExport">Export Excel (CSV)</button>
+  </div>
+
+  <div class="gridwrap">
+    <table class="grid" id="grid">
+      <thead><tr id="ghead"></tr></thead>
+      <tbody id="gbody"></tbody>
+    </table>
+  </div>
+  <div class="more"><button class="btn" id="moreBtn" style="display:none">แสดงเพิ่ม</button></div>
+
+  <div class="note">
+    ข้อมูลจากฐานระบบขาย (ตาราง Qt_Quotation / Qt_QuotationItem และ view ของ Recall) ทุกการบันทึกผ่าน stored procedure และโหลดข้อมูลใหม่ทันที<br>
+    ใบที่มาจากโปรแกรมเดิม (CalLAB) ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน · สถานะ "ได้ PO บางรายการ" และ "ออก Invoice ครบ" คำนวณจากสถานะรายบรรทัด (แก้ในหน้า Quotation Calibration แท็บ Status)<br>
+    ช่อง "ผู้ใช้งาน" มุมขวาบน: Sale เห็นเฉพาะ QN ของตัวเอง และชื่อนี้บันทึกเป็นผู้แก้ไข (ยังไม่มีระบบ login)<br>
+    เปิดหน้านี้พร้อมตัวกรองได้ด้วย URL เช่น <code>/quotation/#cid=CUS00966</code> · <code>#qn=QN00002/26</code> · <code>#calid=PCAL180426</code>
+  </div>
+</main>
+<div id="printArea"></div>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
+
+<script src="../shared/pcal.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

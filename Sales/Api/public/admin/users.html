@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ผู้ใช้และสิทธิ์</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+#roles{display:flex;flex-wrap:wrap;gap:4px 14px}
+#roles label{display:flex;align-items:center;gap:5px;font-size:var(--fs-sm);color:var(--text);margin:0;cursor:pointer;font-weight:400}
+#temp{display:none}
+#temp code{font-size:var(--fs-lg);padding:2px 8px;background:var(--panel);border:1px solid var(--line)}
+.matrix td,.matrix th{font-size:var(--fs-sm)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ผู้ใช้และสิทธิ์</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="tUsers">ผู้ใช้</button><button data-t="tLog">ประวัติเข้าระบบ</button><button data-t="tRoles">สิทธิ์ของแต่ละบทบาท</button></div>
+  <section id="tUsers"><div id="users"></div></section>
+  <section id="tLog" hidden><div id="log"></div></section>
+  <section id="tRoles" hidden><div class="panel">
+      <table class="matrix sub"><thead><tr><th>บทบาท</th><th>ทำได้</th></tr></thead><tbody>
+        <tr><td>ทุกคนที่เข้าระบบ</td><td>ดูข้อมูลทุกหน้า · ทำใบเสนอราคา ติดตาม Recall สถานะงาน ไปป์ไลน์ ทะเบียนลูกค้า (ยกเว้นเงื่อนไขเครดิต)</td></tr>
+        <tr><td>Sale</td><td>ใบเสนอราคาและงานของฉันกรองเฉพาะชื่อ Sale ของตัวเอง</td></tr>
+        <tr><td>ผู้จัดการฝ่ายขาย</td><td>อนุมัติใบเสนอราคาระดับ 1 · อนุมัติ GP สินค้า · โอนลูกค้า · แบบฟอร์มใบเสนอราคา · เงื่อนไขเครดิต · รวมลูกค้า</td></tr>
+        <tr><td>GM / MD</td><td>เหมือนผู้จัดการฝ่ายขาย และอนุมัติระดับ 2 (GM) / ระดับ 3 (MD) · งานบัญชี</td></tr>
+        <tr><td>บัญชี</td><td>งานบัญชีทั้งหมด (ลูกหนี้ เครดิต ตัดหนี้ ค่าใช้จ่าย งบประมาณ) · สถานะค่าคอม · เงื่อนไขเครดิตลูกค้า</td></tr>
+        <tr><td>เจ้าหน้าที่</td><td>งานทั่วไปของทุกคนที่เข้าระบบ</td></tr>
+        <tr><td>ผู้ดูแลระบบ</td><td>จัดการผู้ใช้ และทำได้ทุกอย่าง <b>ยกเว้นอนุมัติงานขาย</b></td></tr>
+      </tbody></table>
+  </div></section>
+
+  <div class="mback" id="dlgU"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3 id="eTitle">ผู้ใช้ใหม่</h3><span id="eBadge"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>ชื่อเข้าระบบ *</label><input id="fLogin" placeholder="เช่น somchai.k" autocomplete="off"></div>
+      <div class="w2"><label>ชื่อที่แสดง * (บันทึกเป็นผู้แก้ไข / ผู้อนุมัติ)</label><input id="fName" placeholder="เช่น Mr. Somchai K."></div>
+      <div class="w2"><label>ชื่อ Sale ที่ผูก (บทบาท Sale ต้องเลือก)</label><select id="fSale"><option value="">-</option></select></div>
+      <div class="w2"><label>อีเมล</label><input type="email" id="fEmail"></div>
+      <div class="w4"><label>บทบาท *</label><div id="roles"></div></div>
+      <div class="w4"><label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:var(--fs-sm)"><input type="checkbox" id="fActive" checked> ใช้งานได้</label></div>
+      <div class="w4 hint info" id="temp">รหัสผ่านชั่วคราวของ <b id="tUser"></b> : <code id="tPw"></code><br>
+        แจ้งผู้ใช้โดยตรง (ไม่ส่งทางอีเมลกลุ่ม) ผู้ใช้ต้องตั้งรหัสใหม่ตอนเข้าครั้งแรก รหัสนี้แสดงครั้งเดียว</div>
+    </div></div>
+    <div class="mfoot"><span class="err" id="eMsg"></span><span class="sp"></span>
+      <button class="btn danger" id="bRevoke" style="display:none">ออกจากระบบทุกเครื่อง</button>
+      <button class="btn" id="bReset" style="display:none">รีเซ็ตรหัสผ่าน</button>
+      <button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="users.js"></script>
+</body>
+</html>

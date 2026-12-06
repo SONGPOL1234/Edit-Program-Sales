@@ -1,23 +1,23 @@
-/* Sales API : หน้าจอใหม่ของระบบขาย อ่าน/เขียนฐาน CalLAB ผ่าน view และ stored procedure ของระบบขาย
-   รัน : npm start   แล้วเปิด http://localhost:3000/   (Quotation / Status / Account / Product)  */
+/* Sales API : สามโมดูล sales-quotation, crm, finance
+   รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const express = require('express');
 const { pool, DB_SERVER, DB_NAME } = require('./db');
-const recall = require('./routes/recall');
-const quotation = require('./routes/quotation');
-const statusRoute = require('./routes/status');
-const account = require('./routes/account');
-const product = require('./routes/product');
-const crm = require('./routes/crm');
-const training = require('./routes/training');
+const salesQuotation = require('./modules/sales-quotation');
+const crm = require('./modules/crm');
+const finance = require('./modules/finance');
 const { BadRequest } = require('./routes/util');
+const auth = require('./routes/auth');
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';   // ตั้ง HOST=0.0.0.0 เมื่อให้เครื่องอื่นในวงแลนเข้าได้
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', false);
 app.use(express.json({ limit: '4mb' }));      // 4mb : โลโก้ในแบบฟอร์มใบเสนอราคา
+app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }); next(); });
+app.use(auth.authenticate);                    // ทุกหน้าและทุก API ต้องเข้าระบบ (ยกเว้นหน้า login)
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -25,20 +25,34 @@ app.get('/api/health', async (req, res) => {
     res.json({ ok: true, ...r.recordset[0] });
   } catch (e) { res.status(503).json({ ok: false, error: e.message }); }
 });
-app.use('/api/recall', recall);
-app.use('/api/quotation', quotation);
-app.use('/api/status', statusRoute);
-app.use('/api/account', account);
-app.use('/api/product', product);
-app.use('/api/crm', crm);
-app.use('/api/training', training);
+app.use('/api/auth', auth.router);
+/* สิทธิ์ตามบทบาท (ดูตารางใน README) : อ่านได้ทุกคนที่เข้าระบบ ส่วนการบันทึกบางอย่างจำกัดบทบาท */
+app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
+app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));
+app.post('/api/crm/commission-status', auth.need('ACCOUNT', ...auth.MANAGERS));
+app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
+app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
+app.use('/api/account', auth.needForWrite('ACCOUNT', ...auth.MANAGERS));
+app.use('/api/quotation', salesQuotation.api);
+app.use('/api/recall', crm.recall);
+app.use('/api/status', crm.status);
+app.use('/api/product', crm.product);
+app.use('/api/crm', crm.api);
+app.use('/api/training', crm.training);
+app.use('/api/pipeline', crm.pipeline);
+app.use('/api/customer', crm.customer);
+app.use('/api/account', finance.api);
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.get('/', (req, res) => res.redirect('/quotation/'));
+app.use(express.static(path.join(__dirname, 'modules', 'sales-quotation', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'crm', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'finance', 'public')));
+app.get('/', (req, res) => res.redirect('/home/'));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 /* ข้อผิดพลาด : ข้อความจาก THROW 50000+ ใน proc และการตรวจข้อมูล = 400 อย่างอื่น = 500 */
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') { res.status(413).json({ ok: false, error: 'ไฟล์หรือข้อมูลใหญ่เกินกำหนด (ไฟล์แนบไม่เกิน 10 MB)' }); return; }
   const userErr = err instanceof BadRequest || (err.number >= 50000 && err.number < 60000) || err.type === 'entity.parse.failed';
   if (!userErr) console.error(new Date().toISOString(), req.method, req.originalUrl, err);
   res.status(userErr ? 400 : 500).json({ ok: false, error: userErr ? err.message : 'ข้อผิดพลาดของระบบ: ' + err.message });
@@ -46,6 +60,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/home/  ${base}/quotation/  ${base}/account/  ${base}/finance/  ${base}/product/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/sales-quotation/  ${base}/crm/  ${base}/finance/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });

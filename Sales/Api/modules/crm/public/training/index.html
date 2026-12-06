@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>อบรม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>อบรม</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs">
+    <button data-t="course">หลักสูตรและวิทยากร</button><button data-t="klass">รุ่นอบรม</button><button data-t="reg">ลงทะเบียน</button><button data-t="att">ผู้เข้าอบรม</button><button data-t="cal">ปฏิทิน</button>
+  </div>
+  <section id="course"><div id="courseList"></div><p class="note" id="trainers"></p></section>
+  <section id="klass" hidden><div id="classList"></div></section>
+  <section id="reg" hidden><div id="regList"></div></section>
+  <section id="att" hidden><div id="attList"></div></section>
+  <section id="cal" hidden><div id="calList"></div></section>
+  <div class="mback" id="dlgCourse"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>หลักสูตร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รหัสหลักสูตร *</label><input id="cCode"></div>
+      <div class="w3"><label>ชื่อ *</label><input id="cName"></div>
+      <div><label>ชั่วโมง</label><input id="cHours" type="number" value="6"></div>
+      <div><label>ราคา/คน</label><input id="cPub" type="number" value="0"></div>
+      <div class="w2"><label>ราคา in-house/รุ่น</label><input id="cIn" type="number" value="0"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCourse">บันทึกหลักสูตร</button></div>
+  </div></div>
+  <div class="mback" id="dlgTrainer"><div class="mbox" style="max-width:480px">
+    <div class="mhead"><h3>เพิ่มวิทยากร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ชื่อวิทยากร *</label><input id="tName"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bTrainer">เพิ่มวิทยากร</button></div>
+  </div></div>
+  <div class="mback" id="dlgClass"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>เปิดรุ่นอบรม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>หลักสูตร</label><select id="kCourse"></select></div>
+      <div><label>ชนิด</label><select id="kType"><option value="P">Public</option><option value="I">In-house</option></select></div>
+      <div><label>วันเริ่ม *</label><input id="kStart" type="date"></div>
+      <div><label>ที่นั่ง</label><input id="kSeats" type="number" value="25"></div>
+      <div><label>วิทยากร</label><select id="kTrainer"></select></div>
+      <div class="w2"><label>สถานที่</label><input id="kVenue"></div>
+      <div class="w2"><label>รหัสลูกค้า (in-house)</label><input id="kCust"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bClass">เปิดรุ่น</button></div>
+  </div></div>
+  <div class="mback" id="dlgReg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>ลงทะเบียน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>รุ่น</label><select id="rClass"></select></div>
+      <div class="w2"><label>รหัสลูกค้า *</label><input id="rCust"></div>
+      <div class="w4"><label>ชื่อผู้เข้า (คั่นด้วยจุลภาค หรือขึ้นบรรทัดใหม่)</label><textarea id="rNames" placeholder="ชื่อหนึ่ง, ชื่อสอง"></textarea></div>
+      <div class="w2"><label>Sale ที่ส่งต่อ</label><input id="rRefer"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bReg">ลงทะเบียน</button></div>
+  </div></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

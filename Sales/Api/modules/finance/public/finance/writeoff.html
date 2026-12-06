@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัดหนี้สูญ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ตัดหนี้สูญ</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="../account/">ลูกหนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ยอดในคำขอคัดลอกจากใบแจ้งหนี้ที่ยังไม่มีเลข RV คำขอนี้ไม่ล้างหนี้ในข้อมูลที่ซิงก์มา</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>เสนอตัดหนี้สูญ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ใบที่ยังไม่ได้รับชำระ</label><select id="inv"></select></div>
+      <div class="w4"><label>เหตุผล *</label><input id="reason" placeholder="เช่น ลูกค้าเลิกกิจการ"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">เสนอตัดหนี้</button></div>
+  </div></div>
+</main>
+<script src="writeoff.js"></script>
+</body>
+</html>

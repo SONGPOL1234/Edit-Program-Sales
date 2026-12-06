@@ -1,0 +1,425 @@
+/* API ส่วนบัญชี : ลูกหนี้จากใบแจ้งหนี้ที่ซิงก์แล้ว
+   สอบเทียบอ่านจาก St_ItemTrack (IV / RV)  สินค้าอ่านจาก Pd_SaleLine เมื่อมีการขาย
+   การรับชำระมาจากโปรแกรมเดิมตอนซิงก์  วงเงินเครดิตบันทึกผ่าน sp_Cus_SetCreditLimit     */
+const express = require('express');
+const { sql, pool } = require('../../db');
+const { userOf, str, date, num: reqNum, bad, wrap } = require('../../routes/util');
+
+const router = express.Router();
+
+const INV_FIELDS = ['InvoiceNo', 'InvoiceDate', 'CustomerID', 'CustomerName', 'SaleName', 'Biz', 'Items', 'Amount',
+  'TaxInvoiceNo', 'TaxInvoiceDate', 'Days', 'Status'];
+const LINE_FIELDS = ['InvoiceNo', 'Ref', 'Description', 'Amount', 'Biz'];
+
+const num = v => v == null ? 0 : Number(v);
+const text = v => v == null ? null : String(v).trim() || null;
+
+router.get('/data', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
+           PayFollowDays = (SELECT PayFollowDays FROM dbo.St_Setting);
+
+    SELECT InvoiceNo, InvoiceDate = CONVERT(CHAR(10), InvoiceDate, 23), CustomerID, CustomerName, SaleName,
+           Biz, Items, Amount, TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), TaxInvoiceDate, 23), Days,
+           Status = CASE WHEN PaidItems = 0 THEN 'OPEN' WHEN PaidItems < Items THEN 'PARTIAL' ELSE 'PAID' END
+    FROM (
+      SELECT t.InvoiceNo, InvoiceDate = MIN(t.InvoiceDate), CustomerID = MIN(t.CustomerID),
+             CustomerName = MIN(t.CustomerName), SaleName = MIN(t.ControlBy), Biz = 'CAL',
+             Items = COUNT(*), Amount = SUM(ISNULL(t.UnitPrice, 0)),
+             TaxInvoiceNo = MAX(t.TaxInvoiceNo), TaxInvoiceDate = MAX(t.TaxInvoiceDate),
+             Days = DATEDIFF(DAY, MIN(t.InvoiceDate), CAST(GETDATE() AS DATE)),
+             PaidItems = SUM(CASE WHEN t.TaxInvoiceNo IS NOT NULL THEN 1 ELSE 0 END)
+      FROM dbo.St_ItemTrack t
+      WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
+      GROUP BY t.InvoiceNo
+      UNION ALL
+      SELECT s.InvoiceNo, MIN(s.InvoiceDate), MIN(s.CustomerId),
+             MIN(COALESCE(n.CustomerName, s.CustomerId)), MIN(s.SaleName), 'PRD',
+             COUNT(*), SUM(s.Qty * s.UnitPrice), NULL, NULL,
+             DATEDIFF(DAY, MIN(s.InvoiceDate), CAST(GETDATE() AS DATE)), 0
+      FROM dbo.Pd_SaleLine s
+      LEFT JOIN (
+        SELECT CustomerID, CustomerName = MAX(CustomerName)
+        FROM dbo.St_ItemTrack
+        WHERE NULLIF(LTRIM(RTRIM(CustomerName)), N'') IS NOT NULL
+        GROUP BY CustomerID
+      ) n ON n.CustomerID = s.CustomerId
+      GROUP BY s.InvoiceNo
+    ) x
+    ORDER BY InvoiceDate DESC, InvoiceNo;
+
+    SELECT InvoiceNo, Ref = CalID, Description, Amount = ISNULL(UnitPrice, 0), Biz = 'CAL'
+    FROM dbo.St_ItemTrack
+    WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
+    UNION ALL
+    SELECT s.InvoiceNo, p.Sku, p.ProductName, s.Qty * s.UnitPrice, 'PRD'
+    FROM dbo.Pd_SaleLine s
+    JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId;
+  `);
+  const meta = q.recordsets[0][0] || { AsOf: null, PayFollowDays: 30 };
+  res.json({
+    asof: text(meta.AsOf),
+    payDays: num(meta.PayFollowDays) || 30,
+    fields: INV_FIELDS,
+    rows: q.recordsets[1].map(r => INV_FIELDS.map(f => {
+      const v = r[f];
+      if (f === 'Items' || f === 'Days') return num(v);
+      if (f === 'Amount') return Math.round(num(v) * 100) / 100;
+      return text(v);
+    })),
+    lineFields: LINE_FIELDS,
+    lines: q.recordsets[2].map(r => LINE_FIELDS.map(f => f === 'Amount' ? Math.round(num(r[f]) * 100) / 100 : text(r[f]))),
+  });
+}));
+
+router.get('/board', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT Type = QuotationType,
+           WonAmt = SUM(CASE WHEN QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN ISNULL(OrderReceived, QuoPrice) ELSE 0 END),
+           WonN = SUM(CASE WHEN QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED') THEN 1 ELSE 0 END)
+    FROM dbo.Qt_Quotation GROUP BY QuotationType;
+    SELECT TOP (80) q.QNNo, q.QuotationType, q.CustomerName, q.QuoPrice, m.TotalCost, m.GP, m.GPPct
+    FROM dbo.v_Qt_MarginPct m
+    JOIN dbo.Qt_Quotation q ON q.QNNo = m.QNNo
+    WHERE q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED')
+    ORDER BY q.PODate DESC, q.QNNo DESC;
+    SELECT Sales = ISNULL(SUM(Qty * UnitPrice), 0), Cost = ISNULL(SUM(Qty * UnitCostAtSale), 0)
+    FROM dbo.Pd_SaleLine;
+    SELECT Revenue = ISNULL(SUM(g.Amount), 0),
+           Delivered = ISNULL(SUM(CASE WHEN c.StartDate <= CAST(GETDATE() AS DATE) THEN g.Amount ELSE 0 END), 0),
+           n = COUNT(*)
+    FROM dbo.Tr_Registration g
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo;
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const prod = q.recordsets[2][0] || { Sales: 0, Cost: 0 };
+  const tr = q.recordsets[3][0] || { Revenue: 0, Delivered: 0, n: 0 };
+  res.json({
+    won: q.recordsets[0].map(r => ({ type: text(r.Type), n: num(r.WonN), amount: round(r.WonAmt) })),
+    jobs: q.recordsets[1].map(r => ({
+      no: text(r.QNNo), type: text(r.QuotationType), cust: text(r.CustomerName),
+      sales: round(r.QuoPrice), cost: round(r.TotalCost), gp: round(r.GP), gpPct: r.GPPct == null ? null : Number(r.GPPct),
+    })),
+    product: { sales: round(prod.Sales), cost: round(prod.Cost), gp: round(num(prod.Sales) - num(prod.Cost)) },
+    training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), cost: 0, gp: round(tr.Revenue) },
+  });
+}));
+
+/* ภาษีขายอ่านอย่างเดียว : ยอดใบสอบเทียบที่ซิงก์คูณอัตรา VAT ในแบบฟอร์มใบเสนอราคา ราคายังไม่รวมภาษี */
+router.get('/tax', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    DECLARE @vat DECIMAL(9,4) = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
+    SELECT VatRate = @vat;
+    SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), n = COUNT(*), Amount = SUM(Amount)
+    FROM (
+      SELECT InvoiceNo, InvoiceDate = MIN(InvoiceDate), Amount = SUM(ISNULL(UnitPrice, 0))
+      FROM dbo.St_ItemTrack
+      WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
+      GROUP BY InvoiceNo
+    ) x
+    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23)
+    ORDER BY CONVERT(CHAR(7), InvoiceDate, 23) DESC`);
+  const rate = num(q.recordsets[0][0] && q.recordsets[0][0].VatRate) || 7;
+  const round = v => Math.round(num(v) * 100) / 100;
+  res.json({
+    vatRate: rate,
+    rows: q.recordsets[1].map(r => {
+      const amount = round(r.Amount);
+      return { month: text(r.Month), n: num(r.n), amount, vat: round(amount * rate / 100) };
+    }),
+  });
+}));
+
+/* รับชำระและใบกำกับจากเลข RV ที่ซิงก์แล้ว, เครดิตจากเทอมในทะเบียน, พยากรณ์จากใบที่ยังไม่รับเงิน */
+router.get('/collect', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    DECLARE @pay INT = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30);
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @open TABLE (
+      InvoiceNo NVARCHAR(30), CustomerID NVARCHAR(20), CustomerName NVARCHAR(255), Amount DECIMAL(18,2), Due DATE
+    );
+    INSERT @open
+    SELECT t.InvoiceNo, MIN(t.CustomerID), MIN(t.CustomerName), SUM(ISNULL(t.UnitPrice, 0)),
+           DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(t.InvoiceDate))
+    FROM dbo.St_ItemTrack t
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = t.CustomerID
+    WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceNo IS NULL
+    GROUP BY t.InvoiceNo;
+    INSERT @open
+    SELECT s.InvoiceNo, MIN(s.CustomerId), MIN(COALESCE(p.AccountName, s.CustomerId)), SUM(s.Qty * s.UnitPrice),
+           DATEADD(DAY, ISNULL(MAX(p.CreditDays), @pay), MIN(s.InvoiceDate))
+    FROM dbo.Pd_SaleLine s
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
+    GROUP BY s.InvoiceNo;
+
+    SELECT AsOf = CONVERT(CHAR(10), @today, 23), PayDays = @pay;
+
+    SELECT TaxInvoiceNo, TaxDate = CONVERT(CHAR(10), MIN(TaxInvoiceDate), 23),
+           CustomerID = MIN(CustomerID), CustomerName = MIN(CustomerName),
+           Invoices = COUNT(DISTINCT InvoiceNo), Amount = SUM(ISNULL(UnitPrice, 0))
+    FROM dbo.St_ItemTrack
+    WHERE NULLIF(LTRIM(RTRIM(TaxInvoiceNo)), N'') IS NOT NULL
+    GROUP BY TaxInvoiceNo
+    ORDER BY MIN(TaxInvoiceDate) DESC, TaxInvoiceNo;
+
+    SELECT o.CustomerID, CustomerName = MIN(o.CustomerName), Term = MAX(p.CreditTerm), Days = MAX(p.CreditDays),
+           LimitAmt = MAX(p.CreditLimit),
+           OpenAmt = SUM(o.Amount),
+           OverAmt = SUM(CASE WHEN o.Due < @today THEN o.Amount ELSE 0 END),
+           NextDue = CONVERT(CHAR(10), MIN(o.Due), 23)
+    FROM @open o
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = o.CustomerID
+    GROUP BY o.CustomerID
+    ORDER BY SUM(o.Amount) DESC;
+
+    SELECT Bucket, n = COUNT(*), amt = SUM(Amount)
+    FROM (
+      SELECT Amount, Bucket = CASE WHEN Due < @today THEN 'OVER'
+                                    WHEN Due <= DATEADD(DAY, 30, @today) THEN 'D30'
+                                    WHEN Due <= DATEADD(DAY, 60, @today) THEN 'D60'
+                                    ELSE 'LATER' END
+      FROM @open
+    ) b
+    GROUP BY Bucket;
+
+    SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), n = COUNT(*), amt = SUM(Amount)
+    FROM dbo.Ac_Expense WHERE IsActive = 1
+    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);
+
+    SELECT Bucket, n = COUNT(*), amt = SUM(Amount)
+    FROM (
+      SELECT Amount, Bucket = CASE WHEN Due >= @today THEN 'CURRENT'
+                                    WHEN DATEDIFF(DAY, Due, @today) <= 30 THEN 'A30'
+                                    WHEN DATEDIFF(DAY, Due, @today) <= 60 THEN 'A60'
+                                    WHEN DATEDIFF(DAY, Due, @today) <= 90 THEN 'A90'
+                                    ELSE 'A90P' END
+      FROM @open
+    ) a
+    GROUP BY Bucket;
+
+    SELECT TOP (80) o.InvoiceNo, o.CustomerID, o.CustomerName, o.Amount,
+           Due = CONVERT(CHAR(10), o.Due, 23), Days = DATEDIFF(DAY, o.Due, @today)
+    FROM @open o
+    WHERE o.Due < @today
+    ORDER BY o.Due, o.InvoiceNo;
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const meta = q.recordsets[0][0] || {};
+  res.json({
+    asof: text(meta.AsOf),
+    payDays: num(meta.PayDays) || 30,
+    receipts: q.recordsets[1].map(r => ({
+      rv: text(r.TaxInvoiceNo), date: text(r.TaxDate), cid: text(r.CustomerID), cust: text(r.CustomerName),
+      invoices: num(r.Invoices), amount: round(r.Amount),
+    })),
+    credit: q.recordsets[2].map(r => ({
+      cid: text(r.CustomerID), name: text(r.CustomerName), term: text(r.Term),
+      days: r.Days == null ? null : num(r.Days), limit: r.LimitAmt == null ? null : round(r.LimitAmt),
+      open: round(r.OpenAmt), over: round(r.OverAmt), due: text(r.NextDue),
+    })),
+    forecast: q.recordsets[3].map(r => ({ bucket: text(r.Bucket), n: num(r.n), amount: round(r.amt) })),
+    outflows: (q.recordsets[4] || []).map(r => ({ month: text(r.Month), n: num(r.n), amount: round(r.amt) })),
+    aging: (q.recordsets[5] || []).map(r => ({ bucket: text(r.Bucket), n: num(r.n), amount: round(r.amt) })),
+    chase: (q.recordsets[6] || []).map(r => ({
+      invoice: text(r.InvoiceNo), cid: text(r.CustomerID), cust: text(r.CustomerName),
+      amount: round(r.Amount), due: text(r.Due), days: num(r.Days),
+    })),
+  });
+}));
+
+/* วงเงินในทะเบียนลูกค้า ว่างคือยังไม่กำหนด */
+router.post('/credit', wrap(async (req, res) => {
+  const cid = str(req.body && req.body.cid, 20) || bad('กรุณาระบุรหัสลูกค้า');
+  const limit = reqNum(req.body.limit, 'วงเงิน', 0);
+  await (await pool()).request()
+    .input('CustomerNo', sql.VarChar(20), cid)
+    .input('CreditLimit', sql.Decimal(18, 2), limit)
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Cus_SetCreditLimit');
+  res.json({ ok: true, cid, limit });
+}));
+
+router.get('/writeoff', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT WriteOffId, InvoiceNo, CustomerID, CustomerName, Amount, Reason, Status,
+           RequestedAt = CONVERT(CHAR(10), RequestedAt, 23), RequestedBy
+    FROM dbo.St_WriteOff
+    ORDER BY CASE WHEN Status = 'P' THEN 0 ELSE 1 END, WriteOffId DESC;
+  `);
+  res.json({
+    rows: q.recordset.map(r => ({
+      id: num(r.WriteOffId), invoice: text(r.InvoiceNo), cid: text(r.CustomerID), name: text(r.CustomerName),
+      amount: Math.round(num(r.Amount) * 100) / 100, reason: text(r.Reason), status: text(r.Status),
+      date: text(r.RequestedAt), by: text(r.RequestedBy),
+    })),
+  });
+}));
+
+router.post('/writeoff', wrap(async (req, res) => {
+  const invoice = str(req.body && req.body.invoice, 30) || bad('กรุณาระบุใบแจ้งหนี้');
+  const reason = str(req.body.reason, 400) || bad('กรุณาใส่เหตุผล');
+  await (await pool()).request()
+    .input('InvoiceNo', sql.NVarChar(30), invoice)
+    .input('Reason', sql.NVarChar(400), reason)
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_St_ProposeWriteOff');
+  res.json({ ok: true });
+}));
+
+/* รายได้ที่รับแล้วจากเลข RV แยกในแล็บ นอกสถานที่ และงานซ่อม ไม่รวมสินค้ากับอบรมเพราะไม่มี RV */
+router.get('/income', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23);
+    SELECT Month = CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
+           Kind = CASE WHEN qn.QuotationType = 'Repair' THEN 'repair'
+                       WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END,
+           n = COUNT(*), rv = COUNT(DISTINCT t.TaxInvoiceNo), amt = SUM(ISNULL(t.UnitPrice, 0))
+    FROM dbo.St_ItemTrack t
+    LEFT JOIN dbo.Qt_Quotation qn ON qn.QNNo = t.QNNo
+    LEFT JOIN dbo.Qt_CostDetail c ON c.QNNo = t.QNNo
+    WHERE t.TaxInvoiceNo IS NOT NULL AND t.TaxInvoiceDate IS NOT NULL
+    GROUP BY CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
+             CASE WHEN qn.QuotationType = 'Repair' THEN 'repair'
+                  WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END;
+  `);
+  const asof = text(q.recordsets[0][0].AsOf);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const byMonth = new Map();
+  for (const r of q.recordsets[1]) {
+    const month = text(r.Month);
+    const row = byMonth.get(month) || { month, inLab: 0, onSite: 0, repair: 0, n: 0, rv: 0, amount: 0 };
+    const amt = round(r.amt);
+    if (r.Kind === 'repair') row.repair = round(row.repair + amt);
+    else if (r.Kind === 'onSite') row.onSite = round(row.onSite + amt);
+    else row.inLab = round(row.inLab + amt);
+    row.n += num(r.n);
+    row.rv += num(r.rv);
+    row.amount = round(row.amount + amt);
+    byMonth.set(month, row);
+  }
+  const months = [...byMonth.values()].sort((a, b) => (a.month < b.month ? 1 : -1));
+  const sum = list => round(list.reduce((a, x) => a + x.amount, 0));
+  const year = (asof || '').slice(0, 4);
+  const thisKey = (asof || '').slice(0, 7);
+  const parts = thisKey.split('-').map(Number);
+  const lastKey = parts[1] === 1 ? `${parts[0] - 1}-12` : `${parts[0]}-${String(parts[1] - 1).padStart(2, '0')}`;
+  res.json({
+    asof,
+    thisMonth: sum(months.filter(x => x.month === thisKey)),
+    lastMonth: sum(months.filter(x => x.month === lastKey)),
+    ytd: sum(months.filter(x => x.month && x.month.startsWith(year))),
+    months,
+  });
+}));
+
+router.post('/writeoff-cancel', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'คำขอ', 1);
+  if (id == null) bad('กรุณาระบุคำขอ');
+  await (await pool()).request().input('WriteOffId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_St_CancelWriteOff');
+  res.json({ ok: true });
+}));
+
+router.get('/expenses', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note
+    FROM dbo.Ac_Expense WHERE IsActive = 1
+    ORDER BY ExpenseDate DESC, ExpenseId DESC;
+  `);
+  const rows = q.recordset.map(r => ({
+    id: num(r.ExpenseId), date: text(r.ExpenseDate), payee: text(r.Payee), title: text(r.Title),
+    amount: Math.round(num(r.Amount) * 100) / 100, qn: text(r.QNNo), classNo: text(r.ClassNo), note: text(r.Note),
+  }));
+  const jobs = new Map();
+  for (const x of rows) {
+    const key = x.qn || x.classNo || '';
+    const row = jobs.get(key) || { qn: x.qn, classNo: x.classNo, n: 0, amount: 0 };
+    row.n += 1;
+    row.amount = Math.round((row.amount + x.amount) * 100) / 100;
+    jobs.set(key, row);
+  }
+  res.json({ rows, jobs: [...jobs.values()].sort((a, b) => b.amount - a.amount) });
+}));
+
+router.post('/expense', wrap(async (req, res) => {
+  const b = req.body || {};
+  const r = await (await pool()).request()
+    .input('ExpenseDate', sql.Date, date(b.date, 'วันที่จ่าย'))
+    .input('Payee', sql.NVarChar(200), str(b.payee, 200))
+    .input('Title', sql.NVarChar(200), str(b.title, 200))
+    .input('Amount', sql.Decimal(18, 2), reqNum(b.amount, 'ยอด', 0))
+    .input('QNNo', sql.NVarChar(30), str(b.qn, 30))
+    .input('ClassNo', sql.VarChar(20), str(b.classNo, 20))
+    .input('Note', sql.NVarChar(400), str(b.note, 400))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .output('ExpenseId', sql.Int)
+    .execute('dbo.sp_Ac_SaveExpense');
+  res.json({ ok: true, id: r.output.ExpenseId });
+}));
+
+router.post('/expense-void', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'รายจ่าย', 1);
+  if (id == null) bad('กรุณาระบุรายจ่าย');
+  await (await pool()).request()
+    .input('ExpenseId', sql.Int, id)
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_VoidExpense');
+  res.json({ ok: true });
+}));
+
+router.get('/budget', wrap(async (req, res) => {
+  const year = reqNum(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
+  const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
+    SET NOCOUNT ON;
+    SELECT M = MONTH(TaxInvoiceDate), amt = SUM(ISNULL(UnitPrice, 0))
+    FROM dbo.St_ItemTrack
+    WHERE TaxInvoiceNo IS NOT NULL AND TaxInvoiceDate IS NOT NULL AND YEAR(TaxInvoiceDate) = @Y
+    GROUP BY MONTH(TaxInvoiceDate);
+    SELECT M = MONTH(ExpenseDate), amt = SUM(Amount)
+    FROM dbo.Ac_Expense WHERE IsActive = 1 AND YEAR(ExpenseDate) = @Y
+    GROUP BY MONTH(ExpenseDate);
+    SELECT BudgetMonth, Income, ExpenseAmt, Note FROM dbo.Ac_Budget WHERE BudgetYear = @Y;
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const income = new Map(q.recordsets[0].map(r => [num(r.M), round(r.amt)]));
+  const spent = new Map(q.recordsets[1].map(r => [num(r.M), round(r.amt)]));
+  const plan = new Map(q.recordsets[2].map(r => [num(r.BudgetMonth), r]));
+  const months = [];
+  for (let m = 1; m <= 12; m++) {
+    const b = plan.get(m);
+    months.push({
+      month: m,
+      income: income.get(m) || 0,
+      expense: spent.get(m) || 0,
+      budgetIncome: b ? round(b.Income) : null,
+      budgetExpense: b ? round(b.ExpenseAmt) : null,
+      note: b ? text(b.Note) : null,
+    });
+  }
+  res.json({ year, months });
+}));
+
+router.post('/budget', wrap(async (req, res) => {
+  const b = req.body || {};
+  const year = reqNum(b.year, 'ปี', 2000, 2100);
+  const month = reqNum(b.month, 'เดือน', 1, 12);
+  if (year == null || month == null) bad('กรุณาระบุปีและเดือน');
+  await (await pool()).request()
+    .input('Year', sql.SmallInt, year)
+    .input('Month', sql.TinyInt, month)
+    .input('Income', sql.Decimal(18, 2), reqNum(b.income, 'งบรายรับ', 0))
+    .input('Expense', sql.Decimal(18, 2), reqNum(b.expense, 'งบรายจ่าย', 0))
+    .input('Note', sql.NVarChar(400), str(b.note, 400))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_SaveBudget');
+  res.json({ ok: true });
+}));
+
+module.exports = router;

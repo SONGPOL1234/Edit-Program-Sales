@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ API Recall กับฐานทดสอบ (ต้องรัน npm start ไว้ก่อน)
    เขียนข้อมูลจริงผ่าน API แล้วคืนค่าเดิมทั้งหมดตอนจบ  ใช้ได้เฉพาะฐานที่สร้างจาก TestKit (มี dbo.zz_TestKit)
    รัน : npm test        (BASE_URL=http://localhost:3000 ค่าเริ่มต้น)                                    */

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPI ไปป์ไลน์</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>KPI ไปป์ไลน์</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../sales/">ภาพรวม</a> · <a href="../quotation/">Quotation</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>คะแนนรายคน ปีนี้</h2>
+  <div id="score" class="panel"><p class="note">กำลังโหลด…</p></div>
+  <p class="note">ใบที่รอ PO จาก v_Kpi_Pipeline คะแนนรายคนเรียก sp_Kpi_Scorecard ซึ่งเปิดให้ Sales Manager, GM และ MD</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

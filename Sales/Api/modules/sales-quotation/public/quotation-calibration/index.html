@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quotation Calibration</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<style>
+.open{display:flex;gap:6px;align-items:center}
+.open input{width:170px}
+textarea{min-height:70px}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.bar .qn{font-size:18px;font-weight:700;color:var(--brand)}
+.bar .sp{flex:1}
+.tabs{display:flex;gap:2px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:0;margin-bottom:10px;flex-wrap:wrap}
+.tabs button{border:none;background:none;padding:9px 14px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px;border-radius:0}
+.tabs button:hover{color:var(--brand)}
+.tabs button.on{color:var(--brand);border-color:transparent;border-bottom-color:var(--brand);background:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:1000px){.grid2{grid-template-columns:1fr}}
+fieldset{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:10px 12px;margin:0 0 12px}
+legend{font-weight:700;color:var(--muted);font-size:12px;padding:0 6px}
+.f{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;align-items:center}
+.f label{font-size:12px;color:var(--text-2);margin:0}
+.f .full{grid-column:span 2}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.addr{font-size:12px;color:var(--brand);grid-column:2}
+.ccode{color:var(--danger);font-weight:600;font-size:12px}
+.chk{display:flex;gap:14px;align-items:center}
+.chk label{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:12px;color:var(--text)}
+.tw{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:auto}
+.t th{background:var(--gray-50);font-size:11px;color:var(--text-2);text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;z-index:1}
+.t td{padding:3px 6px;border-bottom:1px solid var(--line-soft);white-space:nowrap;vertical-align:middle}
+.t td input,.t td select{min-height:26px;padding:2px 5px;font-size:12px}
+.t td.r,.t th.r{text-align:right;font-variant-numeric:tabular-nums}
+.t tbody tr:hover{background:var(--hover)}
+.t tr.sel{background:var(--brand-soft)}
+.t .desc{min-width:240px}
+.t .num{width:70px;text-align:right}
+.t .num2{width:95px;text-align:right}
+.below{color:var(--over);font-size:10px;display:block}
+.phb{padding:2px 6px;margin-left:3px;font-size:12px}
+.phs{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:10px}.phs div{border:1px solid var(--line);border-radius:6px;padding:6px 8px}.phs b{display:block;font-size:17px}.phs span{font-size:11px;color:var(--muted)}
+.phbar{position:relative;height:26px;background:var(--gray-100);border-radius:4px;margin:4px 0 12px}.phbar i{position:absolute;top:3px;bottom:3px;width:3px;border-radius:2px}
+.res-0{color:var(--ok);font-weight:600}.res-1{color:var(--warn)}.res-2{color:var(--over);font-weight:600}
+.tot{display:flex;justify-content:flex-end;gap:18px;align-items:center;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-top:none;border-radius:0 0 8px 8px;font-size:13px}
+.tot b{font-size:17px;color:var(--over)}
+.cat{display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:8px;align-items:end;margin:12px 0 6px}
+.cat label{font-size:11px;color:var(--muted)}
+.catbox{max-height:260px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.kv{display:grid;grid-template-columns:110px 90px 70px 80px 30px 120px;gap:6px 8px;align-items:center;margin-bottom:6px;font-size:12px}
+.kv .eq{text-align:center;color:var(--muted)}
+.gp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.gp>div{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:8px;padding:10px 12px}
+.gp .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.gp .l{font-size:11px;color:var(--muted)}
+.upd{display:grid;grid-template-columns:repeat(6,1fr) auto;gap:8px;align-items:end;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.upd label{font-size:11px;color:var(--muted);display:block;margin-bottom:2px}
+/* print */
+@media print{@page{size:A4;margin:12mm}body>*:not(#printArea){display:none!important}#printArea{display:block!important}.qf thead{display:table-header-group}.qf tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Quotation Calibration</h1>
+  <span class="nav" id="dbName"></span>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../status/">Status</a> · <a href="../account/">Account</a> · <a href="../product/">สินค้า</a></span>
+  <span class="sp"></span>
+  <div class="open"><input type="text" id="openNo" list="qnList" placeholder="เปิด QN เช่น QN12701/26"><datalist id="qnList"></datalist><button class="btn" id="bOpen">เปิด</button>
+    <button class="btn" id="bPrev" title="ใบก่อนหน้า">◀</button><button class="btn" id="bNext" title="ใบถัดไป">▶</button></div>
+</header>
+<main>
+  <div class="bar" id="bar"></div>
+  <nav class="tabs" id="tabs">
+    <button data-t="cover" class="on">Cover Letter</button>
+    <button data-t="items">Calculation Items</button>
+    <button data-t="status">Status / PO / Invoice</button>
+    <button data-t="fu">ติดตาม</button>
+    <button data-t="cost">Cost Details / กำไร</button>
+    <button data-t="hist">ประวัติ / Revision</button>
+  </nav>
+  <section id="view"></section>
+  <div class="note">
+    ข้อมูลอ่าน/บันทึกฐานจริงผ่าน Sales API (/api/quotation) · ใบที่มาจากโปรแกรมเดิม (CalLAB) ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน<br>
+    เปิดจาก URL ได้: <code>/quotation-calibration/#qn=QN12701/26</code> · สร้างใบใหม่: <code>#new</code>
+  </div>
+</main>
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
+<script src="../shared/pcal.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

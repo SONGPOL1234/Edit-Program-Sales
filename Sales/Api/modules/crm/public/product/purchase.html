@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จัดซื้อสินค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>จัดซื้อสินค้า</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">สต็อก</a> · <a href="gp.html">GP</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="sg">ควรสั่งซื้อ</button><button data-t="po">ใบสั่งซื้อ</button></div>
+  <section id="sg"><div id="sgList"></div></section>
+  <section id="po" hidden><div id="poList"></div></section>
+  <div class="mback" id="dlgS"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>ผู้ขาย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รหัสผู้ขาย *</label><input id="sCode"></div>
+      <div class="w2"><label>ชื่อผู้ขาย *</label><input id="sName"></div>
+      <div><label>ระยะส่ง (วัน)</label><input id="sLead" type="number" value="14"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSup">บันทึกผู้ขาย</button></div>
+  </div></div>
+  <div class="mback" id="dlgP"><div class="mbox" style="max-width:560px">
+    <div class="mhead"><h3>สร้างใบสั่งจากรายการแนะนำ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ผู้ขาย</label><select id="poSup"></select></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bPo">สร้างใบสั่ง</button></div>
+  </div></div>
+</main>
+<script src="purchase.js"></script>
+</body>
+</html>

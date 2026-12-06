@@ -1,0 +1,350 @@
+/* ทะเบียนลูกค้า : /api/customer
+   เปิดจาก URL : master.html#cid=C00001 (แก้ลูกค้า)  #new&opp=12&name=..&contact=..&tel=.. (แปลงผู้สนใจจากไปป์ไลน์) */
+(async function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const SRC = { NEW: "ระบบขาย", CALLAB: "CalLAB" };
+async function api(path, body) {
+  const r = await fetch("/api/customer/" + path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "HTTP " + r.status }));
+  if (!r.ok) { const e = new Error(j.error || r.status); e.status = r.status; e.body = j; throw e; }
+  return j;
+}
+await window.authReady;
+const L = await api("lookups");
+const TYPE = Object.fromEntries(L.types.map(t => [t.code, t.text]));
+$("f_type").innerHTML = L.types.map(t => `<option value="${t.code}">${esc(t.text)}</option>`).join("");
+$("f_saleId").insertAdjacentHTML("beforeend", L.sales.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join(""));
+$("f_creditTerm").innerHTML = `<option value="">-</option>` + Object.entries(L.terms).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+document.querySelector("label [data-credit]").textContent = L.canCredit ? "" : "(เงื่อนไขเครดิต : บัญชี / ผู้จัดการ)";
+
+let ROWS = [], NAME = {}, cur = null, opp = null;
+const isAgent = r => r.type === "BROKER" || r.type === "FREELANCE";
+const LV = window.ListView, dlg = LV.dialog("dlg");
+const lv = LV($("list"), {
+  head: `<div><label>แสดง</label><select id="fAll"><option value="">ใช้งานอยู่</option><option value="1">รวมที่ปิด / รวมแล้ว</option></select></div>`,
+  search: { ph: "รหัส ชื่อ เลขผู้เสียภาษี เบอร์ อีเมล", keys: ["cid", "name", "nameTH", "tax", "phone", "email"] },
+  selects: [
+    { k: "source", label: "ที่มา", all: "ทั้งหมด", options: [["NEW", "สร้างในระบบขาย"], ["CALLAB", "จาก CalLAB"]] },
+    { k: "type", label: "ประเภท", all: "ทุกประเภท", options: L.types.map(t => [t.code, t.text]) },
+    { k: "sale", label: "Sale", all: "ทุกคน" },
+    { k: "agents", label: "มาผ่าน Broker / Freelance", all: "ทั้งหมด",
+      options: rows => [["__any", "เฉพาะลูกค้าที่มาผ่านนายหน้า"], ["__none", "ลูกค้าตรง (ไม่มีนายหน้า)"]]
+        .concat(rows.filter(isAgent).sort((a, b) => a.name.localeCompare(b.name, "th"))
+          .map(a => [a.cid, `${a.type === "BROKER" ? "Broker" : "Freelance"} · ${a.name} (${a.clients})`])),
+      f: (r, v) => v === "__any" ? r.agents.length > 0 : v === "__none" ? !isAgent(r) && !r.agents.length : r.agents.includes(v) || r.cid === v },
+  ],
+  quick: [{ t: "ไม่มีเลขผู้เสียภาษี", f: r => !r.tax }, { t: "ไม่มีผู้ติดต่อ", f: r => !r.contacts }, { t: "ไม่มี Sale", f: r => !r.sale }],
+  kpis: [
+    { l: "ลูกค้าใช้งานอยู่", tone: "info", f: r => r.active && !r.mergedInto, v: rs => rs.length, s: () => "ราย" },
+    { l: "สร้างในระบบขาย", tone: "teal", f: r => r.source === "NEW", v: rs => rs.length, s: () => "รหัสใหม่จากระบบขาย" },
+    { l: "จาก CalLAB", tone: "neutral", f: r => r.source === "CALLAB", v: rs => rs.length, s: () => "ดึงมาทุกคืน" },
+    { l: "มาผ่านนายหน้า", tone: "violet", f: r => r.agents.length > 0, v: rs => rs.length, s: rs => `Broker / Freelance ${ROWS.filter(isAgent).length} ราย` },
+    { l: "ข้อมูลยังไม่ครบ", tone: "warning", f: r => !r.tax || !r.contacts, v: rs => rs.length, s: () => "ไม่มีเลขผู้เสียภาษี หรือผู้ติดต่อ" },
+  ],
+  cols: [
+    { k: "cid", t: "รหัส", type: "key", html: r => `<span class="cid">${esc(r.cid)}</span>` },
+    { k: "name", t: "ชื่อ (ออกบิล)", wrap: true, html: r => `<b>${esc(r.name)}</b>${r.mergedInto ? ` <span class="badge t-neutral">รวมเข้า ${esc(r.mergedInto)}</span>` : !r.active ? ` <span class="badge t-neutral">ปิด</span>` : ""}${r.nameTH && r.nameTH !== r.name ? `<span class="age">${esc(r.nameTH)}</span>` : ""}` },
+    { k: "type", t: "ประเภท", html: r => esc(TYPE[r.type] || r.type), csv: r => TYPE[r.type] || r.type },
+    { k: "tax", t: "เลขผู้เสียภาษี", html: r => `${esc(r.tax)}${r.branch && r.branch !== "00000" ? `<span class="age">สาขา ${esc(r.branch)}</span>` : ""}` },
+    { k: "via", t: "มาผ่าน / ดูแลลูกค้า", wrap: true, sortBy: r => isAgent(r) ? -r.clients : r.agents.length ? 0 : 1,
+      html: r => isAgent(r) ? `<span class="note" style="margin:0">ดูแลลูกค้า ${r.clients} ราย</span>`
+        : r.agents.map(c => `<span class="cid">${esc(c)}</span> ${esc(NAME[c] || "")}`).join("<br>"),
+      csv: r => isAgent(r) ? `ดูแลลูกค้า ${r.clients} ราย` : r.agents.map(c => `${c} ${NAME[c] || ""}`).join(", ") },
+    { k: "phone", t: "โทร" }, { k: "contacts", t: "ผู้ติดต่อ", type: "num" }, { k: "sale", t: "Sale" },
+    { k: "source", t: "ที่มา", type: "badge", tones: { NEW: ["ระบบขาย", "info"], CALLAB: ["CalLAB", "neutral"] } },
+  ],
+  title: "ทะเบียนลูกค้า", unit: "ราย", csvName: "ทะเบียนลูกค้า", sort: { k: "cid", desc: true },
+  actions: [{ t: "+ ลูกค้าใหม่", cls: "primary", on: () => { location.hash = "new"; } }],
+  rowClass: r => cur && cur.cid === r.cid ? "sel" : "",
+  onRow: r => { location.hash = "cid=" + encodeURIComponent(r.cid); },
+  empty: "ไม่พบลูกค้า",
+});
+async function loadList() {
+  ROWS = (await api("list" + ($("fAll").value ? "?inactive=1" : ""))).rows;
+  $("asof").textContent = `ลูกค้า ${ROWS.filter(r => r.active).length.toLocaleString()} ราย · สร้างในระบบขาย ${ROWS.filter(r => r.source === "NEW" && r.active).length}`;
+  $("custList").innerHTML = ROWS.filter(r => r.active && !r.mergedInto).slice(0, 5000).map(r => `<option value="${esc(r.cid)}">${esc(r.name)}</option>`).join("");
+  NAME = Object.fromEntries(ROWS.map(r => [r.cid, r.name]));
+  lv.set(ROWS);
+}
+const drawList = () => lv.refresh();
+$("fAll").onchange = () => loadList();
+
+/* ---------- ตรวจข้อมูลก่อนย้าย ---------- */
+const REASON = { CONTACT: ["Contact เดิมเป็นชื่อนายหน้า", "violet"], BROKER: ["Type เดิม Broker", "warning"], NO_TYPE: ["Type เดิมว่าง / -", "neutral"] };
+const TYPES = { USER: ["End User", "info"], BROKER: ["Broker", "violet"], FREELANCE: ["Freelance", "teal"] };
+const RST = { OPEN: ["รอตรวจ", "warning"], DONE: ["ตรวจแล้ว", "success"] };
+const dlgR = LV.dialog("dlgR");
+let RV = { rows: [], agents: [] }, rCur = null;
+const lvR = LV($("review"), {
+  search: { ph: "รหัส ชื่อ Type / Contact เดิม นายหน้า", keys: ["cid", "name", "legacyType", "legacyContact", "agents", "reviewedBy"] },
+  selects: [{ k: "reason", label: "เหตุที่ต้องตรวจ", all: "ทุกเหตุ", options: Object.entries(REASON).map(([k, v]) => [k, v[0]]) },
+            { k: "type", label: "ประเภทตอนนี้", all: "ทุกประเภท", options: Object.entries(TYPES).map(([k, v]) => [k, v[0]]) }],
+  chips: { k: "st", label: "สถานะ", tones: RST, off: ["DONE"] },
+  kpis: [
+    { l: "รอตรวจ", tone: "warning", f: r => !r.done, v: rs => rs.length, s: () => "ราย" },
+    { l: "ตรวจแล้ว", tone: "success", f: r => r.done, v: rs => rs.length, s: () => "ราย" },
+    { l: "Contact เดิมเป็นชื่อนายหน้า", tone: "violet", f: r => r.reason === "CONTACT", v: rs => rs.length, s: () => "ผูกนายหน้าที่พามา" },
+    { l: "Type เดิม Broker / ว่าง", tone: "neutral", f: r => r.reason !== "CONTACT", v: rs => rs.length, s: () => "ตรวจประเภทให้ถูก" },
+  ],
+  cols: [
+    { k: "cid", t: "รหัส", type: "key", html: r => `<span class="cid">${esc(r.cid)}</span>` },
+    { k: "name", t: "ลูกค้า", wrap: true, html: r => `<b>${esc(r.name)}</b>` },
+    { k: "legacyType", t: "ข้อมูลเดิม (Type / Contact)", wrap: true, html: r => `${esc(r.legacyType || "-")}${r.legacyContact ? `<span class="age">${esc(r.legacyContact)}</span>` : ""}` },
+    { k: "reason", t: "เหตุที่ต้องตรวจ", type: "badge", tones: REASON },
+    { k: "type", t: "ประเภทตอนนี้", type: "badge", tones: TYPES },
+    { k: "agents", t: "นายหน้า / ลูกค้าที่ดูแล", wrap: true, html: r => r.type !== "USER" ? `<span class="note" style="margin:0">ดูแลลูกค้า ${r.clients} ราย</span>` : esc(r.agents || "-") },
+    { k: "st", t: "สถานะ", type: "badge", tones: RST },
+    { k: "reviewedAt", t: "ตรวจโดย", html: r => r.done ? `${esc(r.reviewedBy)}<span class="age">${esc(LV.date(r.reviewedAt))}</span>` : "", csv: r => r.done ? `${r.reviewedBy} ${r.reviewedAt}` : "" },
+    { t: "", sort: false, csv: false, html: r => `<button class="btn sm ${r.done ? "" : "primary"}">${r.done ? "แก้" : "ตรวจ"}</button>` },
+  ],
+  title: "รายการที่ต้องตรวจ", unit: "ราย", csvName: "ตรวจข้อมูลก่อนย้าย", sort: { k: "name" },
+  onRow: r => openReview(r), empty: "ไม่มีลูกค้าที่ต้องตรวจ",
+});
+async function loadReview() {
+  RV = await api("review");
+  RV.rows.forEach(r => { r.st = r.done ? "DONE" : "OPEN"; });
+  lvR.set(RV.rows);
+  const open = RV.rows.filter(r => !r.done).length;
+  $("nReview").textContent = open; $("nReview").hidden = !open;
+}
+/* Contact เดิม "ลูกค้า ABC" : หานายหน้าที่ชื่อตรงกับ ABC */
+function suggestAgent(r) {
+  const key = String(r.legacyContact || "").replace(/^ลูกค้า\s*(ของ|จาก|ผ่าน)?\s*/, "").trim().toLowerCase();
+  if (key.length < 2) return null;
+  return RV.agents.find(a => a.name.toLowerCase().includes(key) || key.includes(a.name.toLowerCase())) || null;
+}
+function openReview(r) {
+  rCur = r;
+  $("rTitle").textContent = `${r.cid} · ${r.name}`;
+  $("rBadge").innerHTML = `<span class="badge t-${RST[r.st][1]}">${RST[r.st][0]}</span>`;
+  $("rInfo").innerHTML = [["Type เดิม", r.legacyType || "-"], ["Contact เดิม", r.legacyContact || "-"], ["เหตุที่ต้องตรวจ", REASON[r.reason][0]],
+    ["นายหน้าที่ผูกอยู่", r.type === "USER" ? r.agents || "-" : `ดูแลลูกค้า ${r.clients} ราย`],
+    ...(r.done ? [["ตรวจโดย", `${r.reviewedBy} ${LV.date(r.reviewedAt)}`]] : [])].map(([k, v]) => `<tr><th style="width:170px">${esc(k)}</th><td>${esc(v)}</td></tr>`).join("");
+  $("rType").value = r.type;
+  $("rAgent").innerHTML = `<option value="">- ไม่ผูกเพิ่ม -</option>` + RV.agents.map(a => `<option value="${esc(a.cid)}">${esc(a.cid)} · ${esc(a.name)} (${a.type === "BROKER" ? "Broker" : "Freelance"})</option>`).join("");
+  const sg = r.type === "USER" && !r.agents ? suggestAgent(r) : null;
+  $("rAgent").value = sg ? sg.cid : "";
+  $("rSuggest").hidden = !sg;
+  $("rSuggest").textContent = sg ? `แนะนำจาก Contact เดิม : ${sg.cid} ${sg.name} (เลือกไว้ให้แล้ว ตรวจก่อนบันทึก)` : "";
+  $("rNote").value = r.note || "";
+  $("rUndo").hidden = !r.done;
+  syncAgentBox();
+  dlgR.open();
+}
+function syncAgentBox() { const u = $("rType").value === "USER"; $("rAgentBox").hidden = !u; if (!u) { $("rAgent").value = ""; $("rSuggest").hidden = true; } }
+$("rType").onchange = syncAgentBox;
+async function saveReview(done) {
+  dlgR.err("");
+  try {
+    await api("review", { cid: rCur.cid, type: $("rType").value, agentNo: done ? $("rAgent").value : "", done, note: $("rNote").value.trim() });
+    dlgR.close();
+    await Promise.all([loadReview(), loadList()]);
+  } catch (e) { dlgR.err(e.message); }
+}
+$("rSave").onclick = () => saveReview(true);
+$("rUndo").onclick = () => saveReview(false);
+LV.tabs("tabs");
+dlg.el.addEventListener("click", e => { if (e.target === dlg.el || e.target.closest("[data-close]")) closeDlg(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && (cur || location.hash)) setTimeout(closeDlg); });
+function closeDlg() {
+  dlg.close();
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  cur = null; drawList();
+}
+
+const field = k => document.querySelector(`#form [data-k="${k}"]`);
+const FIELDS = [...document.querySelectorAll("#form [data-k]")].map(el => el.dataset.k);
+function setVal(k, v) {
+  const el = field(k);
+  if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v;
+}
+function getVal(k) {
+  const el = field(k);
+  if (el.type === "checkbox") return el.checked;
+  return el.value.trim();
+}
+function msg(id, text, okColor) { $(id).className = okColor ? "okmsg" : "err"; $(id).textContent = text || ""; }
+
+/* ---------- ลูกค้าใหม่ / แก้ไข ---------- */
+function blank(pre) {
+  cur = null; opp = pre && pre.opp ? +pre.opp : null;
+  $("eTitle").textContent = "ลูกค้าใหม่";
+  $("eBadges").innerHTML = `<span class="badge t-info">ระบบขาย</span>`; $("l360").style.display = "none";
+  FIELDS.forEach(k => setVal(k, ""));
+  setVal("type", "USER"); setVal("legal", "C"); setVal("creditTerm", "CASH"); setVal("active", true);
+  if (L.mySaleId) setVal("saleId", L.mySaleId);
+  ["n_name", "n_position", "n_phone", "n_email"].forEach(id => { $(id).value = ""; });
+  if (pre) { if (pre.name) setVal("name", pre.name); if (pre.contact) $("n_name").value = pre.contact; if (pre.tel) $("n_phone").value = pre.tel; }
+  $("eOpp").style.display = opp ? "" : "none";
+  $("eOpp").textContent = opp ? `แปลงผู้สนใจจากไปป์ไลน์ (ดีล #${opp}) : บันทึกแล้วดีลจะผูกกับรหัสลูกค้าใหม่` : "";
+  $("firstContact").style.display = ""; $("activeBox").style.display = "none";
+  ["secContact", "secAddr", "secMerge", "eLock", "eMerged", "dup"].forEach(id => { $(id).style.display = "none"; });
+  $("eAudit").textContent = "";
+  lockFields([]);
+  msg("eMsg", "");
+  if (!dlg.el.classList.contains("show")) dlg.open();
+  drawList();
+  if (pre && pre.name) checkDup();
+}
+function lockFields(locked) {
+  FIELDS.forEach(k => {
+    const el = field(k);
+    el.disabled = locked.includes(k) || (el.hasAttribute("data-credit") && !L.canCredit) || (cur && !!cur.mergedInto);
+    el.title = locked.includes(k) ? "แก้ในโปรแกรม CalLAB" : "";
+  });
+  $("bSave").disabled = !!(cur && cur.mergedInto);
+}
+async function open(cid) {
+  let g;
+  try { g = await api("get?cid=" + encodeURIComponent(cid)); }
+  catch (e) { msg("eMsg", e.message); return; }
+  cur = g.customer; opp = null;
+  history.replaceState(null, "", "#cid=" + encodeURIComponent(cur.cid));
+  $("eTitle").textContent = `${cur.cid} · ${cur.name}`;
+  $("eBadges").innerHTML = `<span class="badge t-${cur.source === "NEW" ? "info" : "neutral"}">${SRC[cur.source]}</span> ${cur.status ? `<span class="badge t-neutral">${esc(cur.status)}</span>` : ""}`;
+  $("l360").style.display = ""; $("l360").href = "./#cid=" + encodeURIComponent(cur.cid);
+  FIELDS.forEach(k => setVal(k, cur[k]));
+  lockFields(g.locked);
+  $("eLock").style.display = cur.source === "CALLAB" ? "" : "none";
+  $("eMerged").style.display = cur.mergedInto ? "" : "none";
+  $("eMerged").innerHTML = cur.mergedInto ? `รหัสนี้ถูกรวมเข้ากับ <a href="#cid=${esc(cur.mergedInto)}">${esc(cur.mergedInto)}</a> แล้ว แก้ไขไม่ได้` : "";
+  $("eOpp").style.display = "none"; $("firstContact").style.display = "none"; $("activeBox").style.display = "";
+  $("dup").style.display = "none";
+  $("eAudit").textContent = [cur.createdBy && `สร้างโดย ${cur.createdBy}`, cur.updatedBy && `แก้ล่าสุดโดย ${cur.updatedBy} ${String(cur.updated || "").slice(0, 16).replace("T", " ")}`,
+    g.merges.length && "ประวัติรวม : " + g.merges.map(m => `${m.from} → ${m.into} (${m.by} ${m.at})`).join(", "),
+    g.deals.length && "ดีล : " + g.deals.map(d => `#${d.id} ${d.title}`).join(", ")].filter(Boolean).join(" · ");
+  drawContacts(g.contacts);
+  drawAddr(g.addresses);
+  $("secContact").style.display = $("secAddr").style.display = "";
+  $("secMerge").style.display = L.canMerge && cur.source === "NEW" && !cur.mergedInto ? "" : "none";
+  $("cForm").style.display = "none";
+  msg("eMsg", "");
+  if (!dlg.el.classList.contains("show")) dlg.open();
+  drawList();
+}
+
+/* ลูกค้าที่อาจซ้ำ */
+function showDup(rows, confirmBtn) {
+  $("dup").style.display = rows.length ? "" : "none";
+  $("dup").className = "w4 hint" + (confirmBtn ? " danger" : "");
+  $("dup").innerHTML = rows.length ? `<b>พบลูกค้าที่อาจเป็นรายเดียวกัน</b> ตรวจก่อนสร้างใหม่<ul>${rows.map(d =>
+    `<li><a href="#cid=${esc(d.cid)}">${esc(d.cid)}</a> ${esc(d.name)} ${d.tax ? "· " + esc(d.tax) : ""} <span class="badge t-warning">${esc(d.why)}</span>${d.active ? "" : " (ปิดแล้ว)"}</li>`).join("")}</ul>`
+    + (confirmBtn ? `<div style="margin-top:6px"><button class="btn danger sm" id="bForce">ไม่ใช่รายเดียวกัน ยืนยันสร้างใหม่</button></div>` : "") : "";
+  if (confirmBtn) $("bForce").onclick = () => save(true);
+}
+let dupTimer = 0;
+function checkDup() {
+  if (cur) return;
+  clearTimeout(dupTimer);
+  dupTimer = setTimeout(async () => {
+    const name = getVal("name"), tax = getVal("tax").replace(/[-\s]/g, ""), email = getVal("email");
+    if (name.length < 3 && !tax && !email) { showDup([]); return; }
+    const r = await api(`dup?name=${encodeURIComponent(name)}&tax=${encodeURIComponent(tax)}&email=${encodeURIComponent(email)}`).catch(() => ({ rows: [] }));
+    showDup(r.rows, false);
+  }, 400);
+}
+["name", "tax", "email"].forEach(k => field(k).addEventListener("input", checkDup));
+
+async function save(confirmDup) {
+  msg("eMsg", "");
+  const b = {};
+  FIELDS.forEach(k => { if (!field(k).disabled) b[k] = getVal(k); });
+  if (b.saleId === "") b.saleId = null;
+  if (cur) b.cid = cur.cid;
+  else {
+    if ($("n_name").value.trim()) b.contact = { name: $("n_name").value.trim(), position: $("n_position").value.trim(), phone: $("n_phone").value.trim(), email: $("n_email").value.trim() };
+    if (opp) b.fromOpp = opp;
+    if (confirmDup) b.confirmDup = true;
+  }
+  $("bSave").disabled = true;
+  try {
+    const r = await api("save", b);
+    await loadList();
+    await open(r.cid);
+    msg("eMsg", r.created ? `สร้างลูกค้า ${r.cid} แล้ว` + (b.fromOpp ? " และผูกกับดีลแล้ว" : "") : "บันทึกแล้ว", true);
+  } catch (e) {
+    if (e.status === 409 && e.body && e.body.dup) { showDup(e.body.dup, true); msg("eMsg", e.message); }
+    else msg("eMsg", e.message);
+  } finally { $("bSave").disabled = !!(cur && cur.mergedInto); }
+}
+$("bSave").onclick = () => save(false);
+
+/* ---------- ผู้ติดต่อ ---------- */
+let CONTACTS = [], cSel = null;
+function drawContacts(list) {
+  CONTACTS = list;
+  $("contacts").innerHTML = list.map(c => `<tr style="${c.active ? "" : "opacity:.55"}"><td><b>${esc(c.name)}</b>
+      ${c.isDefault ? ` <span class="badge t-info">หลัก</span>` : ""}${c.isRecall ? ` <span class="badge t-violet">Recall</span>` : ""}${c.legacy ? ` <span class="badge t-neutral">CalLAB</span>` : ""}${c.active ? "" : ` <span class="badge t-neutral">ไม่ใช้</span>`}</td>
+    <td>${esc(c.position)}</td><td>${esc([c.phone, c.mobile].filter(Boolean).join(" / "))}</td><td>${esc(c.email)}</td>
+    <td><button class="btn sm" data-id="${c.id}" ${cur && cur.mergedInto ? "disabled" : ""}>แก้</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="note">ยังไม่มีผู้ติดต่อ</td></tr>`;
+}
+function editContact(c) {
+  cSel = c;
+  $("cForm").style.display = "";
+  ["name", "position", "phone", "mobile", "email"].forEach(k => { $("c_" + k).value = c ? c[k] || "" : ""; $("c_" + k).disabled = !!(c && c.legacy); });
+  $("c_isDefault").checked = c ? c.isDefault : !CONTACTS.some(x => x.isDefault && x.active);
+  $("c_isDefault").disabled = !!(c && c.legacy);
+  $("c_isRecall").checked = c ? c.isRecall : false;
+  $("c_active").checked = c ? c.active : true;
+  $("cLock").textContent = c && c.legacy ? "ผู้ติดต่อจาก CalLAB : แก้ได้เฉพาะรับ Recall และใช้งาน" : "";
+  msg("cMsg", "");
+  $(c && c.legacy ? "c_isRecall" : "c_name").focus();
+}
+$("bAddContact").onclick = () => editContact(null);
+$("cCancel").onclick = () => { $("cForm").style.display = "none"; };
+$("contacts").onclick = e => { const b = e.target.closest("button[data-id]"); if (b) editContact(CONTACTS.find(c => c.id === +b.dataset.id)); };
+$("cSave").onclick = async () => {
+  const b = { cid: cur.cid, id: cSel ? cSel.id : null, isDefault: $("c_isDefault").checked, isRecall: $("c_isRecall").checked, active: $("c_active").checked };
+  ["name", "position", "phone", "mobile", "email"].forEach(k => { b[k] = $("c_" + k).value.trim(); });
+  try { await api("contact", b); await open(cur.cid); msg("eMsg", "บันทึกผู้ติดต่อแล้ว", true); }
+  catch (e) { msg("cMsg", e.message); }
+};
+
+/* ---------- ที่อยู่ ---------- */
+function drawAddr(list) {
+  $("addrs").innerHTML = Object.entries(L.addrTypes).map(([type, text]) => {
+    const a = list.find(x => x.type === type) || { text: "", province: "", postCode: "" };
+    const locked = cur.source === "CALLAB" && type !== "DELIVERY";
+    const dis = locked || cur.mergedInto ? "disabled" : "";
+    return `<div class="addr" data-t="${type}"><div class="t">${esc(text)}${locked ? `<div class="lock">แก้ใน CalLAB</div>` : ""}</div>
+      <textarea ${dis} data-f="text" placeholder="${locked ? "" : "เลขที่ ถนน ตำบล อำเภอ"}">${esc(a.text)}</textarea>
+      <input ${dis} data-f="province" value="${esc(a.province)}" placeholder="จังหวัด">
+      <input ${dis} data-f="postCode" value="${esc(a.postCode)}" placeholder="รหัสไปรษณีย์" maxlength="5" inputmode="numeric">
+      <button class="btn sm" ${dis} data-save>บันทึก</button></div>`;
+  }).join("") + `<p class="note" style="margin-top:0">ลบที่อยู่ : ล้างข้อความแล้วกดบันทึก</p>`;
+}
+$("addrs").onclick = async e => {
+  const b = e.target.closest("button[data-save]"); if (!b) return;
+  const row = b.closest(".addr"), v = f => row.querySelector(`[data-f="${f}"]`).value.trim();
+  try { await api("address", { cid: cur.cid, type: row.dataset.t, text: v("text"), province: v("province"), postCode: v("postCode") }); msg("eMsg", "บันทึกที่อยู่แล้ว", true); }
+  catch (err) { msg("eMsg", err.message); }
+};
+
+/* ---------- รวมลูกค้า ---------- */
+$("bMerge").onclick = async () => {
+  const into = $("mInto").value.trim().toUpperCase();
+  msg("mMsg", "");
+  const target = ROWS.find(r => r.cid === into);
+  if (!target) { msg("mMsg", "ไม่พบรหัสปลายทาง"); return; }
+  if (!confirm(`รวม ${cur.cid} ${cur.name}\nเข้ากับ ${target.cid} ${target.name}?\n\nใบเสนอราคา ดีล ผู้ติดต่อ ฯลฯ จะย้ายไปรหัส ${target.cid} และปิดรหัส ${cur.cid} (ย้อนกลับไม่ได้)`)) return;
+  try {
+    const r = await api("merge", { from: cur.cid, into });
+    await loadList(); await open(into);
+    msg("eMsg", `รวมแล้ว : ` + (r.moved.map(m => `${m.t} ${m.n}`).join(", ") || "ไม่มีรายการต้องย้าย"), true);
+  } catch (e) { msg("mMsg", e.message); }
+};
+
+window.addEventListener("hashchange", route);
+function route() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("cid")) { if (!cur || cur.cid !== h.get("cid")) open(h.get("cid")); }
+  else if (h.has("new")) blank({ opp: h.get("opp"), name: h.get("name"), contact: h.get("contact"), tel: h.get("tel") });
+  else if (dlg.el.classList.contains("show")) closeDlg();
+}
+await Promise.all([loadList(), loadReview().catch(e => { $("review").innerHTML = `<div class="hint danger">โหลดรายการตรวจไม่ได้ : ${esc(e.message)}</div>`; })]);
+route();
+})();

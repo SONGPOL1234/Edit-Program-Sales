@@ -290,3 +290,82 @@ BEGIN
     UPDATE dbo.St_WriteOff SET Status = 'X' WHERE WriteOffId = @WriteOffId;
 END;
 GO
+
+/* สมุดรายจ่ายที่ฝ่ายบัญชีบันทึกเอง ไม่ดึงย้อนหลังจากโปรแกรมเดิม */
+IF OBJECT_ID('dbo.Ac_Expense') IS NULL
+CREATE TABLE dbo.Ac_Expense (
+    ExpenseId   INT IDENTITY PRIMARY KEY,
+    ExpenseDate DATE          NOT NULL,
+    Payee       NVARCHAR(200) NOT NULL,
+    Title       NVARCHAR(200) NOT NULL,
+    Amount      DECIMAL(18,2) NOT NULL,
+    QNNo        NVARCHAR(30)  NULL,
+    ClassNo     VARCHAR(20)   NULL,
+    Note        NVARCHAR(400) NULL,
+    IsActive    BIT           NOT NULL DEFAULT 1,
+    UpdatedBy   NVARCHAR(100) NULL,
+    UpdatedAt   DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Ac_SaveExpense
+    @ExpenseDate DATE, @Payee NVARCHAR(200), @Title NVARCHAR(200), @Amount DECIMAL(18,2),
+    @QNNo NVARCHAR(30) = NULL, @ClassNo VARCHAR(20) = NULL, @Note NVARCHAR(400) = NULL,
+    @UserName NVARCHAR(100) = NULL, @ExpenseId INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @ExpenseDate IS NULL THROW 50450, N'กรุณาระบุวันที่จ่าย', 1;
+    IF NULLIF(LTRIM(@Payee), N'') IS NULL THROW 50451, N'กรุณาระบุผู้รับเงิน', 1;
+    IF NULLIF(LTRIM(@Title), N'') IS NULL THROW 50452, N'กรุณาใส่รายการ', 1;
+    IF @Amount IS NULL OR @Amount < 0 THROW 50453, N'ยอดจ่ายต้องไม่ติดลบ', 1;
+    IF NULLIF(LTRIM(@QNNo), N'') IS NOT NULL AND NULLIF(LTRIM(@ClassNo), '') IS NOT NULL
+        THROW 50454, N'ผูกได้ใบเสนอราคาหรือรุ่นอบรมอย่างใดอย่างหนึ่ง', 1;
+    IF NULLIF(LTRIM(@QNNo), N'') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo)
+        THROW 50455, N'ไม่พบใบเสนอราคา', 1;
+    IF NULLIF(LTRIM(@ClassNo), '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Tr_Class WHERE ClassNo = @ClassNo)
+        THROW 50456, N'ไม่พบรุ่นอบรม', 1;
+    INSERT dbo.Ac_Expense (ExpenseDate, Payee, Title, Amount, QNNo, ClassNo, Note, UpdatedBy)
+    VALUES (@ExpenseDate, LTRIM(@Payee), LTRIM(@Title), @Amount, NULLIF(LTRIM(@QNNo), N''), NULLIF(LTRIM(@ClassNo), ''), NULLIF(LTRIM(@Note), N''), @UserName);
+    SET @ExpenseId = SCOPE_IDENTITY();
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Ac_VoidExpense @ExpenseId INT, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Ac_Expense WHERE ExpenseId = @ExpenseId AND IsActive = 1)
+        THROW 50457, N'ไม่พบรายจ่ายที่ยกเลิกได้', 1;
+    UPDATE dbo.Ac_Expense SET IsActive = 0, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME() WHERE ExpenseId = @ExpenseId;
+END;
+GO
+
+/* งบรายเดือนที่ฝ่ายบัญชีตั้งเอง เทียบกับเงินเข้าจากเลข RV และรายจ่ายในสมุด */
+IF OBJECT_ID('dbo.Ac_Budget') IS NULL
+CREATE TABLE dbo.Ac_Budget (
+    BudgetId    INT IDENTITY PRIMARY KEY,
+    BudgetYear  SMALLINT      NOT NULL,
+    BudgetMonth TINYINT       NOT NULL,
+    Income      DECIMAL(18,2) NOT NULL,
+    ExpenseAmt  DECIMAL(18,2) NOT NULL,
+    Note        NVARCHAR(400) NULL,
+    UpdatedBy   NVARCHAR(100) NULL,
+    UpdatedAt   DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT UQ_Ac_Budget UNIQUE (BudgetYear, BudgetMonth),
+    CONSTRAINT CK_Ac_Budget_Month CHECK (BudgetMonth BETWEEN 1 AND 12)
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Ac_SaveBudget
+    @Year SMALLINT, @Month TINYINT, @Income DECIMAL(18,2), @Expense DECIMAL(18,2),
+    @Note NVARCHAR(400) = NULL, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Month IS NULL OR @Month < 1 OR @Month > 12 THROW 50460, N'เดือนไม่ถูกต้อง', 1;
+    IF @Income IS NULL OR @Income < 0 OR @Expense IS NULL OR @Expense < 0 THROW 50461, N'งบต้องไม่ติดลบ', 1;
+    MERGE dbo.Ac_Budget AS t
+    USING (SELECT @Year AS Y, @Month AS M) AS s ON t.BudgetYear = s.Y AND t.BudgetMonth = s.M
+    WHEN MATCHED THEN UPDATE SET Income = @Income, ExpenseAmt = @Expense, Note = NULLIF(LTRIM(@Note), N''), UpdatedBy = @UserName, UpdatedAt = SYSDATETIME()
+    WHEN NOT MATCHED THEN INSERT (BudgetYear, BudgetMonth, Income, ExpenseAmt, Note, UpdatedBy)
+        VALUES (@Year, @Month, @Income, @Expense, NULLIF(LTRIM(@Note), N''), @UserName);
+END;
+GO

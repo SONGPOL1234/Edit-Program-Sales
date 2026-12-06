@@ -1,0 +1,57 @@
+(async function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const ST = { PENDING: ["รออนุมัติ", "warning"], APPROVED: ["อนุมัติแล้ว", "info"], PAID: ["จ่ายแล้ว", "success"], CANCELLED: ["ยกเลิก", "neutral"] };
+async function api(path, body) {
+  const r = await fetch("/api/crm/" + path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function actions(x) {
+  if (x.status === "PENDING") return `<button class="btn sm ok" data-id="${x.id}" data-s="APPROVED">อนุมัติ</button> <button class="btn sm danger" data-id="${x.id}" data-s="CANCELLED">ยกเลิก</button>`;
+  if (x.status === "APPROVED") return `<button class="btn sm" data-id="${x.id}" data-s="PAID">จ่ายแล้ว</button>`;
+  return "";
+}
+const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
+const dlg = ListView.dialog("dlg");
+const lv = ListView($("list"), {
+  search: { ph: "ตัวแทน ลูกค้า เลขเอกสาร", keys: ["agent", "agentNo", "user", "userNo", "doc"] },
+  selects: [{ k: "agent", label: "ตัวแทน", all: "ทุกคน" }, { k: "agentType", label: "ประเภท", all: "ทุกประเภท" }],
+  dates: { k: "date", label: "วันที่เอกสาร" },
+  chips: { k: "status", tones: ST, off: ["CANCELLED"] },
+  kpis: [
+    { l: "ค่าคอมทั้งหมด", tone: "brand", v: sum, money: true },
+    { l: "รออนุมัติ", tone: "warning", f: x => x.status === "PENDING", v: sum, money: true },
+    { l: "อนุมัติแล้ว รอจ่าย", tone: "info", f: x => x.status === "APPROVED", v: sum, money: true },
+    { l: "จ่ายแล้ว", tone: "success", f: x => x.status === "PAID", v: sum, money: true },
+  ],
+  cols: [
+    { k: "doc", t: "เอกสาร", type: "key" }, { k: "date", t: "วันที่", type: "date" },
+    { k: "agentNo", t: "ตัวแทน", type: "cust", name: "agent" }, { k: "agentType", t: "ประเภท" },
+    { k: "userNo", t: "ลูกค้าปลายทาง", type: "cust", name: "user" },
+    { k: "base", t: "ฐาน", type: "money" }, { k: "pct", t: "%", type: "num" }, { k: "amount", t: "ค่าคอม", type: "money" },
+    { k: "status", t: "สถานะ", type: "badge", tones: ST },
+    { t: "", csv: false, sort: false, html: actions },
+  ],
+  title: "ค่าคอมตัวแทน", unit: "รายการ", sum: "amount", csvName: "Commission", empty: "ยังไม่มีค่าคอม", sort: { k: "date", desc: true },
+  actions: [{ t: "+ บันทึกค่าคอม", cls: "primary", on: () => { ["agent", "user", "doc", "date", "base", "pct", "wht"].forEach(k => { $(k).value = ""; }); dlg.open(); } }],
+});
+async function load() {
+  const d = await api("commission");
+  $("asof").textContent = d.rows.filter(x => x.status === "PENDING").length + " รายการรออนุมัติ";
+  lv.set(d.rows);
+}
+$("bSave").onclick = async () => {
+  try {
+    await api("commission", { agentNo: $("agent").value.trim(), userNo: $("user").value.trim(), doc: $("doc").value.trim(), date: $("date").value, base: $("base").value, pct: $("pct").value, wht: $("wht").value });
+    dlg.close(); await load();
+  } catch (e) { dlg.err(e.message); }
+};
+$("list").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-s]");
+  if (!b) return;
+  try { await api("commission-status", { id: +b.dataset.id, status: b.dataset.s }); await load(); } catch (err) { alert(err.message); }
+});
+load().catch(e => { $("asof").textContent = "โหลดไม่ได้: " + e.message; });
+})();

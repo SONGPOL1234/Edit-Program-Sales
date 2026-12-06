@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบหน้าตามแผน: ภาพรวม, ซ่อม, KPI, การเงิน, อบรม, จัดซื้อ, GP, รอบซื้อซ้ำ แล้วลบข้อมูลทดสอบ */
 const { sql, pool } = require('../db');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';

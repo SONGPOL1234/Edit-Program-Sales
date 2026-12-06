@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานซ่อม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>งานซ่อม</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../status/">Status</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ใบเสนอราคาชนิด Repair เปิดต่อใน Quotation List ได้ สถานะงานเป็นจุดที่ฝ่ายขายบันทึก ตั้งแต่รับเครื่องจนวางบิล โต๊ะช่างไม่อยู่ในหน้านี้</p>
+  <div class="mback" id="dlgN"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>รับเรื่องซ่อม (เปิดใบร่าง)</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>รหัสลูกค้า</label><input id="cid"></div>
+      <div class="w2"><label>ชื่อลูกค้า *</label><input id="cname"></div>
+      <div class="w3"><label>อาการ / เรื่อง</label><input id="subj" value="Repair Fee"></div>
+      <div><label>ราคาเสนอ</label><input id="amt" type="number" value="0"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bNew">เปิดใบร่าง</button></div>
+  </div></div>
+  <div class="mback" id="dlgS"><div class="mbox" style="max-width:560px">
+    <div class="mhead"><h3>บันทึกสถานะงานซ่อม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ใบซ่อม</label><input id="qn" readonly></div>
+      <div class="w2"><label>สถานะงาน</label><select id="stage"></select></div>
+      <div class="w2"><label>หมายเหตุ</label><input id="note"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bStage">บันทึกสถานะ</button></div>
+  </div></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

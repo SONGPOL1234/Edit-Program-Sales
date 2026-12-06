@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Card</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<style>
+.jc{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px 18px}
+.jc h2{margin:0 0 2px;font-size:18px}
+.jc .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px;margin:10px 0 12px;font-size:13px}
+.jc .meta b{display:inline-block;min-width:92px;color:var(--muted);font-weight:500}
+.jc table{width:100%;border-collapse:collapse;font-size:12.5px}
+.jc th,.jc td{border:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+.jc th{background:var(--gray-50)}
+.jc td.chk{width:70px}
+.warn{background:var(--danger-bg);border:1px solid var(--danger-line);border-radius:6px;padding:8px 10px;margin:10px 0;font-size:13px}
+.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:28px;font-size:12.5px;text-align:center}
+.sign div{border-top:1px solid var(--print-box);padding-top:6px}
+@media print{header,.noprint{display:none!important}main{padding:0}.jc{border:0;padding:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Job Card</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">ใบเสนอราคา</a> · <a href="review.html">ทบทวนสัญญา</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel form noprint" style="grid-template-columns:minmax(200px,320px) auto">
+    <div><label>เลขที่ใบเสนอราคา</label><input id="no" placeholder="QN00001/26"></div>
+    <div class="acts"><button class="btn" id="bOpen">เปิด</button><button class="btn primary" id="bPrint">พิมพ์</button></div>
+  </div>
+  <div id="card"><p class="note">ใส่เลขใบเสนอราคาเพื่อดูใบงาน ใบงานไม่แสดงราคา ใช้ส่งต่อช่างและแล็บ</p></div>
+</main>
+<script src="jobcard.js"></script>
+</body>
+</html>

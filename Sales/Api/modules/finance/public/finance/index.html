@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แดชบอร์ดการเงิน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>แดชบอร์ดการเงิน</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="income.html">รายงานรายได้</a> · <a href="../account/">ลูกหนี้</a> · <a href="collect.html">รับเงิน</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="jobList"></div>
+  <h2>รายได้ตามธุรกิจ</h2>
+  <div id="wonList"></div>
+  <p class="note" id="prod"></p>
+  <p class="note"><a href="income.html">รายงานรายได้</a> รวมเลข RV แยกในแล็บ นอกสถานที่ และซ่อม ตารางกำไรมาจากใบที่มีต้นทุน <a href="tax.html">ภาษีขาย</a> คำนวณจากใบสอบเทียบที่ซิงก์ <a href="expense.html">ค่าใช้จ่าย</a> และ <a href="budget.html">งบประมาณ</a> เป็นตัวเลขที่บันทึกเอง <a href="collect.html">รับชำระ ใบกำกับ เครดิต พยากรณ์ และเงินเข้าออก</a> อ่านจากเลข RV กับสมุดรายจ่าย <a href="writeoff.html">ตัดหนี้สูญ</a> เป็นคำขอจากใบที่ยังไม่รับชำระ กระทบธนาคารยังไม่มีรายการเดินบัญชี</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

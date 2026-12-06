@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ความพึงพอใจและข้อร้องเรียน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ความพึงพอใจและข้อร้องเรียน</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">KPI</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="sv">แบบสอบถามความพึงพอใจ</button><button data-t="cp">ข้อร้องเรียน</button></div>
+  <section id="sv"><div id="svList"></div></section>
+  <section id="cp" hidden><div id="cpList"></div><p class="note">เรื่องที่ยังเปิดใส่สาเหตุแล้วกดปิดเรื่อง ถ้าไม่ใส่สาเหตุระบบจะไม่ปิด</p></section>
+  <div class="mback" id="dlgS"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>บันทึกแบบสอบถาม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>วันที่</label><input id="sDate" type="date"></div>
+      <div class="w2"><label>รหัสลูกค้า *</label><input id="sCid"></div>
+      <div class="w2"><label>คะแนนรวม 1-5</label><input id="sScore" type="number" min="1" max="5" value="5"></div>
+      <div class="w2"><label>ช่องทาง</label><select id="sCh"><option>EMAIL</option><option>PHONE</option><option>PAPER</option><option>QR</option><option>VISIT</option></select></div>
+      <div class="w4"><label>ความเห็น</label><input id="sNote"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSurvey">บันทึกแบบสอบถาม</button></div>
+  </div></div>
+  <div class="mback" id="dlgC"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>รับเรื่องร้องเรียน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>วันที่รับเรื่อง</label><input id="cDate" type="date"></div>
+      <div class="w2"><label>รหัสลูกค้า *</label><input id="cCid"></div>
+      <div class="w4"><label>หมวด</label><select id="cCat"></select></div>
+      <div class="w4"><label>เรื่อง *</label><input id="cText"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bComp">รับเรื่อง</button></div>
+  </div></div>
+</main>
+<script src="quality.js"></script>
+</body>
+</html>

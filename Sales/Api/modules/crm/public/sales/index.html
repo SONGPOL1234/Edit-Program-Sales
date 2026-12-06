@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ภาพรวมการขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ภาพรวมการขาย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../kpi/">KPI</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="typeList"></div>
+  <h2>ยอดคาดว่าจะได้ PO</h2>
+  <div id="fcList"></div>
+  <p class="note">กลุ่ม 1 คือ Calibration กลุ่ม 2 คือ Repair, Product, Training ยอดได้งานนับใบที่ได้ PO รับงาน หรือวางบิลแล้ว ยอดคาดการณ์มาจากรายการในใบที่สถานะส่งแล้วและมีวันที่คาดว่าจะได้ PO</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* สถานะงานซ่อมและวงเงินเครดิต : เขียนแล้วคืนค่าเดิม เฉพาะฐาน TestKit */
 const { sql, pool } = require('../db');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';

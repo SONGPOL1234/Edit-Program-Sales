@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค่าใช้จ่าย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ค่าใช้จ่าย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="budget.html">งบประมาณ</a> · <a href="collect.html#cash">เงินเข้าออก</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>ตามงาน</h2>
+  <div id="jobList"></div>
+  <p class="note">ยอดนี้คือรายจ่ายที่ฝ่ายบัญชีบันทึกเอง ผูกใบเสนอราคาหรือรุ่นอบรมได้รายการละหนึ่งงาน ยังไม่ดึงจากสมุดบัญชีเดิม</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>บันทึกรายจ่าย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>วันที่จ่าย</label><input id="date" type="date"></div>
+      <div><label>ผู้รับเงิน *</label><input id="payee" placeholder="เช่น ผู้ขายอะไหล่"></div>
+      <div class="w2"><label>รายการ *</label><input id="title" placeholder="เช่น ค่าอะไหล่"></div>
+      <div><label>ยอด *</label><input id="amt" type="number" min="0" value="0"></div>
+      <div><label>ใบเสนอราคา</label><input id="qn" placeholder="ว่างได้"></div>
+      <div><label>รุ่นอบรม</label><input id="cls" placeholder="ว่างได้"></div>
+      <div><label>หมายเหตุ</label><input id="note"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกรายจ่าย</button></div>
+  </div></div>
+</main>
+<script src="expense.js"></script>
+</body>
+</html>

@@ -491,16 +491,19 @@ GO
 
 /* ---------- 14.2 Sale ตั้งสถานะเอง (เสียลูกค้า / ลูกค้าเป้าหมาย / ยกเลิก) ---------- */
 CREATE OR ALTER PROCEDURE dbo.sp_Cus_SetStatus
-    @PartyID INT, @Status VARCHAR(10), @ReasonCode VARCHAR(20) = NULL, @Competitor NVARCHAR(150) = NULL, @Note NVARCHAR(300) = NULL
+    @PartyID INT, @Status VARCHAR(10), @ReasonCode VARCHAR(20) = NULL, @Competitor NVARCHAR(150) = NULL, @Note NVARCHAR(300) = NULL, @UserName NVARCHAR(100) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @Status = 'LOST' AND @ReasonCode IS NULL BEGIN RAISERROR(N'ตั้งเสียลูกค้าต้องระบุเหตุผล',16,1); RETURN; END;
+    IF @Status NOT IN ('PROSPECT','ACTIVE','DORMANT','LOST') THROW 50471, N'สถานะไม่ถูกต้อง', 1;
+    IF @Status = 'LOST' AND NULLIF(LTRIM(@ReasonCode), '') IS NULL THROW 50470, N'ตั้งเสียลูกค้าต้องระบุเหตุผล', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Party WHERE PartyID = @PartyID) THROW 50472, N'ไม่พบลูกค้า', 1;
     DECLARE @old VARCHAR(10) = (SELECT CustomerStatus FROM dbo.Cus_Party WHERE PartyID=@PartyID);
     UPDATE dbo.Cus_Party SET CustomerStatus=@Status, StatusManual=CASE WHEN @Status IN ('LOST','PROSPECT') THEN 1 ELSE 0 END,
            StatusReasonCode=@ReasonCode, StatusCompetitor=@Competitor, StatusDate=CAST(GETDATE() AS DATE), UpdatedAt=SYSDATETIME()
     WHERE PartyID=@PartyID;
-    INSERT dbo.Cus_StatusHist (PartyID, FromStatus, ToStatus, ReasonCode, Competitor, Note) VALUES (@PartyID, @old, @Status, @ReasonCode, @Competitor, @Note);
+    INSERT dbo.Cus_StatusHist (PartyID, FromStatus, ToStatus, ReasonCode, Competitor, Note, ChangedBy)
+    VALUES (@PartyID, @old, @Status, @ReasonCode, @Competitor, @Note, ISNULL(@UserName, SUSER_SNAME()));
     IF @Status <> 'LOST' EXEC dbo.sp_Cus_RefreshStatus;   -- ยกเลิก LOST -> ให้ระบบคำนวณใหม่
 END;
 GO

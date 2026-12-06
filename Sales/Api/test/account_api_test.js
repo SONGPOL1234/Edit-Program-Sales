@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ API บัญชี (อ่านอย่างเดียว) กับฐานทดสอบ */
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/';
 let pass = 0, fail = 0;
@@ -22,5 +23,5 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', na
   const sum = Math.round(lines.reduce((a, l) => a + l[LF.Amount], 0) * 100) / 100;
   ok(lines.length === one.Items && Math.abs(sum - one.Amount) < 0.02, 'ยอดใบเท่ากับผลรวมรายการ', { items: one.Items, lines: lines.length, sum, amount: one.Amount });
   console.log(`\nผล: ผ่าน ${pass} ไม่ผ่าน ${fail}`);
-  process.exit(fail ? 1 : 0);
+  process.exitCode = fail ? 1 : 0;
 })().catch(e => { console.error(e); process.exit(1); });

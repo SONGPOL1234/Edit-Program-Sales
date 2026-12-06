@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ภาษีขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ภาษีขาย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="../account/">ลูกหนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">อ่านอย่างเดียวจากใบสอบเทียบที่ซิงก์แล้ว ราคาในใบยังไม่รวมภาษี จึงคูณด้วยอัตรา VAT ของแบบฟอร์มใบเสนอราคา สินค้าและอบรมไม่มีฐานภาษีแยก จึงไม่รวมในหน้านี้</p>
+</main>
+<script src="tax.js"></script>
+</body>
+</html>

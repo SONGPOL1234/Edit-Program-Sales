@@ -8,3 +8,5 @@ Recall/_recall_data.json
 Database/TestKit/Sample_CalLAB_Data.sql
 Database/TestKit/logs/
 Api/node_modules/
+# ไฟล์แนบที่ผู้ใช้อัปโหลด (PO / ใบขอลูกค้า) อยู่บน server เท่านั้น
+Api/storage/

@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ API Quotation (หน้า Quotation List + Quotation Calibration) กับฐานทดสอบ (ต้องรัน npm start ไว้ก่อน)
    เขียนข้อมูลจริงผ่าน API แล้วคืนค่าเดิมตอนจบ : ลบ QN ที่สร้างระหว่างทดสอบ, คืน Rc_RecallTask, แบบฟอร์ม, เบอร์ Sale
    ใช้ได้เฉพาะฐานที่สร้างจาก TestKit (มี dbo.zz_TestKit)
@@ -9,13 +10,35 @@ const USER = 'API Test';
 let pass = 0, fail = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
-async function call(path, body) {
-  const h = { 'X-User': encodeURIComponent(USER) };
+async function call(path, body, user = USER) {
+  const h = { 'X-User': encodeURIComponent(user) };
   const r = await fetch(BASE + path, body === undefined ? { headers: h } :
     { method: 'POST', headers: Object.assign(h, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 }
 const doc = async no => (await call('doc?no=' + encodeURIComponent(no))).body;
+/* แนบไฟล์ PO จริง (PDF เล็ก ๆ) : ได้ PO ต้องมีไฟล์ที่อัปโหลดแล้ว */
+async function upload(no, name, kind = 'PO') {
+  const r = await fetch(BASE + `file?no=${encodeURIComponent(no)}&kind=${kind}&name=${encodeURIComponent(name)}`, {
+    method: 'POST', headers: { 'X-User': encodeURIComponent(USER), 'Content-Type': 'application/octet-stream' },
+    body: Buffer.from('%PDF-1.4\n% test\n%%EOF\n') });
+  return { status: r.status, body: await r.json() };
+}
+async function allowSend(no) {
+  let r = await call('review', { no, scope: true, points: true, method: true, req: true, cap: true, note: 'ทดสอบ' });
+  ok(r.status === 200 && r.body.result === 'PASS', 'ทบทวนสัญญาผ่าน ' + no, r.body);
+  r = await call('status', { no, st: 'SUBMIT' });
+  if (r.status === 400 && /กำไรต่ำกว่า|ยอดตั้งแต่ 500,000|ขออนุมัติใหม่/.test((r.body && r.body.error) || '')) {
+    const ask = await call('approve-request', { no, reason: 'ทดสอบกำไรต่ำกว่าเป้า' });
+    ok(ask.status === 200, 'ขออนุมัติกำไร ' + no, ask.body);
+    /* อนุมัติทีละระดับ คนละคน */
+    let dec;
+    for (let lv = 1; lv <= (ask.body.required || 1); lv++) dec = await call('approve', { no, decision: 'APPROVED' }, `${USER} L${lv}`);
+    ok(dec && dec.status === 200 && dec.body.status === 'APPROVED', 'อนุมัติกำไร ' + no, dec && dec.body);
+    r = await call('status', { no, st: 'SUBMIT' });
+  }
+  return r;
+}
 
 /* ตารางสำรอง (ลบทิ้งตอนคืนค่า) */
 const BAK = { task: 'zz_QtTest_RecallTask', form: 'zz_QtTest_FormSetting', sale: 'zz_QtTest_SaleProfile', kpi: 'zz_QtTest_KpiMobile' };
@@ -110,10 +133,16 @@ async function cols(p, table) {
 
     console.log('ส่งลูกค้า / สถานะรายบรรทัด');
     r = await call('status', { no: q1, st: 'SUBMIT' });
+    ok(r.status === 400 && /ทบทวนสัญญา/.test(r.body.error || ''), 'ยังไม่ทบทวนสัญญา ส่งลูกค้าไม่ได้', r.body);
+    r = await allowSend(q1);
     d = await doc(q1);
     t = (await p.request().query(`SELECT NewQNNo, RecallStatus FROM dbo.Rc_RecallTask WHERE RecallID = ${k1}`)).recordset[0];
     ok(r.status === 200 && d.st === 'WAIT' && d.lines.every(l => l.st === 'SUBMIT'), 'ส่งลูกค้าแล้ว -> WAIT', d.st);
     ok(t.NewQNNo === q1 && t.RecallStatus === 'QUOTED', 'งาน Recall -> QUOTED', t);
+    r = await call('lines', { no: q1, lines: [d.lines[0].ln], st: 'PO', po: 'PO-T1', poDate: L.asof });
+    ok(r.status === 400 && /ไฟล์ PO/.test(r.body.error || ''), 'PO รายบรรทัดโดยไม่แนบไฟล์ไม่ได้', r.body);
+    r = await upload(q1, 'PO-T1.pdf');
+    ok(r.status === 200 && r.body.name === 'PO-T1.pdf', 'แนบไฟล์ PO', r.body);
     r = await call('lines', { no: q1, lines: [d.lines[0].ln], st: 'PO', po: 'PO-T1', poDate: L.asof });
     d = await doc(q1);
     ok(r.status === 200 && d.lines[0].st === 'PO' && d.lines[0].po === 'PO-T1' && d.st === 'PARTIAL', 'PO บางบรรทัด -> PARTIAL', { st: d.st, l: d.lines[0] });
@@ -133,6 +162,10 @@ async function cols(p, table) {
     r = await call('revision', { no: q1 });
     d = await doc(q1);
     ok(r.status === 200 && d.rev === 1 && d.revs.length === 1 && d.revs[0].lines.length === 3, 'New Revision เก็บฉบับเดิม', { rev: d.rev, revs: d.revs.length });
+    r = await call('status', { no: q1, st: 'SUBMIT' });
+    ok(r.status === 400 && /Revision/.test(r.body.error || ''), 'Revision ใหม่ส่งซ้ำก่อนทบทวนอีกครั้งไม่ได้', r.body);
+    r = await call('review', { no: q1, scope: true, points: true, method: true, req: true, cap: true, note: 'ทบทวนหลัง Revision' });
+    ok(r.status === 200 && r.body.result === 'PASS', 'ทบทวนสัญญาหลัง Revision', r.body);
     r = await call('copy', { no: q1 });
     const q2 = r.body.no;
     const c = await doc(q2);
@@ -148,7 +181,24 @@ async function cols(p, table) {
     console.log('สถานะทั้งใบ (cascade รายบรรทัด)');
     r = await call('doc', { no: null, h: H, lines: [line({ desc: 'X' }), line({ desc: 'Y' })] });
     const q3 = r.body.no;
-    await call('status', { no: q3, st: 'SUBMIT' });
+    r = await allowSend(q3);
+    r = await call('revision', { no: q3 });
+    d = await doc(q3);
+    ok(r.status === 200 && d.st === 'WAIT' && d.unsentRev === true, 'หลัง Revision ใบที่รอ PO ส่งฉบับแก้ไขได้', { st: d.st, unsent: d.unsentRev });
+    r = await call('status', { no: q3, st: 'SUBMIT' });
+    ok(r.status === 400 && /Revision/.test(r.body.error || ''), 'ส่งฉบับแก้ไขก่อนทบทวนอีกครั้งไม่ได้', r.body);
+    await new Promise(done => setTimeout(done, 1100));
+    r = await call('review', { no: q3, scope: true, points: true, method: true, req: true, cap: true, note: 'ทบทวนหลัง Revision' });
+    ok(r.status === 200 && r.body.result === 'PASS', 'ทบทวนก่อนส่งฉบับแก้ไข', r.body);
+    r = await call('status', { no: q3, st: 'SUBMIT' });
+    d = await doc(q3);
+    ok(r.status === 200 && d.st === 'WAIT' && d.unsentRev === false, 'ส่งฉบับแก้ไขแล้ว', { st: d.st, unsent: d.unsentRev });
+    r = await call('status', { no: q3, st: 'JOB', rn: 'RN-EARLY' });
+    ok(r.status === 400, 'รับงานก่อนมี PO ต้องเป็นลูกค้าประจำและมีเหตุผล', r.body);
+    r = await call('status', { no: q3, st: 'PO', po: 'PO-T3', poDate: L.asof });
+    ok(r.status === 400 && /ไฟล์ PO/.test(r.body.error || ''), 'ได้ PO โดยไม่มีไฟล์ไม่ได้', r.body);
+    r = await upload(q3, 'PO-T3.pdf');
+    ok(r.status === 200 && (await doc(q3)).poFile === 'PO-T3.pdf', 'แนบไฟล์ PO -> ชื่อไฟล์บนหัวใบ', r.body);
     r = await call('status', { no: q3, st: 'PO', po: 'PO-T3', poDate: L.asof });
     d = await doc(q3);
     ok(r.status === 200 && d.st === 'PO' && d.lines.every(l => l.st === 'PO' && l.po === 'PO-T3'), 'ได้ PO ทั้งใบ -> ทุกบรรทัด PO', d.lines.map(l => [l.st, l.po]));
@@ -225,6 +275,14 @@ async function cols(p, table) {
       SELECT t.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
       WHERE c.name = 'QNNo' AND t.name NOT IN ('Qt_Quotation','tblFormNo') AND t.name NOT LIKE 'stg[_]%' AND t.name NOT LIKE 'zz[_]%'`)).recordset.map(r => r.name);
     const list = JSON.stringify(newQN);
+    /* ไฟล์แนบบนดิสก์ และแถวลูกที่ไม่มีคอลัมน์ QNNo */
+    const files = (await p.request().input('L', sql.NVarChar(sql.MAX), list).query(
+      'SELECT StoredPath FROM dbo.Qt_QuotationFile WHERE QNNo IN (SELECT value FROM OPENJSON(@L))')).recordset;
+    const store = require('path').resolve(process.env.FILES_DIR || require('path').join(__dirname, '..', 'storage'));
+    for (const f of files) { try { require('fs').unlinkSync(require('path').join(store, f.StoredPath)); } catch (_) { /* ไม่มีไฟล์ */ } }
+    await p.request().input('L', sql.NVarChar(sql.MAX), list).query(`
+      DELETE dbo.Qt_QuoteApprovalStep WHERE ApprovalId IN (SELECT ApprovalId FROM dbo.Qt_QuoteApproval WHERE QNNo IN (SELECT value FROM OPENJSON(@L)));
+      DELETE dbo.Crm_OppHist WHERE OppID IN (SELECT OppID FROM dbo.Crm_Opportunity WHERE QNNo IN (SELECT value FROM OPENJSON(@L)));`);
     for (const t of qnTables) await p.request().input('L', sql.NVarChar(sql.MAX), list).query(`DELETE dbo.${t} WHERE QNNo IN (SELECT value FROM OPENJSON(@L))`);
     await p.request().input('L', sql.NVarChar(sql.MAX), list).query(`
       UPDATE dbo.Rc_RecallTask SET NewQNNo = NULL WHERE NewQNNo IN (SELECT value FROM OPENJSON(@L));

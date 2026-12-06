@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ API Status Checking กับฐานทดสอบ (ต้องรัน npm start ไว้ก่อน)
    เขียนพักงาน/หมายเหตุผ่าน API แล้วคืนค่าเดิมตอนจบ  ใช้ได้เฉพาะฐานที่สร้างจาก TestKit (มี dbo.zz_TestKit)
    รัน : npm run test:status        (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */

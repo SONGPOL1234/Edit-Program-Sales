@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เข้าระบบ · ระบบขาย</title>
+<link rel="stylesheet" href="shared/sales.css">
+<style>
+body{min-height:100vh;display:flex;flex-direction:column}
+.auth{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.auth .panel{width:min(400px,100%);padding:24px 26px;box-shadow:var(--sh-2)}
+.auth h2{margin:0 0 4px;font-size:var(--fs-xl)}
+.auth .sub{color:var(--muted);margin:0 0 18px;font-size:var(--fs-sm)}
+.auth .f{margin-bottom:12px}
+.auth input{min-height:36px;font-size:var(--fs-md)}
+.auth .btn{width:100%;min-height:38px;font-size:var(--fs-md)}
+.auth .msg{min-height:20px;margin:4px 0 10px}
+.auth .rules{font-size:var(--fs-xs);color:var(--muted);margin:-4px 0 12px;padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ระบบขาย</h1>
+  <span class="nav">sales-quotation · crm · finance</span>
+</header>
+<div class="auth">
+  <form class="panel" id="fLogin" autocomplete="on">
+    <h2>เข้าระบบ</h2>
+    <p class="sub">ใช้ชื่อเข้าระบบที่ผู้ดูแลระบบให้ไว้</p>
+    <div class="f"><label for="login">ชื่อเข้าระบบ</label><input id="login" name="username" autocomplete="username" required autofocus></div>
+    <div class="f"><label for="pw">รหัสผ่าน</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
+    <div class="msg err" id="mLogin" role="alert"></div>
+    <button class="btn primary" type="submit" id="bLogin">เข้าระบบ</button>
+    <p class="note">ลืมรหัสผ่าน ติดต่อผู้ดูแลระบบเพื่อรีเซ็ต</p>
+  </form>
+  <form class="panel" id="fChange" style="display:none" autocomplete="on">
+    <h2>ตั้งรหัสผ่านใหม่</h2>
+    <p class="sub" id="cSub">ตั้งรหัสผ่านของคุณเองก่อนใช้งาน</p>
+    <input type="text" name="username" id="cUser" autocomplete="username" style="display:none">
+    <div class="f"><label for="cur">รหัสผ่านปัจจุบัน</label><input id="cur" type="password" autocomplete="current-password" required></div>
+    <div class="f"><label for="pw1">รหัสผ่านใหม่</label><input id="pw1" type="password" autocomplete="new-password" required></div>
+    <ul class="rules"><li>อย่างน้อย 8 ตัว มีทั้งตัวอักษรและตัวเลข</li><li>ไม่มีชื่อเข้าระบบอยู่ในรหัส</li></ul>
+    <div class="f"><label for="pw2">พิมพ์รหัสผ่านใหม่อีกครั้ง</label><input id="pw2" type="password" autocomplete="new-password" required></div>
+    <div class="msg err" id="mChange" role="alert"></div>
+    <button class="btn primary" type="submit" id="bChange">บันทึกรหัสผ่านใหม่</button>
+    <p class="note">บันทึกแล้ว เครื่องอื่นที่เข้าระบบด้วยชื่อนี้จะถูกออกจากระบบ</p>
+  </form>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  /* ไปต่อได้เฉพาะหน้าในเว็บนี้ */
+  const next = (n => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/login.html") ? n : "/home/"))(qs.get("next"));
+  const post = (p, b) => fetch("/api/auth/" + p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
+    .then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({ error: "HTTP " + r.status })) }));
+  function showChange(u) {
+    $("fLogin").style.display = "none"; $("fChange").style.display = "";
+    $("cUser").value = u.login;
+    $("cSub").textContent = u.mustChange ? `สวัสดี ${u.name} : ตั้งรหัสผ่านของคุณเองก่อนใช้งาน` : `${u.name} : เปลี่ยนรหัสผ่าน`;
+    $("cur").focus();
+  }
+  $("fLogin").onsubmit = async e => {
+    e.preventDefault();
+    $("bLogin").disabled = true; $("mLogin").textContent = "";
+    const r = await post("login", { login: $("login").value, password: $("pw").value });
+    $("bLogin").disabled = false;
+    if (!r.ok) { $("mLogin").textContent = r.j.error || "เข้าระบบไม่ได้"; $("pw").select(); return; }
+    try { localStorage.setItem("quotation_user", r.j.user.name); } catch (_) { /* ไม่เป็นไร */ }
+    if (r.j.user.mustChange) { $("cur").value = $("pw").value; showChange(r.j.user); $("pw1").focus(); return; }
+    location.replace(next);
+  };
+  $("fChange").onsubmit = async e => {
+    e.preventDefault();
+    $("mChange").textContent = "";
+    if ($("pw1").value !== $("pw2").value) { $("mChange").textContent = "รหัสผ่านใหม่สองช่องไม่ตรงกัน"; return; }
+    $("bChange").disabled = true;
+    const r = await post("password", { current: $("cur").value, password: $("pw1").value });
+    $("bChange").disabled = false;
+    if (!r.ok) { $("mChange").textContent = r.j.error || "เปลี่ยนรหัสผ่านไม่ได้"; return; }
+    location.replace(next);
+  };
+  /* มาเพื่อเปลี่ยนรหัส หรือเข้าระบบอยู่แล้ว */
+  fetch("/api/auth/me").then(r => (r.ok ? r.json() : null)).then(j => {
+    if (!j || !j.user) return;
+    if (qs.get("change") || j.user.mustChange) showChange(j.user);
+    else location.replace(next);
+  }).catch(() => {});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รับเงินและเครดิต</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>รับเงินและเครดิต</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="../account/">ลูกหนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs">
+    <button data-t="receipt">รับชำระ / ใบกำกับ</button><button data-t="credit">เครดิตลูกค้า</button><button data-t="aging">อายุหนี้</button>
+    <button data-t="forecast">พยากรณ์รับเงิน</button><button data-t="cash">เงินเข้าออกรายเดือน</button>
+  </div>
+  <section id="receipt"><div id="rvList"></div></section>
+  <section id="credit" hidden><div id="crList"></div></section>
+  <section id="aging" hidden><div id="agList"></div><p class="note">นับจากใบที่ซิงก์แล้วยังไม่มีเลข RV รวมบรรทัดขายสินค้า วันครบกำหนดใช้เทอมของลูกค้า</p></section>
+  <section id="forecast" hidden><div id="fcList"></div><p class="note">คาดจากใบที่ยังไม่มีเลข RV วันครบกำหนด = วันที่ใบแจ้งหนี้ + เทอมของลูกค้า รวมบรรทัดขายสินค้าที่ยังไม่มีการรับชำระ</p></section>
+  <section id="cash" hidden><div id="cashList"></div><p class="note">เงินเข้าคือเลข RV ที่ซิงก์แล้ว เงินออกคือสมุดรายจ่ายที่บันทึกแล้ว ยังไม่ใช่รายการเดินบัญชี</p></section>
+  <p class="note">เลข RV คือใบรับชำระและใบกำกับที่ซิงก์จากโปรแกรมเดิม ในข้อมูลที่ซิงก์มา เลขใบกำกับคือเลข RV ยอดเป็นฐานจากรายการสอบเทียบ ยังไม่แยกภาษีมูลค่าเพิ่ม หน้านี้ไม่บันทึกรับเงินใหม่ เทอมมาจากทะเบียนลูกค้า ถ้าไม่มีใช้เกณฑ์ติดตามของ Status</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3>วงเงินเครดิต</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ลูกค้า</label><input id="ccid" placeholder="เช่น C00081"></div>
+      <div class="w4"><label>วงเงิน (บาท)</label><input id="clim" type="number" min="0" placeholder="เว้นว่าง = ล้างวงเงิน"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bLim">บันทึกวงเงิน</button></div>
+  </div></div>
+</main>
+<script src="collect.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ลูกค้า</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="master.html">ทะเบียนลูกค้า</a> · <a href="requests.html">คำขอ</a> · <a href="commission.html">ค่าคอม</a> · <a href="agents.html">นายหน้า</a> · <a href="contracts.html">สัญญารายปี</a> · <a href="../account/">Account</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:1180px">
+    <div class="mhead"><h3 id="dTitle">ลูกค้า 360</h3><span class="sp"></span><a class="btn sm" id="dEdit">แก้ไขข้อมูลลูกค้า</a><button class="btn x" data-close>✕</button></div>
+    <div class="mcont" id="detail"></div>
+  </div></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

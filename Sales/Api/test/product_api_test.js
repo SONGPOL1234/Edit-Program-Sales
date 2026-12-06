@@ -1,3 +1,4 @@
+require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ API สินค้ากับฐานทดสอบ แล้วลบสินค้าที่สร้างทิ้ง */
 const { sql, pool } = require('../db');
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/product/';

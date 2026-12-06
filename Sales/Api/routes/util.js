@@ -7,12 +7,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 class BadRequest extends Error {}
 const bad = msg => { throw new BadRequest(msg); };
 
-/* ผู้ใช้งาน : ยังไม่มีระบบ login ใช้ชื่อที่หน้าจอส่งมา (header X-User) ถ้าไม่มี proc ใช้ SUSER_SNAME() ของบัญชีที่รัน API */
-const userOf = req => {
-  let u = String(req.get('X-User') || '');
-  try { u = decodeURIComponent(u); } catch (_) { /* ใช้ค่าเดิม */ }
-  return u.trim().slice(0, 100) || null;
-};
+/* ผู้ใช้งาน : ชื่อที่แสดงของผู้ที่เข้าระบบ (routes/auth.js ตั้ง req.user) ไม่เชื่อชื่อที่หน้าจอส่งมา */
+const userOf = req => (req.user && req.user.name) || null;
 
 const str = (v, max) => { v = v == null ? '' : String(v).trim(); return v ? v.slice(0, max) : null; };
 const date = (v, name) => { v = str(v, 10); if (v && !ISO.test(v)) bad(`${name} ไม่ถูกต้อง`); return v; };

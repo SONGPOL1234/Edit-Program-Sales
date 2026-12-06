@@ -11,14 +11,36 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 | Account (ลูกหนี้) | `/account/` · `#inv=` | อ่านใบแจ้งหนี้ที่ซิงก์แล้ว |
 | การเงิน | `/finance/` | รายได้ตามธุรกิจและกำไรต่องาน |
 | รับเงินและเครดิต | `/finance/collect.html` | รับชำระ ใบกำกับ เครดิต พยากรณ์ |
-| เมนูทั้งระบบ | `/home/` | ทางเข้าทุกหน้าของสองโมดูล |
+| เมนูทั้งระบบ | `/home/` | ทางเข้าสามโมดูล sales-quotation, crm, finance |
 | Product & Stock | `/product/` | [Product/Product_Stock.html](../Product/Product_Stock.html) |
+| ทบทวนสัญญา + ใบไม่ตรงกับสัญญา | `/quotation/review.html?no=` | ทะเบียนความไม่ตรงกันระหว่างใบเสนอราคากับ PO / สัญญา |
+| อนุมัติก่อนส่งใบ | `/quotation/approve.html` | หลายระดับตามยอดใบ |
+| Job Card | `/quotation/jobcard.html#qn=` | ใบงานสำหรับช่าง ไม่มีราคา พิมพ์ได้ |
+| ไปป์ไลน์การขาย | `/pipeline/` · `#cid=` | ผู้สนใจ โอกาสขาย ยอดคาดการณ์ |
 
 - อ่านจาก view (`v_Rc_RecallList`, `v_Qt_QuotationList`, `v_Qt_PriceHistory`, `v_Qt_DescriptionCatalog`, `v_St_Status`) และตาราง `Rc_` / `Qt_` / `Cus_` / `St_` / `Pd_`
 - ทุกการบันทึกเรียก stored procedure ใน [Recall_System.sql](../Recall/Recall_System.sql), [Quotation_List.sql](../Quatation%20List/Quotation_List.sql), [Quotation_Calibration.sql](../Quotation%20Calibration/Quotation_Calibration.sql), [Status_Checking.sql](../Status/Status_Checking.sql), [Product_Stock.sql](../Product/Product_Stock.sql) ยกเว้น 2 อย่างที่ทำตรง ๆ : ล้างเลข QN ใหม่ของงาน Recall (`sp_Rc_UpdateTask` ล้างค่าไม่ได้) และชุดเลข RN ของใบในหน้า List (`Qt_QuotationRN`)
 - หน้า Account อ่านอย่างเดียว การรับชำระ (RV) มาจากโปรแกรมเดิมตอนซิงก์
-- เมนู `/home/` รวมภาพรวมขาย งานของฉัน ลูกค้า งานซ่อม KPI (`/kpi/` มีคะแนนรายคนเมื่อล็อกอินฐานเป็นผู้จัดการ) จัดซื้อ อนุมัติ GP รอบซื้อซ้ำ อบรม (`/training/`) แดชบอร์ดการเงิน (`/finance/`) และรับเงินเครดิต (`/finance/collect.html`)
+- เมนู `/home/` แยกสามโมดูล: `sales-quotation` (ใบเสนอราคา), `crm` (ลูกค้า งานของฉัน Recall สถานะ ซ่อม สินค้า อบรม KPI) และ `finance` (ลูกหนี้ รับเงิน เครดิต ภาษี ค่าใช้จ่าย งบประมาณ) ที่อยู่หน้าจอเดิมยังใช้ได้
+- โค้ดอยู่ที่ `modules/sales-quotation/`, `modules/crm/`, `modules/finance/` API ยังเป็น `/api/quotation`, `/api/crm`, `/api/recall`, `/api/status`, `/api/product`, `/api/training`, `/api/account`
+- ใบสอบเทียบส่งลูกค้าได้เมื่อทบทวนสัญญาครั้งล่าสุดผ่าน และถ้ามีต้นทุนแล้วกำไรต่ำกว่า 30% ต้องมีคำขอที่อนุมัติแล้ว วงเงินที่กำหนดไว้กันการเปิดใบใหม่เมื่อหนี้คงค้างบวกยอดใบเกินวงเงิน
+- กฎที่นำมาจาก E-R-P Master ([SalesFlow_Rules.sql](../Database/SalesFlow_Rules.sql)) :
+  - **อนุมัติหลายระดับ** ตามยอดใบใน `Qt_ApprovalLevel` (L1 ผู้จัดการฝ่ายขาย ตั้งแต่ 0 · L2 ผู้อำนวยการ ตั้งแต่ 500,000 · L3 กรรมการผู้จัดการ ตั้งแต่ 1,000,000) ตัดสินทีละระดับ แต่ละระดับต้องเป็นคนละคน ถ้ายอดใบเปลี่ยนหรือกำไรลดลงหลังขออนุมัติ คำขอเดิมใช้ไม่ได้ (`STALE`) ต้องขอใหม่ เกณฑ์ "ยอดถึงต้องอนุมัติ" คือ MinAmount ของระดับ 2
+  - **ได้ PO ต้องแนบไฟล์ PO จริง** (PDF / PNG / JPG ไม่เกิน 10 MB) พิมพ์แค่ชื่อไฟล์ไม่พอ ไฟล์เก็บใน `FILES_DIR` ประวัติใน `Qt_QuotationFile`
+  - **ใบเสนอราคาไม่ตรงกับสัญญา / PO** ที่ยังเปิดอยู่ทำให้รับงาน (JOB) ไม่ได้ ปิดเป็น "ตกลงแล้ว" ต้องมีช่องทาง วันที่ และข้อตกลงกับลูกค้า (ISO/IEC 17025 ข้อ 7.1)
+  - **ส่งใบรับรอง** บันทึกได้เมื่อออกใบรับรองแล้ว ส่งหลายเครื่องใน RN เดียวกันพร้อมกันได้ ยกเลิกรายการที่ผิดต้องมีเหตุผล
+  - **ไปป์ไลน์** : ออกใบแล้ว / ต่อรอง ต้องผูกใบเสนอราคา · ได้งานเมื่อใบได้ PO แล้ว · ไม่ได้งานต้องมีเหตุผล · ดีลที่ปิดแล้วแก้ไม่ได้
 - ไม่แตะตาราง CalLAB เดิม
+- **เข้าระบบก่อนใช้ทุกหน้า** ([Auth_Customer.sql](../Database/Auth_Customer.sql), `routes/auth.js`) : ชื่อผู้แก้ไข / ผู้อนุมัติมาจากผู้ใช้ที่เข้าระบบ ไม่ใช่ชื่อที่เลือกในหน้าจอ สิทธิ์ตามบทบาท ดูตารางที่ `/admin/users.html`
+  - บทบาท : Sale, ผู้จัดการฝ่ายขาย, GM, MD, บัญชี, เจ้าหน้าที่, ผู้ดูแลระบบ
+  - อนุมัติใบเสนอราคา : ระดับ 1 ผู้จัดการฝ่ายขาย · ระดับ 2 GM · ระดับ 3 MD (บทบาทสูงกว่าอนุมัติระดับต่ำกว่าได้) ผู้ดูแลระบบอนุมัติงานขายไม่ได้
+  - โอนลูกค้า แบบฟอร์มใบเสนอราคา อนุมัติ GP สินค้า รวมลูกค้า : ผู้จัดการฝ่ายขาย / GM / MD · บันทึกงานบัญชี (`/api/account`) : บัญชี และผู้จัดการ · เงื่อนไขเครดิตลูกค้า : บัญชี และผู้จัดการ
+  - Sale เห็น "งานของฉัน" และรายการใบเสนอราคาของตัวเองเป็นค่าเริ่มต้น
+- **ทะเบียนลูกค้า** (`/customers/master.html`, `/api/customer`) : ลูกค้าที่มาจาก CalLAB แก้ชื่อ ที่อยู่ เบอร์ อีเมล ในโปรแกรม CalLAB (ซิงก์ทับทุกคืน) ที่นี่แก้ได้ ประเภท เลขผู้เสียภาษี เครดิต หมายเหตุ ผู้ติดต่อที่เพิ่มเอง และที่อยู่จัดส่ง
+  - ลูกค้าใหม่สร้างในระบบขายได้ทันที รหัส N / B / F + 5 หลัก (ผู้ใช้ / นายหน้า / ฟรีแลนซ์) ตรวจเลขผู้เสียภาษีและเตือนชื่อ / เลขผู้เสียภาษี / อีเมลซ้ำ
+  - สร้างจากโอกาสขายในไปป์ไลน์ได้ (ปุ่ม "สร้างเป็นลูกค้า") ดีลจะผูกกับรหัสใหม่
+  - เมื่อ CalLAB สร้างลูกค้ารายเดียวกันแล้ว ใช้ "รวมลูกค้า" ย้ายใบเสนอราคา ดีล ผู้ติดต่อ สัญญา ฯลฯ ไปรหัส CalLAB แล้วปิดรหัสเดิม (ย้อนกลับไม่ได้ บันทึกใน `Cus_MergeLog`)
+- หน้าจอทุกหน้าใช้ธีม Precision จาก `public/shared/sales.css` ดูกติกาที่ [THEME.md](THEME.md) และตัวอย่างชิ้นส่วนที่ `/shared/theme.html`
 
 หน้าจอ, ตัวกรอง, มุมมอง, ใบพิมพ์ และ Export เหมือนต้นแบบ
 
@@ -26,18 +48,12 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 |---|---|
 | `server.js` | ตัว server : เสิร์ฟหน้าเว็บ + `/api/...` |
 | `db.js` | การเชื่อมต่อฐาน (อ่านค่าจาก environment variable) |
-| `routes/util.js` | ตัวช่วยที่ทุก route ใช้ : ตรวจข้อมูล, ชื่อผู้ใช้จาก `X-User`, transaction |
-| `routes/recall.js` | API ของหน้าจอ Recall |
-| `routes/quotation.js` | API ของหน้าจอ Quotation List และ Quotation Calibration |
-| `routes/status.js` | API ของหน้าจอ Status Checking |
-| `routes/account.js` | API ลูกหนี้ (อ่านอย่างเดียว) |
-| `routes/product.js` | API สต็อกสินค้า |
-| `public/recall/` | หน้าจอ Calibration Recall (`index.html` + `app.js`) |
-| `public/quotation/` | หน้าจอ Quotation List |
-| `public/quotation-calibration/` | หน้าจอ Quotation Calibration |
-| `public/status/` | หน้าจอ Status Checking |
-| `public/account/` | หน้าจอลูกหนี้ |
-| `public/product/` | หน้าจอสต็อกสินค้า |
+| `routes/util.js` | ตัวช่วยที่ทุกโมดูลใช้ : ตรวจข้อมูล, ชื่อผู้ใช้ที่เข้าระบบ, transaction |
+| `routes/auth.js` | เข้าระบบ session รหัสผ่าน สิทธิ์ตามบทบาท และ `/api/auth` |
+| `tools/user-add.js` | สร้างผู้ใช้จากบรรทัดคำสั่ง (ผู้ดูแลระบบคนแรก) |
+| `modules/sales-quotation/` | API และหน้าใบเสนอราคา |
+| `modules/crm/` | API และหน้าลูกค้า Recall สถานะ สินค้า อบรม KPI |
+| `modules/finance/` | API และหน้าการเงิน ลูกหนี้ |
 | `public/shared/pcal.js` | ใบเสนอราคาสำหรับพิมพ์ / PDF และแบบฟอร์ม (ใช้ร่วมทั้ง 2 หน้า Quotation) |
 | `test/recall_api_test.js`, `test/quotation_api_test.js`, `test/status_api_test.js`, `test/account_api_test.js`, `test/product_api_test.js` | ทดสอบ API กับฐานทดสอบ แล้วคืนข้อมูลเดิม |
 
@@ -45,6 +61,9 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 
 - Node.js 18 ขึ้นไป
 - ฐานที่ติดตั้งสคริปต์ระบบขายแล้ว (`Recall_System.sql`, `Quotation_List.sql`, `Quotation_Calibration.sql`, `Status_Checking.sql`, `Product_Stock.sql` รวม `sp_Pd_SaveProduct`) เช่นฐานทดสอบจาก [TestKit](../Database/TestKit/README.md)
+  แล้วจึง [CrmAccount_Rules.sql](../Database/CrmAccount_Rules.sql) และ [SalesFlow_Rules.sql](../Database/SalesFlow_Rules.sql) และ [Auth_Customer.sql](../Database/Auth_Customer.sql) ตามลำดับ (รันซ้ำได้)
+  `sqlcmd -S .\SQLEXPRESS -d CalLAB_Test -E -C -I -f 65001 -i Auth_Customer.sql`
+- ผู้ดูแลระบบคนแรก : `node tools/user-add.js admin "ชื่อผู้ดูแล" ADMIN` (พิมพ์รหัสผ่านชั่วคราว) แล้วเพิ่มผู้ใช้อื่นที่ `/admin/users.html`
 - Windows Authentication : ต้องมี **ODBC Driver 17 หรือ 18 for SQL Server** (มักติดมากับ SQL Server / SSMS)
 
 ## วิธีใช้
@@ -65,6 +84,7 @@ npm start            # http://localhost:3000/  (Quotation List)
 | `DB_ODBC_DRIVER` | `ODBC Driver 18 for SQL Server` | เปลี่ยนเป็น 17 ถ้าเครื่องมีแค่ 17 |
 | `PORT` | `3000` | |
 | `HOST` | `127.0.0.1` | เปิดให้เครื่องอื่นเข้าได้ใช้ `0.0.0.0` (ดูหัวข้อความปลอดภัยก่อน) |
+| `FILES_DIR` | `Api/storage` | โฟลเดอร์เก็บไฟล์แนบ (PO / ใบขอลูกค้า) ควรเป็นไดรฟ์ที่สำรองข้อมูล ไม่อยู่ใน git |
 
 ```powershell
 $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
@@ -103,6 +123,13 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 | `GET customer?cid=` | ที่อยู่ / โทร / ผู้ติดต่อ / Sale ล่าสุดของลูกค้า | `Cus_` + ใบเดิม |
 | `GET catalog` · `GET price-history` | รายการ Description มาตรฐาน · ประวัติราคาตามรุ่น | `v_Qt_DescriptionCatalog`, `v_Qt_PriceHistory` |
 | `GET form` · `POST form` | แบบฟอร์มใบเสนอราคา (โลโก้, ข้อความ, VAT, เบอร์ Sale) | `sp_Qt_SaveFormSetting` |
+| `GET approvals` | ระดับการอนุมัติ, คำขอ 200 รายการล่าสุด พร้อมผู้ตัดสินแต่ละระดับ และ `state` (`STALE` = ยอดเปลี่ยน ต้องขอใหม่) | `Qt_ApprovalLevel`, `v_Qt_ApprovalState` |
+| `POST approve-request` | `{no, reason}` ขออนุมัติ คืน `required` = จำนวนระดับที่ต้องผ่าน | `sp_Qt_RequestQuoteApproval` |
+| `POST approve` | `{no, decision: APPROVED/REJECTED, note}` ตัดสินระดับปัจจุบัน ต้องมีชื่อผู้ใช้ | `sp_Qt_DecideQuoteApproval` |
+| `POST file?no=&kind=PO\|CN&name=` | body = ตัวไฟล์ (`application/octet-stream`) ตรวจชนิดจากเนื้อไฟล์ ชื่อบนดิสก์สร้างใหม่ | `sp_Qt_AddFile` |
+| `GET files?no=` · `GET file?id=` หรือ `?no=&kind=` | รายการไฟล์ของใบ · เปิดไฟล์ (ล่าสุดของชนิดนั้น) | `Qt_QuotationFile` |
+| `GET jobcard?no=` | ใบงานสำหรับช่าง : รายการเครื่อง, ทบทวนสัญญา, คำขอลูกค้า, เรื่องที่ยังไม่ตรงกับสัญญา **ไม่ส่งราคา** | |
+| `GET discrepancies?no=&open=1` · `POST discrepancy` · `POST discrepancy-close` | ทะเบียนใบไม่ตรงกับสัญญา / PO : เพิ่ม แก้ ปิด (`RESOLVED` / `CANCELLED`) | `sp_Qt_SaveDiscrepancy`, `sp_Qt_CloseDiscrepancy` |
 
 ### Status (`/api/status/...`)
 
@@ -110,6 +137,19 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 |---|---|---|
 | `GET data` | ทุกรอบของเครื่อง : สถานะที่คำนวณแล้ว, เหตุผลพักงาน, เป้า TAT และเกณฑ์ติดตามชำระ | `v_St_Status`, `St_HoldReason`, `St_Setting` |
 | `POST hold` | `{calid, rn, hold, remark}` พักงาน / หมายเหตุ (`hold` ว่าง = ไม่พักงาน) เครื่องที่ส่งคืนแล้วตั้งพักงานไม่ได้ | `sp_St_SetHold` |
+| `GET cert-delivery?calid=&rn=` หรือ `?cid=` | ประวัติการส่งใบรับรอง (`data` มีฟิลด์ `CertSent` = วันที่ส่งล่าสุด) | `St_CertDelivery` |
+| `POST cert-delivery` | `{items:[{calid, rn}], date, ch, to, track, note}` บันทึกส่งใบรับรอง | `sp_St_AddCertDelivery` |
+| `POST cert-delivery-void` | `{id, reason}` ยกเลิกรายการที่บันทึกผิด | |
+
+### CRM ไทม์ไลน์ และไปป์ไลน์
+
+| | | เรียก |
+|---|---|---|
+| `GET /api/crm/timeline?cid=&kind=&top=` | เหตุการณ์ของลูกค้ารวมเส้นเดียว ใหม่ไปเก่า : ติดตามใบ, สถานะใบ, ทบทวนสัญญา, อนุมัติ, ไม่ตรงกับสัญญา, Recall, ส่งใบรับรอง, ความพึงพอใจ, ข้อร้องเรียน, โอกาสขาย | อ่านตารางเดิม |
+| `GET /api/pipeline/data?all=1` | ขั้น, เหตุผล, Sale, ดีล (ปิดแล้วเฉพาะ 180 วัน ถ้าไม่ใส่ `all`) และยอดคาดการณ์ตามเดือน / Sale | `v_Crm_Pipeline` |
+| `POST /api/pipeline/save` | `{id, title, cid หรือ prospect, contact, tel, source, service, value, prob, close, owner, qn, note}` | `sp_Crm_SaveOpportunity` |
+| `POST /api/pipeline/stage` | `{id, stage, qn, reason, note}` ย้ายขั้น | `sp_Crm_SetOppStage` |
+| `GET /api/pipeline/hist?id=` | ประวัติการย้ายขั้น | `Crm_OppHist` |
 
 ### Account (`/api/account/...`)
 
@@ -148,11 +188,37 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 - `data` (Recall) โหลดทุกงานในครั้งเดียว (ฐานทดสอบ 2,792 งาน ≈ 750 KB, 0.4 วินาที) ถ้าฐานจริงมีหลายปีจนช้า ใช้ `?from=` จำกัด Due Date
 - สถานะในหน้า Status Checking มาจากวันที่ใน `St_ItemTrack` (ซิงก์จากโปรแกรมเดิมด้วย `sp_St_SyncFromSources` ใน Bridge) คนแก้ได้แค่พักงานกับหมายเหตุ เครื่องที่ส่งคืนแล้วระบบล้างพักงานตอนซิงก์
 
+### เข้าระบบ (`/api/auth/...`)
+
+| | | เรียก |
+|---|---|---|
+| `POST /api/auth/login` | `{login, password}` ได้ cookie `sid` (HttpOnly, SameSite=Strict) ผิด 5 ครั้งล็อก 15 นาที | `sp_Sys_LoginAttempt` |
+| `GET /api/auth/me` | ผู้ใช้ปัจจุบัน `{login, name, saleName, roles, mustChange, canSeeAll}` | `Sys_Session` |
+| `POST /api/auth/logout` | ออกจากระบบ | |
+| `POST /api/auth/password` | `{current, password}` อย่างน้อย 8 ตัว มีทั้งตัวอักษรและตัวเลข | `sp_Sys_SetPassword` |
+| `GET /api/auth/users` | ผู้ใช้ บทบาท ชื่อ Sale ประวัติเข้าระบบ 100 รายการ (ผู้ดูแลระบบ) | |
+| `POST /api/auth/users` | `{isNew, login, name, saleName, email, roles[], active, reset}` ได้ `tempPassword` เมื่อสร้างหรือรีเซ็ต | `sp_Sys_SaveUser` |
+| `POST /api/auth/users/revoke` | `{login}` ออกจากระบบทุกเครื่อง | |
+
+### ทะเบียนลูกค้า (`/api/customer/...`)
+
+| | | เรียก |
+|---|---|---|
+| `GET /api/customer/lookups` | ประเภท Sale การชำระ ประเภทที่อยู่ และสิทธิ์ `canCredit` / `canMerge` | |
+| `GET /api/customer/list?inactive=1` | ทะเบียนลูกค้า | `v_Cus_Master` |
+| `GET /api/customer/get?cid=` | ลูกค้า ช่องที่ล็อก (มาจาก CalLAB) ที่อยู่ ผู้ติดต่อ ประวัติรวม ดีล | |
+| `GET /api/customer/dup?name=&tax=&email=&exclude=` | ลูกค้าที่อาจซ้ำ | `fn_Cus_NormName` |
+| `POST /api/customer/save` | `{cid (ว่าง = ใหม่), ...ช่องที่ส่ง, contact, fromOpp, confirmDup}` ช่องที่ไม่ส่งคงค่าเดิม อาจซ้ำได้ 409 `{dup}` | `sp_Cus_SaveParty` |
+| `POST /api/customer/contact` | ผู้ติดต่อ (ของ CalLAB แก้ได้แค่ Recall / ใช้งาน) | `sp_Cus_SaveContact` |
+| `POST /api/customer/address` | ที่อยู่ทีละประเภท (ของ CalLAB แก้ได้แค่ที่อยู่จัดส่ง) | `sp_Cus_SaveAddress` |
+| `POST /api/customer/merge` | `{from, into}` (ผู้จัดการ) | `sp_Cus_Merge` |
+
 ## ทดสอบ
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ทั้ง 9 ชุด
+npm test                   # อีกหน้าต่าง : ตรวจธีมหน้าจอ แล้วทดสอบ API ทั้ง 15 ชุด
+npm run lint:ui            # ตรวจว่าทุกหน้าใช้ธีมกลาง ไม่มีรหัสสีเขียนเอง (ไม่ต้องเปิดเซิร์ฟเวอร์)
 npm run test:recall        # เฉพาะ Recall
 npm run test:quotation     # เฉพาะ Quotation
 npm run test:status        # เฉพาะ Status
@@ -162,7 +228,15 @@ npm run test:plan          # ภาพรวม ซ่อม อบรม จั
 npm run test:collect       # รับชำระ เครดิต พยากรณ์ และคะแนน KPI (อ่านอย่างเดียว)
 npm run test:shop          # สถานะงานซ่อมและวงเงินเครดิต แล้วคืนค่าเดิม
 npm run test:close         # สัญญารายปีและคำขอตัดหนี้ แล้วลบข้อมูลทดสอบ
+npm run test:income        # รายงานรายได้ และโอนผู้ดูแลกลุ่ม 2 แล้วคืนค่าเดิม
+npm run test:books         # สมุดรายจ่าย งบประมาณ สถานะลูกค้า และโอนกลุ่ม 1 แล้วคืนค่าเดิม
+npm run test:rules         # ทบทวนสัญญา อนุมัติกำไร คำขอลูกค้า ค่าคอม วงเงิน คุณภาพ
+npm run test:flow          # อนุมัติหลายระดับ ไฟล์ PO Job Card ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง ไทม์ไลน์ แล้วลบข้อมูลและไฟล์ทดสอบ
+npm run test:auth          # เข้าระบบ รหัสผ่าน ล็อก สิทธิ์ตามบทบาท ออกจากระบบ แล้วลบผู้ใช้ทดสอบ
+npm run test:customer      # ทะเบียนลูกค้า เลขผู้เสียภาษี ซ้ำ เครดิต ช่องที่ล็อก ผู้ติดต่อ ที่อยู่ สร้างจากดีล รวมลูกค้า แล้วลบ / คืนค่าเดิม
 ```
+
+ชุดทดสอบเข้าระบบเองด้วยผู้ใช้ทดสอบ `zz_t_*` (`test/_auth.js` สร้างได้เฉพาะฐาน TestKit) ชื่อใน header `X-User` ของไฟล์ทดสอบ = ผู้ใช้ทดสอบคนละคน ส่วน server ไม่อ่าน `X-User` แล้ว
 
 ทดสอบทุก endpoint กับข้อมูลจริงในฐานทดสอบ แล้วคืนข้อมูลเดิมตอนจบ ทำงานเฉพาะฐานที่สร้างจาก TestKit (มี `dbo.zz_TestKit`)
 
@@ -172,10 +246,12 @@ npm run test:close         # สัญญารายปีและคำขอ
 - Account : มีใบแจ้งหนี้, มีทั้งรับแล้วและค้าง, ใบที่รับแล้วมีเลข RV, ยอดใบเท่ากับผลรวมรายการ (ไม่เขียนข้อมูล)
 - Product : สร้างสินค้า, รับเข้า, ขาย, ปรับยอด, ตรวจ GP, ข้อมูลผิดรูปแบบ แล้วลบ `Pd_SaleLine` / `Pd_StockMove` / `Pd_Product` ของ SKU ทดสอบ
 
-ผลล่าสุด 5 ธ.ค. 2026 · `CalLAB_Test` บน `.\SQLEXPRESS` : Recall ผ่าน 28/28 · Quotation ผ่าน 52/52 · Status ผ่าน 17/17 · Account ผ่าน 6/6 · Product ผ่าน 14/14
+ผลล่าสุด 5 ธ.ค. 2026 · `CalLAB_Test` บน `.\SQLEXPRESS` : ทั้ง 15 ชุดผ่าน · Recall 28/28 · Quotation 68/68 · Status 17/17 · Account 6/6 · Product 14/14 · Rules 24/24 · Flow 66/66 · Auth 38/38 · Customer 41/41
 
 ## ความปลอดภัย (ก่อนเปิดให้ใช้จริง)
 
-- **ยังไม่มีระบบ login** ชื่อผู้แก้ไขมาจากชื่อที่เลือกในหน้าจอ (ช่อง "ผู้ติดต่อ (Sale)" ของ Recall, ผู้ใช้ของหน้า Quotation, ช่อง "ผู้บันทึก" ของ Status : header `X-User`) ยังไม่กรองข้อมูลตามสิทธิ์ใน `Sys_UserRole` เชื่อถือไม่ได้ ใช้ได้เฉพาะทดสอบในเครื่อง ค่าเริ่มต้นจึงฟังเฉพาะ `127.0.0.1`
-- ก่อนเปิดในวงแลน : ใส่ Windows Authentication (IIS + iisnode หรือ reverse proxy) หรือ login ของระบบ แล้วส่งชื่อผู้ใช้จริงไปเป็น `@ChangedBy` / `@CreatedBy` และกรองงานตาม Sale ตามสิทธิ์
-- บัญชีที่ API ใช้ต่อฐานควรมีสิทธิ์แค่ `SELECT` view/ตาราง `Rc_` `Qt_` `Cus_` `St_` `Pd_`, `EXECUTE` proc `sp_Rc_*` `sp_Qt_*` `sp_St_SetHold` `sp_Pd_*`, `UPDATE` คอลัมน์ `Rc_RecallTask.NewQNNo` และ `INSERT/DELETE` บน `Qt_QuotationRN` ไม่ใช่ db_owner
+- **เข้าระบบ** : รหัสผ่านเก็บแบบ scrypt ในฐานเก็บแค่ SHA-256 ของ token · session หมดเมื่อไม่ใช้ 9 ชั่วโมง และไม่เกิน 7 วัน · ปิดผู้ใช้หรือรีเซ็ตรหัสแล้วออกจากระบบทุกเครื่องทันที · POST จาก Origin อื่นถูกปฏิเสธ · server ไม่อ่าน header `X-User` แล้ว
+- เปิดในวงแลน : ใช้ HTTPS (reverse proxy เช่น IIS / nginx) เพราะรหัสผ่านและ cookie ส่งผ่านเครือข่าย ถ้ามี proxy ให้ตั้ง `trust proxy` ให้ตรง ไม่งั้น IP ในประวัติเข้าระบบจะเป็นของ proxy
+- กรอง "เฉพาะของ Sale" ในรายการใบเสนอราคาทำที่หน้าจอ ยังไม่ได้ปิดที่ API (Sale เรียก API ดูใบของคนอื่นได้) ถ้าต้องปิดจริงให้เพิ่มเงื่อนไขใน `/api/quotation/list`
+- โฟลเดอร์ `FILES_DIR` ให้บัญชีที่รัน API เขียนได้ ผู้ใช้อื่นไม่ต้องเข้าถึง ไฟล์เปิดผ่าน `/api/quotation/file` เท่านั้น
+- บัญชีที่ API ใช้ต่อฐานควรมีสิทธิ์แค่ `SELECT` view/ตาราง `Rc_` `Qt_` `Cus_` `St_` `Pd_`, `EXECUTE` proc `sp_Rc_*` `sp_Qt_*` `sp_St_SetHold` `sp_Pd_*`, `UPDATE` คอลัมน์ `Rc_RecallTask.NewQNNo` และ `INSERT/DELETE` บน `Qt_QuotationRN` รวมทั้ง `SELECT/INSERT/UPDATE` บน `Sys_Session` และ `EXECUTE` `sp_Sys_*` `sp_Cus_*` ไม่ใช่ db_owner

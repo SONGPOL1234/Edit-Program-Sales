@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รายงานรายได้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>รายงานรายได้</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="collect.html#cash">เงินเข้า</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ยอดมาจากรายการที่มีเลข RV แล้ว นอกสถานที่คือใบที่มีวันออกไซต์ในต้นทุน ซ่อมคือใบชนิด Repair สินค้าและอบรมไม่มีเลข RV จึงไม่รวมในรายงานนี้</p>
+</main>
+<script src="income.js"></script>
+</body>
+</html>

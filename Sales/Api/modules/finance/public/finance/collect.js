@@ -1,0 +1,94 @@
+(async function () {
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = ListView.esc, money = ListView.money;
+let D;
+try {
+  const r = await fetch("/api/account/collect");
+  D = await r.json();
+  if (!r.ok) throw new Error(D.error || r.status);
+} catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; return; }
+const sum = (rs, k = "amount") => rs.reduce((a, x) => a + (+x[k] || 0), 0);
+$("asof").textContent = "ข้อมูล ณ " + ListView.date(D.asof) + " · เกณฑ์ " + D.payDays + " วันเมื่อลูกค้าไม่มีเทอม";
+ListView.tabs("tabs");
+const thisMonth = String(D.asof || "").slice(0, 7);
+D.receipts.forEach(x => { x.month = String(x.date || "").slice(0, 7); });
+ListView($("rvList"), {
+  search: { ph: "เลข RV ลูกค้า", keys: ["rv", "cust", "cid"] },
+  selects: [{ k: "month", label: "เดือน", all: "ทุกเดือน" }],
+  dates: { k: "date", label: "วันที่รับ" },
+  kpis: [
+    { l: "รับชำระแล้ว", tone: "success", v: sum, money: true, s: rs => rs.length + " ใบ RV" },
+    { l: "เดือนนี้", tone: "brand", f: x => x.month === thisMonth, v: sum, money: true, s: rs => rs.length + " ใบ RV" },
+  ],
+  cols: [{ k: "rv", t: "เลข RV", type: "key" }, { k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true },
+    { k: "invoices", t: "ใบแจ้งหนี้", type: "num" }, { k: "amount", t: "ยอด", type: "money" }],
+  title: "ใบรับชำระ / ใบกำกับภาษี", unit: "ใบ", sum: "amount", csvName: "Receipts", sort: { k: "date", desc: true }, empty: "ยังไม่มีเลข RV", rows: D.receipts,
+});
+D.credit.forEach(x => { x.limitSt = x.limit == null ? "NONE" : x.open > x.limit ? "OVER" : "OK"; });
+const LIM = { OK: ["ภายในวงเงิน", "success"], OVER: ["เกินวงเงิน", "danger"], NONE: ["ยังไม่กำหนด", "neutral"] };
+const dlg = ListView.dialog("dlg");
+ListView($("crList"), {
+  search: { ph: "ลูกค้า", keys: ["cid", "name", "term"] },
+  selects: [{ k: "term", label: "เทอม", all: "ทุกเทอม" }],
+  chips: { k: "limitSt", label: "วงเงิน", tones: LIM },
+  quick: [{ t: "มีหนี้เกินกำหนด", f: x => x.over > 0 }],
+  kpis: [
+    { l: "หนี้คงค้าง", tone: "warning", v: rs => sum(rs, "open"), money: true, s: rs => rs.length + " ราย" },
+    { l: "เกินกำหนด", tone: "danger", f: x => x.over > 0, v: rs => sum(rs, "over"), money: true, s: rs => rs.length + " ราย" },
+    { l: "เกินวงเงิน", tone: "violet", f: x => x.limitSt === "OVER", v: rs => sum(rs, "open"), money: true, s: rs => rs.length + " ราย" },
+  ],
+  cols: [{ k: "cid", t: "ลูกค้า", type: "cust", name: "name", wrap: true }, { k: "term", t: "เทอม" }, { k: "days", t: "วัน", type: "num", html: x => String(x.days == null ? D.payDays : x.days) },
+    { k: "limit", t: "วงเงิน", type: "money" }, { k: "limitSt", t: "", type: "badge", tones: LIM }, { k: "open", t: "คงค้าง", type: "money" },
+    { k: "over", t: "เกินกำหนด", type: "money", html: x => x.over ? `<b style="color:var(--danger)">${money(x.over)}</b>` : "" }, { k: "due", t: "ครบกำหนดถัดไป", type: "date" },
+    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-lim="${esc(x.cid)}">วงเงิน</button>` }],
+  title: "เครดิตลูกค้า", unit: "ราย", sum: "open", sumText: "คงค้าง", csvName: "Customer_Credit", sort: { k: "open", desc: true }, rows: D.credit,
+  actions: [{ t: "+ ตั้งวงเงิน", cls: "primary", on: () => { $("ccid").value = $("clim").value = ""; dlg.open(); } }],
+});
+$("crList").addEventListener("click", e => {
+  const b = e.target.closest("button[data-lim]");
+  if (!b) return;
+  const x = D.credit.find(c => c.cid === b.dataset.lim);
+  $("ccid").value = x.cid; $("clim").value = x.limit == null ? "" : x.limit; dlg.open();
+});
+$("bLim").onclick = async () => {
+  const raw = $("clim").value.trim();
+  const r = await fetch("/api/account/credit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid: $("ccid").value, limit: raw === "" ? null : +raw }) });
+  const j = await r.json();
+  if (!r.ok) { dlg.err(j.error || "บันทึกไม่ได้"); return; }
+  location.hash = "credit"; location.reload();
+};
+const AGE = { CURRENT: ["ยังไม่ถึงกำหนด", "success"], A30: ["เกิน 1–30 วัน", "warning"], A60: ["เกิน 31–60 วัน", "amber"], A90: ["เกิน 61–90 วัน", "danger"], A90P: ["เกิน 90 วัน", "danger"] };
+const ageBy = Object.fromEntries((D.aging || []).map(x => [x.bucket, x]));
+const band = d => d <= 0 ? "CURRENT" : d <= 30 ? "A30" : d <= 60 ? "A60" : d <= 90 ? "A90" : "A90P";
+(D.chase || []).forEach(x => { x.band = band(x.days); });
+ListView($("agList"), {
+  search: { ph: "ใบแจ้งหนี้ ลูกค้า", keys: ["invoice", "cust", "cid"] },
+  chips: { k: "band", label: "อายุหนี้", tones: AGE },
+  kpis: Object.entries(AGE).map(([k, v]) => ({ l: v[0], tone: v[1], f: k === "CURRENT" ? null : x => x.band === k, v: () => (ageBy[k] || { amount: 0 }).amount, money: true, s: () => (ageBy[k] || { n: 0 }).n + " ใบ" })),
+  cols: [{ k: "invoice", t: "ใบแจ้งหนี้", type: "key" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, { k: "due", t: "ครบกำหนด", type: "date" },
+    { k: "days", t: "เกิน (วัน)", type: "num" }, { k: "band", t: "อายุหนี้", type: "badge", tones: AGE }, { k: "amount", t: "ยอด", type: "money" }],
+  title: "ใบที่ต้องทวง", unit: "ใบ", sum: "amount", csvName: "AR_Aging", sort: { k: "days", desc: true }, empty: "ไม่มีใบที่เกินกำหนด", rows: D.chase || [],
+});
+const BK = { OVER: ["เกินกำหนดแล้ว", "danger"], D30: ["ภายใน 30 วัน", "warning"], D60: ["31–60 วัน", "info"], LATER: ["หลังจากนั้น", "brand"] };
+const fc = Object.keys(BK).map(k => Object.assign({ bucket: k, n: 0, amount: 0 }, (D.forecast || []).find(x => x.bucket === k) || {}));
+ListView($("fcList"), {
+  kpis: Object.entries(BK).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.bucket === k, v: sum, money: true, s: rs => sum(rs, "n") + " ใบ" })),
+  cols: [{ k: "bucket", t: "ช่วง", type: "badge", tones: BK }, { k: "n", t: "จำนวนใบ", type: "num" }, { k: "amount", t: "ยอดที่คาดว่าจะได้รับ", type: "money" }],
+  title: "พยากรณ์รับเงิน", unit: "ช่วง", sum: "amount", csvName: "Cash_Forecast", rows: fc,
+});
+const byMonth = {};
+D.receipts.forEach(x => { const m = x.month || "ไม่ทราบเดือน"; byMonth[m] = (byMonth[m] || 0) + x.amount; });
+const out = {}; (D.outflows || []).forEach(x => { out[x.month] = x.amount; });
+const cash = [...new Set([...Object.keys(byMonth), ...Object.keys(out)])].map(m => ({ month: m, inn: byMonth[m] || 0, out: out[m] || 0 }));
+cash.forEach(x => { x.net = Math.round((x.inn - x.out) * 100) / 100; x.year = x.month.slice(0, 4); });
+ListView($("cashList"), {
+  selects: [{ k: "year", label: "ปี", all: "ทุกปี" }],
+  quick: [{ t: "เดือนที่ติดลบ", f: x => x.net < 0 }],
+  kpis: [{ l: "เงินเข้า", tone: "success", v: rs => sum(rs, "inn"), money: true }, { l: "เงินออก", tone: "danger", v: rs => sum(rs, "out"), money: true },
+    { l: "สุทธิ", tone: "brand", v: rs => sum(rs, "net"), money: true }],
+  cols: [{ k: "month", t: "เดือน", type: "key" }, { k: "inn", t: "เงินเข้า", type: "money" }, { k: "out", t: "เงินออก", type: "money" },
+    { k: "net", t: "สุทธิ", type: "money", html: x => `<b style="color:var(--${x.net < 0 ? "danger" : "success"})">${money(x.net)}</b>` }],
+  title: "เงินเข้าออกรายเดือน", unit: "เดือน", sum: "net", sumText: "สุทธิ", csvName: "Cash_Monthly", sort: { k: "month", desc: true }, empty: "ยังไม่มีเลข RV หรือรายจ่าย", rows: cash,
+});
+})();

@@ -17,10 +17,15 @@
 | 9 | `Database/CalLAB_Bridge_Part2.sql` | sync ลูกค้า/สินค้า/อบรม, `sp_CL_SyncAll` (เรียก `sp_Kpi_Nightly` ถ้ามี) | 4, 6, 7, 8 |
 | 10 | `Sales KPI/Sales_KPI.sql` | KPI เซลล์ 2 กลุ่ม, ทะเบียนเซลล์, Pipeline, งานปิดเดือน, แทน `sp_Tr_TargetProgress` | 1–9 |
 | 11 | `Database/SQL_Agent_Jobs.sql` | Job ทุกคืน / Recall 07:30 / ปิดผล KPI วันที่ 1 | 1–10 |
+| 12 | `Database/CrmAccount_Rules.sql` | กฎ CRM และบัญชีที่หน้าจอ `Sales/Api` ใช้ | 1–10 |
+| 13 | `Database/SalesFlow_Rules.sql` | อนุมัติหลายระดับ ไฟล์ PO ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง | 12 |
+| 14 | `Database/Auth_Customer.sql` | ผู้ใช้ รหัสผ่าน session บทบาท (`Sys_User`, `Sys_Session`, `Sys_Role`) และทะเบียนลูกค้า (`sp_Cus_SaveParty`, ผู้ติดต่อ ที่อยู่ รวมลูกค้า `sp_Cus_Merge`, คิวตรวจข้อมูลก่อนย้าย `v_Cus_ReviewQueue` / `sp_Cus_ReviewSave`) | 13 |
 
 **ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
 
 **ข้อควรระวัง**
+- รันด้วย `sqlcmd` ต้องใส่ `-I` (และ `-f 65001` สำหรับภาษาไทย) เช่น `sqlcmd -S .\SQLEXPRESS -E -d CalLAB_Test -b -I -f 65001 -i Auth_Customer.sql`
+  ถ้าไม่ใส่ `-I` procedure จะถูกสร้างด้วย `QUOTED_IDENTIFIER OFF` แล้วบันทึกลงตารางที่มี filtered index ไม่ได้ (SSMS และ TestKit เปิดให้อยู่แล้ว)
 - รัน `Training_Management.sql` ซ้ำภายหลัง จะทับ `sp_Tr_TargetProgress` กลับเป็นแบบเดิม ให้รัน `Sales_KPI.sql` ตามอีกครั้ง
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 
@@ -33,6 +38,13 @@ EXEC dbo.sp_Kpi_DataCheck;              -- แก้จนไม่มีรา�
 EXEC dbo.sp_Kpi_GenerateSalesTarget @Year = 2027;
 -- เพิ่มบัญชี SQL Agent ใน Sys_UserRole (SALES_MGR) แล้วรัน
 -- Database/SQL_Agent_Jobs.sql
+```
+
+หลังรันลำดับ 14 : สร้างผู้ดูแลระบบคนแรก แล้วเพิ่มผู้ใช้คนอื่นที่หน้า `/admin/users.html`
+
+```powershell
+cd Sales\Api
+node tools/user-add.js admin "ชื่อผู้ดูแล" ADMIN     # พิมพ์รหัสผ่านชั่วคราว ใช้ครั้งแรกแล้วต้องตั้งใหม่
 ```
 
 ## ตรวจหลังติดตั้ง

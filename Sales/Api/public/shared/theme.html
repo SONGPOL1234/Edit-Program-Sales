@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ธีม Precision · ตัวอย่างชิ้นส่วน</title>
+<link rel="stylesheet" href="sales.css">
+<script src="auth.js"></script>
+<style>
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.sw div{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:var(--fs-xs);background:var(--panel)}
+.sw i{display:block;height:44px}
+.sw span{display:block;padding:4px 8px;color:var(--text-2)}
+.row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.demo-tabs{margin-bottom:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>ธีม Precision</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · ตัวอย่างทุกชิ้นส่วนที่ใช้ได้</span>
+  <label>ผู้บันทึก <input placeholder="ชื่อ"></label>
+  <span class="asof">public/shared/sales.css</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>สีหลักและพื้น</h2>
+    <div class="sw" id="base"></div>
+    <h2>สีตามความหมาย (tone)</h2>
+    <div class="sw" id="tones"></div>
+    <p class="note">ใช้ชื่อตัวแปรเสมอ เช่น <code>var(--danger)</code> ห้ามเขียนรหัสสี  <code>npm run lint:ui</code> ตรวจให้</p>
+  </section>
+
+  <div class="kpis">
+    <div class="kpi k1"><div class="l">ใบเสนอราคาทั้งหมด</div><div class="v">506</div><div class="s">k1 · แบรนด์ / ยอดรวม</div></div>
+    <div class="kpi k2"><div class="l">รอ PO</div><div class="v">47</div><div class="s">k2 · ต้องติดตาม</div></div>
+    <div class="kpi k3"><div class="l">เกินกำหนด</div><div class="v">12</div><div class="s">k3 · ผิดปกติ / เสีย</div></div>
+    <div class="kpi k4"><div class="l">ได้ PO แล้ว</div><div class="v">33</div><div class="s">k4 · สำเร็จ</div></div>
+    <div class="kpi k-job"><div class="l">รับงานแล้ว</div><div class="v">456</div><div class="s">k-job · จบ / เป็นกลาง</div></div>
+    <div class="kpi k-rc"><div class="l">ออกจาก Recall</div><div class="v">243</div><div class="s">k-rc · ที่มา</div></div>
+  </div>
+
+  <section class="panel">
+    <h2>ปุ่ม</h2>
+    <div class="row2">
+      <button class="btn primary">บันทึก</button><button class="btn">ปกติ</button><button class="btn ok">ยืนยัน / อนุมัติ</button>
+      <button class="btn danger">ลบ / ปฏิเสธ</button><button class="btn vio">Recall</button><button class="btn on">ตัวกรองที่เลือก</button>
+      <button class="btn ghost">ghost</button><button class="btn sm">เล็ก</button><button class="btn" disabled>ใช้ไม่ได้</button>
+    </div>
+    <h2>สถานะ (badge)</h2>
+    <div class="row2">
+      <span class="badge s-DRAFT">ร่าง</span><span class="badge s-WAIT">รอ PO</span><span class="badge s-PARTIAL">ได้ PO บางรายการ</span>
+      <span class="badge s-PO">ได้ PO แล้ว</span><span class="badge s-JOB">รับงานแล้ว</span><span class="badge s-INV">ออก Invoice ครบ</span>
+      <span class="badge s-LOST">ไม่ได้งาน</span><span class="badge s-CANCEL">ยกเลิก</span><span class="badge src-R">Recall</span>
+      <span class="badge s-INLAB">อยู่ในแล็บ</span><span class="cid">C00156</span>
+    </div>
+    <div class="row2" style="margin-top:8px">
+      <span class="badge t-danger">t-danger</span><span class="badge t-warning">t-warning</span><span class="badge t-amber">t-amber</span>
+      <span class="badge t-success">t-success</span><span class="badge t-info">t-info</span><span class="badge t-teal">t-teal</span>
+      <span class="badge t-violet">t-violet</span><span class="badge t-indigo">t-indigo</span><span class="badge t-neutral">t-neutral</span>
+    </div>
+  </section>
+
+  <div class="split">
+    <section class="panel">
+      <h2>ฟอร์ม</h2>
+      <div class="form">
+        <div class="w2"><label>ชื่อลูกค้า *</label><input type="text" placeholder="พิมพ์ชื่อบางส่วน"></div>
+        <div><label>วันที่</label><input type="date"></div>
+        <div><label>ประเภท</label><select><option>Calibration</option><option>Repair</option></select></div>
+        <div><label>ยอด (บาท)</label><input type="number" value="12500"></div>
+        <div><label>ใช้ไม่ได้</label><input type="text" value="อ่านอย่างเดียว" disabled></div>
+        <div class="w2"><label>ตัวเลือก</label><div class="chk"><label><input type="checkbox" checked> On-site</label><label><input type="radio" name="r" checked> เงินสด</label><label><input type="radio" name="r"> เครดิต</label></div></div>
+        <div class="w4"><label>หมายเหตุ</label><textarea></textarea></div>
+        <div class="acts"><span class="err">ข้อความผิดพลาด</span><button class="btn">ยกเลิก</button><button class="btn primary">บันทึก</button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>ข้อความ</h2>
+      <div class="hint">hint : ข้อควรรู้ / ข้อมูลจากโปรแกรมเดิม</div>
+      <div class="hint danger">hint danger : กำไรต่ำกว่าเป้า ต้องขออนุมัติ</div>
+      <div class="hint info">hint info : ระบบจะส่งอีเมลแจ้งเตือน</div>
+      <div class="linkbox"><b>ผูกกับ Recall</b> 3 เครื่อง · ครบกำหนด 12/2026</div>
+      <div class="flow"><span class="done">ร่าง</span><span class="done">ส่งลูกค้า</span><span class="cur">รอ PO</span><span>รับงาน</span><span>Invoice</span></div>
+      <ul class="tl"><li><div class="d">05/12/2026 · สมชาย</div>ส่งใบเสนอราคาทางอีเมล</li><li><div class="d">06/12/2026 · สมชาย</div>ลูกค้าขอส่วนลด</li></ul>
+      <p class="note">note : คำอธิบายใต้ส่วนต่าง ๆ ตัวเล็ก สีจาง</p>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>แท็บ</h2>
+    <div class="tabs demo-tabs"><button class="btn on">รับชำระ</button><button class="btn">ใบกำกับภาษี</button><button class="btn">เครดิตลูกค้า</button></div>
+    <div class="utabs" style="margin-top:12px"><button class="on">Cover Letter</button><button>Calculation Items</button><button>Status / PO</button></div>
+  </section>
+
+  <div class="toolbar"><b>ตาราง</b><span class="count">3 ใบ · มูลค่า 41,000.00</span><span class="sp"></span><button class="btn">Export Excel (CSV)</button><button class="btn primary" onclick="document.getElementById('dlg').classList.add('show')">เปิดหน้าต่าง</button></div>
+  <div class="gridwrap">
+    <table class="grid"><thead><tr><th class="sorted desc">Quo. No.</th><th>สถานะ</th><th>Customer</th><th class="r">ยอด</th></tr></thead><tbody>
+      <tr><td><b>QN90214/26</b></td><td><span class="badge s-WAIT">รอ PO</span><span class="age late">รอมา 21 วัน</span></td><td><span class="cid">C00156</span> Pronec Co., Ltd.</td><td class="r">12,500.00</td></tr>
+      <tr class="sel"><td><b>QN90213/26</b></td><td><span class="badge s-PO">ได้ PO แล้ว</span></td><td><span class="cid">C00011</span> Amita Technology</td><td class="r">8,500.00</td></tr>
+      <tr><td><b>QN90212/26</b></td><td><span class="badge s-LOST">ไม่ได้งาน</span></td><td><span class="cid">C00092</span> Johnan Siam</td><td class="r">20,000.00</td></tr>
+    </tbody></table>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="#"><b>การ์ดเมนู</b><span>คำอธิบายสั้น ๆ ว่าหน้านี้ทำอะไร</span></a>
+    <a class="card" href="#"><b>มีป้าย</b><span class="tag">ใช้ข้อมูลจริง</span></a>
+    <a class="card" href="#"><b>ยังไม่เสร็จ</b><span class="tag later">เร็ว ๆ นี้</span></a>
+  </div>
+
+  <div class="mback" id="dlg" onclick="if(event.target===this)this.classList.remove('show')">
+    <div class="mbox" style="max-width:560px">
+      <div class="mhead"><h3>หน้าต่าง (dialog)</h3><button class="btn x" onclick="document.getElementById('dlg').classList.remove('show')">✕</button></div>
+      <div class="mcont"><p style="margin:0">หัวและท้ายพื้นอ่อน เนื้อหาพื้นขาว ปุ่มหลักอยู่ขวาสุด</p></div>
+      <div class="mfoot"><span class="sp"></span><button class="btn" onclick="document.getElementById('dlg').classList.remove('show')">ปิด</button><button class="btn primary">บันทึก</button></div>
+    </div>
+  </div>
+</main>
+<script>
+const sw = (id, list) => document.getElementById(id).innerHTML = list.map(v => `<div><i style="background:var(${v})"></i><span>${v}</span></div>`).join("");
+sw("base", ["--appbar", "--brand", "--brand2", "--accent", "--brand-soft", "--bg", "--panel", "--sunken", "--line", "--line-strong", "--text", "--text-2", "--muted"]);
+sw("tones", ["danger", "warning", "amber", "success", "info", "teal", "violet", "indigo", "neutral"].flatMap(t => ["--" + t, "--" + t + "-bg"]));
+</script>
+</body>
+</html>
