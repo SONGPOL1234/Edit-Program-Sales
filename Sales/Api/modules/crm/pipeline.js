@@ -4,6 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
+const { scopeOf, SK, Forbidden } = require('./scope');
 
 const router = express.Router();
 const SOURCES = ['REFERRAL', 'WEB', 'PHONE', 'EMAIL', 'EXHIBITION', 'RECALL', 'EXISTING', 'AGENT', 'OTHER'];
@@ -12,10 +13,20 @@ const t = v => v == null ? '' : String(v).trim();
 const n = v => v == null ? 0 : Number(v);
 const d10 = c => `CONVERT(CHAR(10), ${c}, 23)`;
 
+/* Sale เห็นและแก้ได้เฉพาะดีลที่ตัวเองเป็นเจ้าของ */
+async function assertOwner(req, id) {
+  const sc = scopeOf(req);
+  if (sc.seeAll || !id) return;
+  const r = await (await pool()).request().input('Id', sql.Int, id).input('Me', sql.NVarChar(100), sc.me)
+    .query(`SELECT ok = CASE WHEN ${SK('Owner')} = @Me THEN 1 ELSE 0 END FROM dbo.Crm_Opportunity WHERE OppID = @Id`);
+  if (r.recordset[0] && !r.recordset[0].ok) throw new Forbidden('โอกาสขายนี้ไม่ใช่ของคุณ');
+}
+
 /* GET /api/pipeline/data?all=1   ดีลที่เปิดอยู่ + ที่ปิดใน 180 วัน (all=1 = ทั้งหมด) */
 router.get('/data', wrap(async (req, res) => {
   const all = req.query.all === '1';
-  const q = await (await pool()).request().input('All', sql.Bit, all ? 1 : 0).query(`
+  const sc = scopeOf(req);
+  const q = await (await pool()).request().input('All', sql.Bit, all ? 1 : 0).input('Me', sql.NVarChar(100), sc.me).query(`
     SET NOCOUNT ON;
     SELECT AsOf = ${d10('CAST(GETDATE() AS DATE)')};
     SELECT Stage, StageText, SortNo, DefaultProb, IsClosed FROM dbo.Crm_OppStage ORDER BY SortNo;
@@ -28,7 +39,8 @@ router.get('/data', wrap(async (req, res) => {
            p.Owner, p.QNNo, p.QStatus, p.QuoPrice, p.LostReasonCode, p.Note, p.Hint,
            Created = ${d10('p.CreatedAt')}, Updated = ${d10('p.UpdatedAt')}, Closed = ${d10('p.ClosedAt')}
     FROM dbo.v_Crm_Pipeline p
-    WHERE @All = 1 OR p.IsClosed = 0 OR p.ClosedAt >= DATEADD(DAY, -180, SYSDATETIME())
+    WHERE (@All = 1 OR p.IsClosed = 0 OR p.ClosedAt >= DATEADD(DAY, -180, SYSDATETIME()))
+      AND (@Me IS NULL OR ${SK('p.Owner')} = @Me)
     ORDER BY p.SortNo, p.ExpectedClose, p.OppID DESC;`);
   const [[h], stages, reasons, sales, rows] = q.recordsets;
   const list = rows.map(r => ({
@@ -44,10 +56,10 @@ router.get('/data', wrap(async (req, res) => {
   for (const x of list.filter(x => !x.closed)) { add(byMonth, x.close ? x.close.slice(0, 7) : '', x); add(byOwner, x.owner, x); }
   const r2 = o => ({ ...o, value: Math.round(o.value * 100) / 100, weighted: Math.round(o.weighted * 100) / 100 });
   res.json({
-    asof: h.AsOf,
+    asof: h.AsOf, seeAll: sc.seeAll, me: sc.sale,
     stages: stages.map(s => ({ code: s.Stage, text: t(s.StageText), prob: s.DefaultProb, closed: !!s.IsClosed })),
     reasons: Object.fromEntries(reasons.map(x => [x.ReasonCode, t(x.ReasonText)])),
-    sales: sales.map(s => t(s.SaleName)), sources: SOURCES, services: SERVICES,
+    sales: sc.seeAll ? sales.map(s => t(s.SaleName)) : [sc.sale], sources: SOURCES, services: SERVICES,
     rows: list,
     forecast: {
       byMonth: [...byMonth.values()].sort((a, b) => (a.key || '9999').localeCompare(b.key || '9999')).map(r2),
@@ -59,6 +71,7 @@ router.get('/data', wrap(async (req, res) => {
 /* GET /api/pipeline/hist?id=   ประวัติการย้ายขั้น */
 router.get('/hist', wrap(async (req, res) => {
   const id = num(req.query.id, 'โอกาสขาย', 1) || bad('ไม่ได้ระบุโอกาสขาย');
+  await assertOwner(req, id);
   const r = await (await pool()).request().input('Id', sql.Int, id).query(`
     SELECT FromStage, ToStage, Note, ChangedBy, At = CONVERT(CHAR(16), ChangedAt, 120) FROM dbo.Crm_OppHist WHERE OppID = @Id ORDER BY HistID`);
   res.json(r.recordset.map(x => ({ from: x.FromStage || '', to: x.ToStage, note: t(x.Note), by: t(x.ChangedBy), at: x.At })));
@@ -71,13 +84,16 @@ router.post('/save', wrap(async (req, res) => {
   if (!SOURCES.includes(source)) bad('แหล่งที่มาไม่ถูกต้อง');
   const service = str(b.service, 30) || 'Calibration';
   if (!SERVICES.includes(service)) bad('ประเภทงานไม่ถูกต้อง');
+  const sc = scopeOf(req);
+  const id = b.id == null || b.id === '' ? null : num(b.id, 'โอกาสขาย', 1);
+  await assertOwner(req, id);
   const J = {
     title: str(b.title, 200), cid: str(b.cid, 20), prospect: str(b.prospect, 255), contact: str(b.contact, 150), tel: str(b.tel, 50),
     source, service, value: num(b.value, 'มูลค่า', 0) || 0, prob: b.prob === '' || b.prob == null ? null : num(b.prob, 'โอกาสได้งาน', 0, 100),
-    close: date(b.close, 'วันที่คาดว่าจะปิด'), owner: str(b.owner, 100), qn: str(b.qn, 30), note: str(b.note, 1000),
+    close: date(b.close, 'วันที่คาดว่าจะปิด'), owner: sc.seeAll ? str(b.owner, 100) : sc.sale, qn: str(b.qn, 30), note: str(b.note, 1000),
   };
   const r = await (await pool()).request()
-    .input('OppID', sql.Int, b.id == null || b.id === '' ? null : num(b.id, 'โอกาสขาย', 1))
+    .input('OppID', sql.Int, id)
     .input('Json', sql.NVarChar(sql.MAX), JSON.stringify(J))
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Crm_SaveOpportunity');
@@ -87,6 +103,7 @@ router.post('/save', wrap(async (req, res) => {
 /* POST /api/pipeline/stage   { id, stage, qn, reason, note } */
 router.post('/stage', wrap(async (req, res) => {
   const b = req.body || {};
+  await assertOwner(req, num(b.id, 'โอกาสขาย', 1));
   await (await pool()).request()
     .input('OppID', sql.Int, num(b.id, 'โอกาสขาย', 1) || bad('ไม่ได้ระบุโอกาสขาย'))
     .input('Stage', sql.VarChar(10), str(b.stage, 10) || bad('ไม่ได้ระบุขั้น'))

@@ -10,6 +10,7 @@ const training = require('./modules/training');
 const repair = require('./modules/repair');
 const procurement = require('./modules/procurement');
 const { BadRequest } = require('./routes/util');
+const { Forbidden } = require('./modules/crm/scope');
 const auth = require('./routes/auth');
 
 const PORT = +process.env.PORT || 3000;
@@ -32,7 +33,7 @@ app.use('/api/auth', auth.router);
 /* สิทธิ์ตามบทบาท (ดูตารางใน README) : อ่านได้ทุกคนที่เข้าระบบ ส่วนการบันทึกบางอย่างจำกัดบทบาท */
 app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
 app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));
-app.post('/api/crm/commission-status', auth.need('ACCOUNT', ...auth.MANAGERS));
+app.use(['/api/crm/commission', '/api/crm/commission-status'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 app.use('/api/account', auth.needForWrite('ACCOUNT', ...auth.MANAGERS));
@@ -65,6 +66,7 @@ app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 /* ข้อผิดพลาด : ข้อความจาก THROW 50000+ ใน proc และการตรวจข้อมูล = 400 อย่างอื่น = 500 */
 app.use((err, req, res, next) => {
+  if (err instanceof Forbidden) { res.status(403).json({ ok: false, error: err.message }); return; }
   if (err.type === 'entity.too.large') { res.status(413).json({ ok: false, error: 'ไฟล์หรือข้อมูลใหญ่เกินกำหนด (ไฟล์แนบไม่เกิน 10 MB)' }); return; }
   const userErr = err instanceof BadRequest || (err.number >= 50000 && err.number < 60000) || err.type === 'entity.parse.failed';
   if (!userErr) console.error(new Date().toISOString(), req.method, req.originalUrl, err);

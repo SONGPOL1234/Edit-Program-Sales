@@ -6,13 +6,32 @@
 <title>crm</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>crm</h1>
   <span class="nav"><a href="../home/">เมนู</a> · <a href="../sales-quotation/">sales-quotation</a> · <a href="../finance/menu.html">finance</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
+  <div class="panel lv-f" id="saleBox" hidden>
+    <div class="filters">
+      <div><label>Sale</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+    </div>
+    <div class="lv-quick"><button class="btn ghost" id="bClear">ล้างตัวกรอง</button></div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="toolbar"><b>งานที่ค้าง</b><span class="count">คลิกเพื่อเปิดรายการ</span></div>
+  <div class="kpis" id="pending"></div>
+
+  <div class="cols2">
+    <div id="care"></div>
+    <div id="bySale"></div>
+  </div>
+
   <h2>ลูกค้าและงานขาย</h2>
   <div class="cards">
     <a class="card" href="../sales/"><b>ภาพรวมการขาย</b><span>ยอดเปิดและยอดได้งาน แยกประเภทธุรกิจ</span></a>
@@ -21,7 +40,7 @@
     <a class="card" href="../pipeline/"><b>ไปป์ไลน์การขาย</b><span>ผู้สนใจ โอกาสขาย และยอดคาดการณ์ก่อนออกใบเสนอราคา</span></a>
     <a class="card" href="../customers/"><b>ลูกค้า และลูกค้า 360</b><span>ทะเบียน ใบเสนอราคา หนี้ ผู้ติดต่อ ดัชนีสุขภาพ ไทม์ไลน์</span></a>
     <a class="card" href="../customers/requests.html"><b>คำขอลูกค้า</b><span>ชื่อบนใบรับรอง สติกเกอร์ นอกสถานที่</span></a>
-    <a class="card" href="../customers/commission.html"><b>ค่าคอมตัวแทน</b><span>นายหน้าและฟรีแลนซ์</span></a>
+    <a class="card" href="../customers/commission.html" id="cardComm"><b>ค่าคอมตัวแทน</b><span>นายหน้าและฟรีแลนซ์</span></a>
     <a class="card" href="../customers/agents.html"><b>นายหน้าของลูกค้า</b><span>Recall แจ้งนายหน้า ผู้ใช้ หรือทั้งคู่</span></a>
     <a class="card" href="../customers/contracts.html"><b>สัญญารายปี</b><span>สัญญาบริการและรอบออกใบเสนอราคา</span></a>
     <a class="card" href="../kpi/"><b>KPI ไปป์ไลน์</b><span>งานรอ PO แยกกลุ่ม 1 และกลุ่ม 2</span></a>
@@ -38,6 +57,8 @@
     <a class="card" href="../product/gp.html"><b>อนุมัติ GP</b><span>ราคาที่ต่ำกว่าเกณฑ์ของหมวด</span></a>
     <a class="card" href="../product/reorder.html"><b>รอบซื้อซ้ำ</b><span>ลูกค้าที่ถึงรอบซื้อตามรอบใช้งาน</span></a>
   </div>
+  <p class="note" id="foot"></p>
 </main>
+<script src="board.js"></script>
 </body>
 </html>

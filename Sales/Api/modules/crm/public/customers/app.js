@@ -13,7 +13,7 @@ const r = await fetch("/api/crm/customers");
 const d = await r.json();
 if (!r.ok) { $("asof").textContent = d.error || "โหลดไม่ได้"; return; }
 rows = d.rows;
-$("asof").textContent = rows.length.toLocaleString() + " ราย";
+$("asof").textContent = rows.length.toLocaleString() + " ราย" + (d.seeAll === false ? " · เฉพาะลูกค้าที่คุณดูแลหรือเคยออกใบ" : "");
 const SEG = { "มีงานเปิด": ["มีงานเปิด", "info"], "ใช้งาน": ["ใช้งาน", "success"], "ต้องดูแล": ["ต้องดูแล", "danger"], "ยังเงียบ": ["ยังเงียบ", "neutral"] };
 const sumOf = k => rs => rs.reduce((a, x) => a + (+x[k] || 0), 0);
 const dlg = ListView.dialog("dlg");

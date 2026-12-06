@@ -3,6 +3,7 @@
    ระบบขายไม่มีแคมเปญอีเมล คู่แข่ง การประชุม SLA เอกสารแนบ นัดหมาย อาณาเขต หรือข้อตกลงความลับ */
 const { sql, pool } = require('../../db');
 const { wrap } = require('../../routes/util');
+const { onlyAll } = require('./scope');
 
 const NONE = 'ระบบขายไม่มีทะเบียนนี้';
 const t = v => v == null ? null : String(v).trim() || null;
@@ -45,7 +46,9 @@ const PARTY_HEALTH = `
     WHERE k.RecallStatus IN ('OPEN','OVERDUE') AND k.DueDate < CAST(GETDATE() AS DATE) GROUP BY e.CustomerID
   ) rc ON rc.CustomerID = p.CustomerNo`;
 
-module.exports = function mount(router) {
+/* ทุกเส้นทางในไฟล์นี้อ่านข้อมูลทุกลูกค้า : เปิดเฉพาะผู้ที่เห็นทั้งหมด (ผู้จัดการ บัญชี ผู้ดูแลระบบ) Sale ใช้หน้าจอของ crm.js ที่จำกัดตามลูกค้าของตัวเอง */
+module.exports = function mount(appRouter) {
+  const router = { get: (p, ...h) => appRouter.get(p, onlyAll, ...h) };
   router.get(['/', '/dashboard'], wrap(async (req, res) => {
     const q = await (await pool()).request().query(`
       SET NOCOUNT ON;

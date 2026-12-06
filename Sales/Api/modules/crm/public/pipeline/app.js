@@ -35,6 +35,7 @@ async function load() {
     $("mReason").innerHTML = `<option value="">-</option>` + Object.entries(D.reasons).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
     const owners = [...new Set(D.rows.map(r => r.owner).filter(Boolean).concat(D.sales))].sort();
     $("fOwner").innerHTML = `<option value="">ทุกคน</option>` + owners.map(o => `<option>${esc(o)}</option>`).join("");
+    $("fOwner").closest("div").hidden = !D.seeAll;
   }
   draw();
 }
@@ -90,6 +91,7 @@ function edit(r) {
   if (!r) { $("fSource").value = "OTHER"; $("fService").value = "Calibration"; $("fOwnerIn").value = me.saleName || ""; $("fCid").value = cidFilter; }
   const locked = r && r.closed;
   $("form").querySelectorAll("input,select").forEach(el => { el.disabled = !!locked; });
+  if (!D.seeAll) { $("fOwnerIn").value = r ? r.owner : D.me; $("fOwnerIn").disabled = true; }
   $("bSave").disabled = !!locked;
   $("moveBox").hidden = !(r && !r.closed);
   const toCus = r && !r.closed && !r.cid && r.prospect;
