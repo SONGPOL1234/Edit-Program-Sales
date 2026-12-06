@@ -121,7 +121,8 @@ async function budgets() {
 
 async function incomeMonths() {
   const q = await (await pool()).request().query(`
-    SELECT TOP (36) Month = CONVERT(CHAR(7), TaxInvoiceDate, 23),
+    SELECT Month, Kind, n, amt FROM (
+    SELECT Month = CONVERT(CHAR(7), TaxInvoiceDate, 23),
            Kind = CASE WHEN qn.QuotationType = N'Repair' THEN 'repair'
                        WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END,
            n = COUNT(*), amt = SUM(ISNULL(t.UnitPrice, 0))
@@ -132,13 +133,20 @@ async function incomeMonths() {
     GROUP BY CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
              CASE WHEN qn.QuotationType = N'Repair' THEN 'repair'
                   WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END
-    ORDER BY CONVERT(CHAR(7), t.TaxInvoiceDate, 23) DESC`);
+    UNION ALL
+    /* รับเงินค่าอบรม (บันทึกวันรับเงินที่หน้าอบรม) */
+    SELECT CONVERT(CHAR(7), g.PaidDate, 23), 'training', COUNT(*), SUM(ISNULL(g.Amount, 0))
+    FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    WHERE g.PayStatus = 'PAID' AND g.PaidDate IS NOT NULL AND c.Status <> 'CANCEL'
+    GROUP BY CONVERT(CHAR(7), g.PaidDate, 23)
+    ) x ORDER BY Month DESC`);
   const by = new Map();
   for (const r of q.recordset) {
     const id = t(r.Month);
-    const row = by.get(id) || { id, month: id, inLab: 0, onSite: 0, repair: 0, n: 0, amount: 0 };
+    const row = by.get(id) || { id, month: id, inLab: 0, onSite: 0, repair: 0, training: 0, n: 0, amount: 0 };
     const amt = money(r.amt);
-    if (r.Kind === 'repair') row.repair = money(row.repair + amt);
+    if (r.Kind === 'training') row.training = money(row.training + amt);
+    else if (r.Kind === 'repair') row.repair = money(row.repair + amt);
     else if (r.Kind === 'onSite') row.onSite = money(row.onSite + amt);
     else row.inLab = money(row.inLab + amt);
     row.n += n(r.n);

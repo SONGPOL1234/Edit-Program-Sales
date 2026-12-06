@@ -20,9 +20,9 @@
 | 12 | `Database/CrmAccount_Rules.sql` | กฎ CRM และบัญชีที่หน้าจอ `Sales/Api` ใช้ | 1–10 |
 | 13 | `Database/SalesFlow_Rules.sql` | อนุมัติหลายระดับ ไฟล์ PO ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง | 12 |
 | 14 | `Database/Auth_Customer.sql` | ผู้ใช้ รหัสผ่าน session บทบาท (`Sys_User`, `Sys_Session`, `Sys_Role`) และทะเบียนลูกค้า (`sp_Cus_SaveParty`, ผู้ติดต่อ ที่อยู่ รวมลูกค้า `sp_Cus_Merge`, คิวตรวจข้อมูลก่อนย้าย `v_Cus_ReviewQueue` / `sp_Cus_ReviewSave`) | 13 |
-| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` · ข้อมูลวางบิลอบรม (คอลัมน์ใหม่ใน `Tr_Registration`, `sp_Tr_SetBilling`) ใบอบรมที่วางบิลเข้าวิวเป็น Biz TRN (ต้องติดตั้งระบบอบรมก่อน) | 14 |
+| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้ · ใบสินค้า PRD ที่เลขเดียวกับใบใน `St_ItemTrack` นับที่ CAL ไม่นับซ้ำ) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` · ข้อมูลวางบิลอบรม (คอลัมน์ใหม่ใน `Tr_Registration`, `sp_Tr_SetBilling`) ใบอบรมที่วางบิลเข้าวิวเป็น Biz TRN (ต้องติดตั้งระบบอบรมก่อน) | 14 |
 | 16 | `Database/Repair_Workflow.sql` | ขั้นงานซ่อมใหม่ (ตรวจเช็ค รออนุมัติ กำลังซ่อม) และกติกา `sp_Qt_SetRepairStage` · วิว `v_Qt_RepairJob` (ค้างกี่วัน เกินเกณฑ์ เวลาซ่อม ต้นทุนจริง ซ่อมซ้ำ) · `Qt_RepairPart`, `Qt_RepairSetting` · ค่าซ่อมผู้รับเหมา | 3, 15 |
-| 17 | `Database/Procurement_Workflow.sql` | ใบสั่งซื้อ ร่าง → อนุมัติตามวงเงิน (`Pd_PurchaseSetting` 50,000 / 200,000) → ส่ง → รับ / ยกเลิก · รับของตรวจวันที่ เลขเอกสารไม่ซ้ำ รับเกินไม่ได้ (`Pd_PoReceiptLine`) · เจ้าหนี้ผู้ขาย `v_Pd_Payable` · ผลงานผู้ขายรวมผู้รับเหมาซ่อม `v_Pd_SupplierScore` · ลูกค้ารอของ `v_Pd_SalesDemand` · ทะเบียนผู้ขายเต็ม (เครดิต `PaymentDays`) | Product_Stock.sql, CalLAB_Bridge_Part2.sql, 16 |
+| 17 | `Database/Procurement_Workflow.sql` | ใบสั่งซื้อ ร่าง → อนุมัติตามวงเงิน (`Pd_PurchaseSetting` 50,000 / 200,000) → ส่ง → รับ / ยกเลิก · รับของตรวจวันที่ เลขเอกสารไม่ซ้ำ รับเกินไม่ได้ (`Pd_PoReceiptLine`) · เจ้าหนี้ผู้ขาย `v_Pd_Payable` · ผลงานผู้ขายรวมผู้รับเหมาซ่อม `v_Pd_SupplierScore` · ลูกค้ารอของ `v_Pd_SalesDemand` · ทะเบียนผู้ขายเต็ม (เครดิต `PaymentDays`) · ทับ `sp_Pd_SyncSalesFromCalLAB` ให้ Invoice สินค้าจาก CalLAB ตัดสต็อกด้วย (เฉพาะใบตั้งแต่ `Pd_PurchaseSetting.StockFrom` = วันที่ติดตั้ง ใบเก่ากว่านั้นบันทึกขายอย่างเดียว) | Product_Stock.sql, CalLAB_Bridge_Part2.sql, 16 |
 
 **ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
 
@@ -33,6 +33,7 @@
 - รัน `Quotation_Calibration.sql` ซ้ำภายหลัง จะทับ procedure งานซ่อม (`sp_Qt_SetRepairStage`, `sp_Qt_SaveRepairSend`, `sp_Qt_SetRepairSend`) กลับเป็นแบบเดิม ให้รัน `Repair_Workflow.sql` ตามอีกครั้ง
 - รัน `Product/Product_Stock.sql` ซ้ำภายหลัง จะทับ `v_Pd_Stock`, `v_Pd_ReorderSuggest`, `sp_Pd_SaveSupplier`, `sp_Pd_CreatePOFromSuggest`, `sp_Pd_ReceivePO` กลับเป็นแบบเดิม ให้รัน `Procurement_Workflow.sql` ตามอีกครั้ง
 - รัน `Training_Management.sql` ซ้ำภายหลัง ไม่กระทบข้อมูลวางบิลอบรม (ตารางสร้างเฉพาะเมื่อยังไม่มี และ `sp_Tr_SetBilling` อยู่ในข้อ 15)
+- รัน `CalLAB_Bridge_Part2.sql` ซ้ำภายหลัง จะทับ `sp_Pd_SyncSalesFromCalLAB` กลับเป็นแบบไม่ตัดสต็อก ให้รัน `Procurement_Workflow.sql` ตามอีกครั้ง
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 
 ## หลังติดตั้งครั้งแรก

@@ -18,12 +18,16 @@ const ROWS = DATA.rows.map(r => ({
   no: r[F.InvoiceNo], date: r[F.InvoiceDate] || "", cid: r[F.CustomerID] || "", cust: r[F.CustomerName] || "",
   sale: r[F.SaleName] || "", biz: r[F.Biz], items: r[F.Items], amount: r[F.Amount],
   rv: r[F.TaxInvoiceNo] || "", rvD: r[F.TaxInvoiceDate] || "", days: r[F.Days], st: r[F.Status],
+  overdue: r[F.Over] === "1", due: r[F.Due] || "",
 }));
-ROWS.forEach(e => { e.over = e.st !== "PAID" && e.days > PAY; e.state = e.over ? "OVER" : e.st; e.year = e.date.slice(0, 4); });
+/* เกินกำหนด = เลยวันครบกำหนดตามเครดิตเทอมของลูกค้า (นิยามเดียวกับหน้าทวงหนี้ ลูกค้าที่ไม่มีเทอมใช้ PAY วัน) */
+const today = DATA.asof || "";
+const lateDays = e => e.due && today > e.due ? Math.round((new Date(today) - new Date(e.due)) / 864e5) : 0;
+ROWS.forEach(e => { e.over = e.st !== "PAID" && e.overdue; e.late = e.over ? lateDays(e) : 0; e.state = e.over ? "OVER" : e.st; e.year = e.date.slice(0, 4); });
 const LINES = DATA.lines.map(r => ({ no: r[LF.InvoiceNo], ref: r[LF.Ref] || "", desc: r[LF.Description] || "", amount: r[LF.Amount] }));
-$("asof").textContent = "ข้อมูล ณ " + fmtD(DATA.asof) + " · เกณฑ์เกินกำหนด " + PAY + " วัน · " + ROWS.length.toLocaleString() + " ใบ";
+$("asof").textContent = "ข้อมูล ณ " + fmtD(DATA.asof) + " · เกินกำหนดตามเครดิตเทอมลูกค้า (ไม่มีเทอม " + PAY + " วัน) · " + ROWS.length.toLocaleString() + " ใบ";
 const sum = rs => rs.reduce((a, e) => a + e.amount, 0);
-const badge = e => e.over ? `<span class="badge t-danger">เกิน ${e.days} วัน</span>` : `<span class="badge t-${(ST[e.st] || ["", "neutral"])[1]}">${esc((ST[e.st] || [e.st])[0])}</span>`;
+const badge = e => e.over ? `<span class="badge t-danger">เกินกำหนด ${e.late} วัน</span>` : `<span class="badge t-${(ST[e.st] || ["", "neutral"])[1]}">${esc((ST[e.st] || [e.st])[0])}</span>`;
 const lv = ListView($("list"), {
   search: { label: "ค้นหา Invoice · RV · ลูกค้า · Sale", ph: "เช่น IV01158/26", keys: ["no", "rv", "cid", "cust", "sale"] },
   selects: [{ k: "year", label: "ปีของใบแจ้งหนี้", all: "ทุกปี" }, { k: "biz", label: "ธุรกิจ", all: "ทั้งหมด", text: v => (BIZ[v] || [v])[0] }, { k: "sale", label: "Sale", all: "ทุกคน" }],
@@ -39,6 +43,7 @@ const lv = ListView($("list"), {
   cols: [{ k: "no", t: "Invoice", type: "key" }, { k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true },
     { k: "sale", t: "Sale" }, { k: "biz", t: "ธุรกิจ", type: "badge", tones: BIZ }, { k: "items", t: "รายการ", type: "num" }, { k: "amount", t: "ยอด", type: "money" },
     { k: "days", t: "อายุหนี้", type: "num", html: e => e.st === "PAID" ? "-" : String(e.days) },
+    { k: "due", t: "ครบกำหนด", type: "date" },
     { k: "state", t: "สถานะ", html: badge, csv: e => e.over ? "เกินกำหนด" : (ST[e.st] || [e.st])[0] }, { k: "rv", t: "RV" }],
   title: "ลูกหนี้", unit: "ใบ", sum: "amount", csvName: "Account_" + (DATA.asof || ""), sort: { k: "date", desc: true }, limit: 300,
   onRow: e => openInv(e.no), rows: ROWS,

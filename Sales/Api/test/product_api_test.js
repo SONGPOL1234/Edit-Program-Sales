@@ -46,7 +46,7 @@ async function call(path, body) {
     r = await call('product', { sku: SKU, name: 'สินค้าทดสอบ API', categoryId: 0, price: 200, rop: 2, unit: 'ชิ้น' });
     ok(r.status === 200 && r.body.sku === SKU, 'สร้างสินค้า', r.body);
     const id = r.body.id;
-    r = await call('receive', { id, qty: 5, cost: 100, doc: 'GR-API' });
+    r = await call('receive', { id, qty: 5, cost: 100, doc: 'GR-API', note: 'ยอดยกมา' });
     ok(r.status === 200, 'รับเข้า 5 ชิ้น', r.body);
     let d = (await call('data')).body;
     let prod = d.products.find(x => x.sku === SKU);

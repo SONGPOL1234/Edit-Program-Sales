@@ -3,6 +3,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmt = ListView.num, fmtM = ListView.money;
+/* รับ / จ่าย / ปรับยอด และเพิ่มสินค้า : เจ้าหน้าที่ ผู้จัดการ ผู้ดูแลระบบ (ตรงกับสิทธิ์ใน server.js) */
+const AU = await window.authReady.catch(() => ({ roles: [] }));
+const CAN_STOCK = (AU.roles || []).some(r => ["STAFF", "SALES_MGR", "GM", "MD", "ADMIN"].includes(r));
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   let r;
@@ -35,7 +38,7 @@ const stock = ListView($("stockList"), {
     { k: "price", t: "ราคา", type: "money" }, { k: "st", t: "สถานะ", type: "badge", tones: ST },
     { t: "", csv: false, sort: false, html: p => `<button class="btn sm" data-mv="${p.id}">รับ / จ่าย</button> <button class="btn sm" data-gp="${p.id}">GP</button>` }],
   title: "สินค้า", unit: "รายการ", csvName: "Stock", empty: "ยังไม่มีสินค้า กด + สินค้า เพื่อเพิ่ม", sort: { k: "sku" },
-  actions: [{ t: "ตรวจ GP", on: () => openGp() }, { t: "รับ / จ่าย / ปรับ", on: () => openMove() }, { t: "+ สินค้า", cls: "primary", on: () => openProduct() }],
+  actions: [{ t: "ตรวจ GP", on: () => openGp() }].concat(CAN_STOCK ? [{ t: "รับ / จ่าย / ปรับ", on: () => openMove() }, { t: "+ สินค้า", cls: "primary", on: () => openProduct() }] : []),
   onRow: p => openProduct(p),
 });
 const hist = ListView($("histList"), {

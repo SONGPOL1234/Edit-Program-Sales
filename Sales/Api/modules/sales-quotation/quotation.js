@@ -11,6 +11,10 @@ const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, inTran, wrap } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
+const { scopeOf, saleKey, MY_CUST, SK, assertMine } = require('../crm/scope');
+
+/* ขอบเขตใบเสนอราคาของ Sale (เหมือน crm) : ลูกค้าของฉัน หรือเป็น Control By / ผู้แนะนำในใบ  @Me = NULL เห็นทั้งหมด */
+const QT_MINE = a => `(@Me IS NULL OR ${a}.CustomerID IN ${MY_CUST} OR ${SK(a + '.ControlBy')} = @Me OR ${SK(a + '.ReferSaleName')} = @Me)`;
 
 const router = express.Router();
 
@@ -93,8 +97,11 @@ router.get('/data', wrap(async (req, res) => {
   const fromYear = req.query.year ? 2000 + (parseInt(req.query.year, 10) % 100) : null;
   const r = (await pool()).request();
   r.input('Y', sql.Int, fromYear);
+  r.input('Me', sql.NVarChar(100), scopeOf(req).me);
   const q = await r.query(`
     SET NOCOUNT ON;
+    IF OBJECT_ID('tempdb..#qt_ok') IS NOT NULL DROP TABLE #qt_ok;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+    SELECT q.QNNo INTO #qt_ok FROM dbo.Qt_Quotation q WHERE (@Y IS NULL OR q.QNYear >= @Y) AND ${QT_MINE('q')};
     SELECT l.QNNo, l.CustomerID, l.CustomerName, Inq = ${d10('l.InquiryDate')}, Sub = ${d10('l.SubmitDate')}, Due = ${d10('l.DueDate')},
            l.QuoPrice, l.QStatus, l.SourceType, l.PONo, PODate = ${d10('l.PODate')}, l.OrderReceived, l.RequestNo, l.Remarks, l.OrderNo,
            l.LostReasonCode, l.LostReason, l.ContactName, l.ContactTel, l.InvoiceNo, InvDate = ${d10('l.InvoiceDate')},
@@ -115,21 +122,22 @@ router.get('/data', wrap(async (req, res) => {
                               OR (SELECT TOP 1 rv.Result FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC) <> 'PASS')
                       THEN 1 ELSE 0 END
     FROM dbo.v_Qt_QuotationList l JOIN dbo.Qt_Quotation q ON q.QNNo = l.QNNo
-    WHERE @Y IS NULL OR l.QNYear >= @Y;
+    WHERE l.QNNo IN (SELECT QNNo FROM #qt_ok);
 
     SELECT i.QNNo, i.CalID, i.Description, i.SerialNo, Cert = r.LastCertNo, i.OldReceiveNo, Due = ${d10('i.DueDate')},
            i.LineTotal, i.NewReceiveNo, i.Model, i.Manufacturer, Cal = ${d10('r.LastCalDate')}, i.RecallID, i.LineStatus, i.OldQNNo
     FROM dbo.Qt_QuotationItem i
     JOIN dbo.Qt_Quotation q ON q.QNNo = i.QNNo
     LEFT JOIN dbo.v_Rc_RecallList r ON r.RecallID = i.RecallID
-    WHERE @Y IS NULL OR q.QNYear >= @Y
+    WHERE q.QNNo IN (SELECT QNNo FROM #qt_ok)
     ORDER BY i.QNNo, i.LineNum;
 
     SELECT g.QNNo, D = ${d10('g.ContactDate')}, g.Channel, g.ResultCode, NextD = ${d10('g.NextFollowDate')}, g.ContactName, g.Note, g.CreatedBy,
            Created = CONVERT(VARCHAR(19), g.CreatedAt, 126)
     FROM dbo.Qt_FollowUpLog g JOIN dbo.Qt_Quotation q ON q.QNNo = g.QNNo
-    WHERE @Y IS NULL OR q.QNYear >= @Y
-    ORDER BY g.ContactDate, g.LogID;`);
+    WHERE q.QNNo IN (SELECT QNNo FROM #qt_ok)
+    ORDER BY g.ContactDate, g.LogID;
+    DROP TABLE #qt_ok;`);
   const [quotes, items, logs] = q.recordsets;
 
   /* ลดขนาด : รายการเครื่องอ้างใบด้วยลำดับ และเก็บ Description / ยี่ห้อเป็นพจนานุกรม */
@@ -535,6 +543,9 @@ router.get('/doc', wrap(async (req, res) => {
     SELECT *, OnD = ${d10('OnSiteDate')} FROM dbo.Qt_CostDetail WHERE QNNo = @No;`);
   const [[h], lines, logs, hist, revs, [c]] = r.recordsets;
   if (!h) bad('ไม่พบใบเสนอราคา ' + no);
+  /* Sale เปิดได้เฉพาะใบของลูกค้าตัวเอง หรือที่ตัวเองเป็น Control By / ผู้แนะนำ */
+  const sc = scopeOf(req);
+  if (!sc.seeAll && saleKey(h.ControlBy) !== sc.me && saleKey(h.ReferSaleName) !== sc.me) await assertMine(req, h.CustomerID);
   const n = v => (v == null ? 0 : Number(v));
   res.json({
     no: h.QNNo, rev: h.Revision, st: DB2UI[h.QStatus] || h.QStatus, type: h.QuotationType || 'Calibration', legacy: h.CreatedBy === 'CalLAB',

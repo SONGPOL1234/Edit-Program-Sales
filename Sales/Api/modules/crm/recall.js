@@ -4,6 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { BadRequest, bad, userOf, str, date, inTran, wrap } = require('../../routes/util');
+const { scopeOf, MY_CUST, SK } = require('./scope');
 
 const router = express.Router();
 
@@ -28,9 +29,15 @@ router.get('/data', wrap(async (req, res) => {
   const from = date(req.query.from, 'from');
   const r = (await pool()).request();
   r.input('From', sql.Date, from);
+  r.input('Me', sql.NVarChar(100), scopeOf(req).me);
   const q = await r.query(`
     SET NOCOUNT ON;
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23);
+    /* Sale เห็นเฉพาะเครื่องของลูกค้าตัวเอง หรือที่ตัวเองเป็น Sale ของรายการ (@Me = NULL เห็นทั้งหมด) */
+    IF OBJECT_ID('tempdb..#rc_ok') IS NOT NULL DROP TABLE #rc_ok;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+    SELECT l.RecallID INTO #rc_ok FROM dbo.v_Rc_RecallList l
+    WHERE (@From IS NULL OR l.DueDate >= @From)
+      AND (@Me IS NULL OR l.CustomerID IN ${MY_CUST} OR ${SK('l.SaleName')} = @Me);
 
     SELECT l.RecallID, Due = CONVERT(CHAR(10), l.DueDate, 23), l.RecallStatus,
            l.CustomerID, l.EndUserName, l.SaleName, l.CalID, l.Description, l.Model, l.Manuf, l.SerialNo,
@@ -40,25 +47,29 @@ router.get('/data', wrap(async (req, res) => {
     FROM dbo.v_Rc_RecallList l
     JOIN dbo.Rc_RecallTask t      ON t.RecallID = l.RecallID
     LEFT JOIN dbo.Rc_CalEvent rc  ON rc.CalEventID = t.ReturnCalEventID
-    WHERE @From IS NULL OR l.DueDate >= @From;
+    WHERE l.RecallID IN (SELECT RecallID FROM #rc_ok);
 
     SELECT h.RecallID, D = CONVERT(CHAR(10), h.ChangedAt, 23), h.ToStatus
     FROM dbo.Rc_RecallStatusHist h
-    WHERE @From IS NULL OR EXISTS (SELECT 1 FROM dbo.Rc_RecallTask t WHERE t.RecallID = h.RecallID AND t.DueDate >= @From)
+    WHERE h.RecallID IN (SELECT RecallID FROM #rc_ok)
     ORDER BY h.ChangedAt, h.HistID;
 
     SELECT g.LogID, g.RecallID, D = CONVERT(CHAR(10), g.ContactDate, 23), g.ContactBy, g.ContactID, g.ContactPerson,
            g.Channel, g.Result, g.CancelReasonCode, g.Competitor, NextFU = CONVERT(CHAR(10), g.NextFollowUp, 23), g.Note,
            Created = CONVERT(VARCHAR(19), g.CreatedAt, 126)
     FROM dbo.Rc_ContactLog g
-    WHERE @From IS NULL OR EXISTS (SELECT 1 FROM dbo.Rc_RecallTask t WHERE t.RecallID = g.RecallID AND t.DueDate >= @From)
+    WHERE g.RecallID IN (SELECT RecallID FROM #rc_ok)
     ORDER BY g.LogID;
 
     SELECT q.NewQNNo, q.SplitMode, q.EndUserName, q.SaleName, q.EstAmount, Created = CONVERT(CHAR(10), q.CreatedAt, 23)
-    FROM dbo.Rc_NewQuotation q WHERE q.QStatus = 'DRAFT' ORDER BY q.NewQNNo;   -- SENT = นำเข้าเป็นใบเสนอราคาจริงในหน้า Quotation List แล้ว
+    FROM dbo.Rc_NewQuotation q WHERE q.QStatus = 'DRAFT'   -- SENT = นำเข้าเป็นใบเสนอราคาจริงในหน้า Quotation List แล้ว
+      AND (@Me IS NULL OR ${SK('q.SaleName')} = @Me
+           OR EXISTS (SELECT 1 FROM dbo.Rc_NewQuotationItem qi WHERE qi.NewQNNo = q.NewQNNo AND qi.RecallID IN (SELECT RecallID FROM #rc_ok)))
+    ORDER BY q.NewQNNo;
 
     SELECT qi.NewQNNo, qi.RecallID
-    FROM dbo.Rc_NewQuotationItem qi JOIN dbo.Rc_NewQuotation q ON q.NewQNNo = qi.NewQNNo AND q.QStatus = 'DRAFT';
+    FROM dbo.Rc_NewQuotationItem qi JOIN dbo.Rc_NewQuotation q ON q.NewQNNo = qi.NewQNNo AND q.QStatus = 'DRAFT'
+    WHERE qi.RecallID IN (SELECT RecallID FROM #rc_ok);
 
     /* ผู้ติดต่อ : ที่เคยใช้ในงาน Recall (Rc_CustomerContact) + ทะเบียนลูกค้า (Cus_Contact ถ้าติดตั้งแล้ว) */
     IF OBJECT_ID('tempdb..#rc_contact') IS NOT NULL DROP TABLE #rc_contact;  /* ตารางชั่วคราวค้างใน connection ของ pool */

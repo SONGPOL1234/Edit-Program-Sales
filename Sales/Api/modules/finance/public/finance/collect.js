@@ -21,7 +21,7 @@ ListView($("rvList"), {
     { l: "รับชำระแล้ว", tone: "success", v: sum, money: true, s: rs => rs.length + " ใบ RV" },
     { l: "เดือนนี้", tone: "brand", f: x => x.month === thisMonth, v: sum, money: true, s: rs => rs.length + " ใบ RV" },
   ],
-  cols: [{ k: "rv", t: "เลข RV", type: "key" }, { k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true },
+  cols: [{ k: "rv", t: "เลข RV / ใบเสร็จ", type: "key" }, { k: "biz", t: "ธุรกิจ", type: "badge", tones: { CAL: ["สอบเทียบ / ซ่อม", "info"], TRN: ["อบรม", "amber"] } }, { k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true },
     { k: "invoices", t: "ใบแจ้งหนี้", type: "num" }, { k: "amount", t: "ยอด", type: "money" }],
   title: "ใบรับชำระ / ใบกำกับภาษี", unit: "ใบ", sum: "amount", csvName: "Receipts", sort: { k: "date", desc: true }, empty: "ยังไม่มีเลข RV", rows: D.receipts,
 });

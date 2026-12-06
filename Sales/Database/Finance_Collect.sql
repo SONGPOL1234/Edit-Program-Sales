@@ -71,6 +71,8 @@ WITH cfg AS (
            COUNT(*), SUM(s.Qty * s.UnitPrice)
     FROM dbo.Pd_SaleLine s
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
+    /* สินค้าที่ขายผ่านการรับเข้า CalLAB (Cal. ID SALE / SEAL) มีใบเดียวกันใน St_ItemTrack แล้ว (ติดตาม RV ที่นั่น) ไม่นับซ้ำ */
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
     GROUP BY s.InvoiceNo
     UNION ALL
     SELECT k.InvoiceNo, 'TRN', MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)),

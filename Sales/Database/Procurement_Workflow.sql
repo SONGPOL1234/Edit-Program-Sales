@@ -12,8 +12,11 @@
      - เลขเอกสารรับของ (ใบส่งของ / ใบกำกับ) ต้องมี และไม่ซ้ำในผู้ขายเดียวกัน
      - รับของแต่ละครั้งเป็นเจ้าหนี้ 1 ใบ ครบกำหนด = วันรับ + เครดิตผู้ขาย (Pd_Supplier.PaymentDays)
      - ยกเลิกต้องมีเหตุผล ใบที่รับครบแล้วยกเลิกไม่ได้
+     - Invoice สินค้าจาก CalLAB (sp_Pd_SyncSalesFromCalLAB) ตัดสต็อกด้วย เฉพาะใบตั้งแต่ Pd_PurchaseSetting.StockFrom (วันที่ติดตั้งไฟล์นี้)
+       ใบเดียวกันที่ตัดขายด้วยมือแล้ว (เลข Invoice + สินค้าเดียวกัน) ไม่ตัดซ้ำ
    A. คอลัมน์และตารางใหม่   B. views   C. procedures (THROW 50700–50729)
    หมายเหตุ : รัน Product_Stock.sql ซ้ำภายหลัง จะทับ v_Pd_Stock v_Pd_ReorderSuggest และ procedure ใบสั่งซื้อกลับเป็นแบบเดิม ให้รันไฟล์นี้ตามอีกครั้ง
+              รัน CalLAB_Bridge_Part2.sql ซ้ำ จะทับ sp_Pd_SyncSalesFromCalLAB (ไม่ตัดสต็อก) ให้รันไฟล์นี้ตามเช่นกัน
    ===================================================================== */
 SET NOCOUNT ON;
 GO
@@ -95,6 +98,12 @@ CREATE TABLE dbo.Pd_PurchaseSetting(
   UpdatedAt   DATETIME2(0)  NOT NULL CONSTRAINT DF_Pd_PurchaseSetting_At DEFAULT SYSDATETIME());
 IF NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseSetting)
   INSERT dbo.Pd_PurchaseSetting (Id, Approve1Amt, Approve2Amt) VALUES (1, 50000, 200000);
+/* Invoice สินค้าจาก CalLAB ตั้งแต่วันนี้ตัดสต็อก (ใบเก่าก่อนมีสต็อกในระบบ ไม่ตัดย้อนหลัง) */
+IF COL_LENGTH('dbo.Pd_PurchaseSetting', 'StockFrom') IS NULL
+BEGIN
+  ALTER TABLE dbo.Pd_PurchaseSetting ADD StockFrom DATE NULL;
+  EXEC (N'UPDATE dbo.Pd_PurchaseSetting SET StockFrom = CAST(GETDATE() AS DATE) WHERE StockFrom IS NULL');
+END
 GO
 
 /* ข้อมูลเดิม : ครบกำหนดจ่าย = วันรับ + เครดิตผู้ขาย */
@@ -558,5 +567,37 @@ BEGIN
   IF @Approve1Amt IS NULL OR @Approve2Amt IS NULL OR @Approve1Amt < 0 OR @Approve2Amt < @Approve1Amt
     THROW 50700, N'วงเงินขั้น 2 ต้องไม่น้อยกว่าขั้น 1', 1;
   UPDATE dbo.Pd_PurchaseSetting SET Approve1Amt = @Approve1Amt, Approve2Amt = @Approve2Amt, UpdatedBy = @User, UpdatedAt = SYSDATETIME() WHERE Id = 1;
+END
+GO
+
+/* Invoice สินค้าจาก CalLAB → Pd_SaleLine (คิด GP เตือนซื้อซ้ำ) และตัดสต็อกเมื่อวันที่ใบ >= StockFrom
+   กันซ้ำด้วยเลข Invoice + สินค้า : ใบที่ตัดขายด้วยมือ (sp_Pd_Issue) แล้วจะไม่ถูกบันทึกและตัดสต็อกอีก
+   ต้นทุน ณ วันขายของใบเก่า = AvgCost ปัจจุบัน  ยอดคงเหลือติดลบได้ (ขายไปแล้วจริง แต่ยังไม่ได้รับเข้าในระบบ) */
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_SyncSalesFromCalLAB
+AS
+BEGIN
+  SET NOCOUNT ON; SET XACT_ABORT ON;
+  DECLARE @from DATE = (SELECT StockFrom FROM dbo.Pd_PurchaseSetting WHERE Id = 1);
+  IF OBJECT_ID('tempdb..#pd_new') IS NOT NULL DROP TABLE #pd_new;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+  SELECT InvoiceNo = LEFT(l.InvoiceNo, 30), l.InvoiceDate, QNNo = LEFT(l.QNNo, 20), CustomerId = LEFT(l.CustomerID, 20),
+         SaleName = l.ControlBy, a.ProductId, Qty = CAST(l.Qty AS DECIMAL(12,2)), UnitPrice = l.NetUnitPrice, Cost = p.AvgCost,
+         Cut = CASE WHEN @from IS NOT NULL AND l.InvoiceDate >= @from AND ISNULL(l.Qty, 0) > 0 THEN 1 ELSE 0 END
+  INTO #pd_new
+  FROM dbo.v_CL_ProductSaleLine l
+  JOIN dbo.Pd_ProductAlias a ON a.Description = l.Description AND a.Model = ISNULL(l.Model, N'')
+  JOIN dbo.Pd_Product p ON p.ProductId = a.ProductId
+  WHERE l.InvoiceNo IS NOT NULL AND l.InvoiceDate IS NOT NULL AND l.CustomerID IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM dbo.Pd_SaleLine s WHERE s.InvoiceNo = LEFT(l.InvoiceNo, 30) AND s.ProductId = a.ProductId);
+  BEGIN TRAN;
+    INSERT dbo.Pd_SaleLine (InvoiceNo, InvoiceDate, QuotationNo, CustomerId, SaleName, ProductId, Qty, UnitPrice, UnitCostAtSale)
+    SELECT InvoiceNo, InvoiceDate, QNNo, CustomerId, SaleName, ProductId, Qty, UnitPrice, Cost FROM #pd_new;
+    UPDATE p SET OnHand = p.OnHand - d.Qty, UpdatedAt = SYSDATETIME()
+    FROM dbo.Pd_Product p
+    JOIN (SELECT ProductId, Qty = SUM(Qty) FROM #pd_new WHERE Cut = 1 GROUP BY ProductId) d ON d.ProductId = p.ProductId;
+    INSERT dbo.Pd_StockMove (MoveDate, MoveType, ProductId, Qty, UnitCost, DocNo, CustomerId, Note, CreatedBy)
+    SELECT InvoiceDate, 'IS', ProductId, -Qty, Cost, InvoiceNo, CustomerId, N'Invoice จาก CalLAB ' + ISNULL(QNNo, N''), N'CalLAB'
+    FROM #pd_new WHERE Cut = 1;
+  COMMIT;
+  DROP TABLE #pd_new;
 END
 GO

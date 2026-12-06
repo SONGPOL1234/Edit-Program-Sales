@@ -35,6 +35,9 @@ app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
 app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));
 app.use(['/api/crm/commission', '/api/crm/commission-status'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
+/* สต็อก : เพิ่ม / แก้สินค้า รับเข้าตรง ตัดขาย ปรับยอด = เจ้าหน้าที่และผู้จัดการ (รับของตามใบสั่งใช้สิทธิ์ของจัดซื้อ)  เกณฑ์ GP และภาษีของหมวด = ผู้จัดการ */
+app.post(['/api/product/product', '/api/product/receive', '/api/product/issue', '/api/product/adjust'], auth.need('STAFF', ...auth.MANAGERS));
+app.post('/api/product/category', auth.need(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));

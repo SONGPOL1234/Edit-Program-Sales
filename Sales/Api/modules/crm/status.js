@@ -4,6 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
+const { scopeOf, MY_CUST, SK } = require('./scope');
 
 const router = express.Router();
 
@@ -25,8 +26,12 @@ const cell = (row, f) => {
 
 /* GET /api/status/data   ทุกรอบที่ซิงก์แล้ว หน้าจอกรองเอง */
 router.get('/data', wrap(async (req, res) => {
-  const q = await (await pool()).request().query(`
+  /* Sale เห็นเฉพาะเครื่องของลูกค้าตัวเอง หรือใบที่ตัวเองเป็น Control By (@Me = NULL เห็นทั้งหมด) */
+  const q = await (await pool()).request().input('Me', sql.NVarChar(100), scopeOf(req).me).query(`
     SET NOCOUNT ON;
+    /* รอชำระ = Invoice เกินกำหนดตามเครดิตเทอมของลูกค้า (v_Ac_OpenInvoice นิยามเดียวกับหน้าทวงหนี้) */
+    IF OBJECT_ID('tempdb..#st_over') IS NOT NULL DROP TABLE #st_over;  /* ตารางชั่วคราวค้างใน connection ของ pool */
+    SELECT DISTINCT InvoiceNo INTO #st_over FROM dbo.v_Ac_OpenInvoice WHERE IsOver = 1 AND Biz = 'CAL';
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
            TatTargetDays, PayFollowDays
     FROM dbo.St_Setting;
@@ -40,11 +45,15 @@ router.get('/data', wrap(async (req, res) => {
            Returned = CONVERT(CHAR(10), t.ReturnedDate, 23), t.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), t.InvoiceDate, 23),
            t.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), t.TaxInvoiceDate, 23),
            t.StatusCode, t.HoldCode, t.HoldText, t.Remarks, t.TatDays,
-           t.IsInLab, t.IsLate, t.IsOnHold, t.WaitReturn, t.WaitInvoice, t.WaitPay, t.IsLatest,
+           t.IsInLab, t.IsLate, t.IsOnHold, t.WaitReturn, t.WaitInvoice,
+           WaitPay = CASE WHEN t.TaxInvoiceNo IS NULL AND EXISTS (SELECT 1 FROM #st_over o WHERE o.InvoiceNo = t.InvoiceNo) THEN 1 ELSE 0 END,
+           t.IsLatest,
            CertSent = (SELECT CONVERT(CHAR(10), MAX(d.SentDate), 23) FROM dbo.St_CertDelivery d
                        WHERE d.CalID = t.CalID AND d.ReceiveNo = t.ReceiveNo AND d.IsVoid = 0)
     FROM dbo.v_St_Status t
+    WHERE @Me IS NULL OR t.CustomerID IN ${MY_CUST} OR ${SK('t.ControlBy')} = @Me
     ORDER BY t.ReceivedDate DESC, t.CalID, t.TrackID DESC;
+    DROP TABLE #st_over;
   `);
   const meta = q.recordsets[0][0] || { AsOf: null, TatTargetDays: 14, PayFollowDays: 30 };
   res.json({

@@ -114,6 +114,8 @@ router.post('/receive', wrap(async (req, res) => {
   const qty = num(b.qty, 'จำนวน', 0.01);
   const cost = num(b.cost, 'ต้นทุน', 0);
   if (!id || !qty || cost == null) bad('ต้องระบุสินค้า จำนวน และต้นทุน');
+  /* รับเข้าตรงไม่ผ่านใบสั่ง (ไม่เกิดเจ้าหนี้ ไม่นับผลงานผู้ขาย) : ต้องบอกเหตุผล เช่น ของแถม ยืมคืน ยอดยกมา */
+  if (!str(b.note, 300)) bad('รับเข้าโดยไม่มีใบสั่งซื้อต้องใส่เหตุผลในหมายเหตุ (ของที่สั่งซื้อให้รับที่หน้าใบสั่งซื้อ)');
   await (await pool()).request()
     .input('ProductId', sql.Int, id)
     .input('Qty', sql.Decimal(12, 2), qty)
@@ -133,6 +135,10 @@ router.post('/issue', wrap(async (req, res) => {
   const customer = str(b.customer, 20);
   const price = num(b.price, 'ราคา', 0);
   if (!id || !qty || !invoice || !customer || price == null) bad('ต้องระบุสินค้า จำนวน เลขใบแจ้งหนี้ ลูกค้า และราคา');
+  /* ใบเดียวกันที่ซิงก์จาก CalLAB แล้ว (ตัดสต็อกแล้ว) หรือบันทึกไปแล้ว ไม่ตัดซ้ำ */
+  const dup = await (await pool()).request().input('I', sql.VarChar(30), invoice).input('P', sql.Int, id)
+    .query('SELECT n = COUNT(*) FROM dbo.Pd_SaleLine WHERE InvoiceNo = @I AND ProductId = @P');
+  if (dup.recordset[0].n) bad('ใบแจ้งหนี้นี้ของสินค้านี้บันทึกขายแล้ว (อาจซิงก์จาก CalLAB) ไม่ตัดสต็อกซ้ำ');
   await (await pool()).request()
     .input('ProductId', sql.Int, id)
     .input('Qty', sql.Decimal(12, 2), qty)

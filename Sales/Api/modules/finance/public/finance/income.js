@@ -17,9 +17,10 @@ try {
       { l: "ในแล็บ (ตามตัวกรอง)", tone: "info", v: s("inLab"), money: true },
       { l: "นอกสถานที่", tone: "teal", v: s("onSite"), money: true },
       { l: "ซ่อม", tone: "violet", v: s("repair"), money: true },
+      { l: "อบรม", tone: "amber", v: s("training"), money: true, s: () => "ตามวันรับเงินที่หน้าอบรม" },
     ],
     cols: [{ k: "month", t: "เดือน", type: "key" }, { k: "inLab", t: "ในแล็บ", type: "money" }, { k: "onSite", t: "นอกสถานที่", type: "money" },
-      { k: "repair", t: "ซ่อม", type: "money" }, { k: "amount", t: "รวม", type: "money", html: x => `<b>${ListView.money(x.amount)}</b>` }, { k: "n", t: "รายการ", type: "num" }],
+      { k: "repair", t: "ซ่อม", type: "money" }, { k: "training", t: "อบรม", type: "money" }, { k: "amount", t: "รวม", type: "money", html: x => `<b>${ListView.money(x.amount)}</b>` }, { k: "n", t: "รายการ", type: "num" }],
     title: "รายได้รายเดือน", unit: "เดือน", sum: "amount", csvName: "Income", sort: { k: "month", desc: true }, empty: "ยังไม่มีเลข RV", rows: d.months || [],
   });
 } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }

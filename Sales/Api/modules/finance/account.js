@@ -9,7 +9,7 @@ const { userOf, str, date, num: reqNum, bad, wrap } = require('../../routes/util
 const router = express.Router();
 
 const INV_FIELDS = ['InvoiceNo', 'InvoiceDate', 'CustomerID', 'CustomerName', 'SaleName', 'Biz', 'Items', 'Amount',
-  'TaxInvoiceNo', 'TaxInvoiceDate', 'Days', 'Status'];
+  'TaxInvoiceNo', 'TaxInvoiceDate', 'Days', 'Status', 'Over', 'Due'];
 const LINE_FIELDS = ['InvoiceNo', 'Ref', 'Description', 'Amount', 'Biz'];
 
 const num = v => v == null ? 0 : Number(v);
@@ -21,9 +21,11 @@ router.get('/data', wrap(async (req, res) => {
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
            PayFollowDays = (SELECT PayFollowDays FROM dbo.St_Setting);
 
-    SELECT InvoiceNo, InvoiceDate = CONVERT(CHAR(10), InvoiceDate, 23), CustomerID, CustomerName, SaleName,
-           Biz, Items, Amount, TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), TaxInvoiceDate, 23), Days,
-           Status = CASE WHEN PaidItems = 0 THEN 'OPEN' WHEN PaidItems < Items THEN 'PARTIAL' ELSE 'PAID' END
+    SELECT x.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), x.InvoiceDate, 23), x.CustomerID, x.CustomerName, x.SaleName,
+           x.Biz, x.Items, x.Amount, x.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), x.TaxInvoiceDate, 23), x.Days,
+           Status = CASE WHEN x.PaidItems = 0 THEN 'OPEN' WHEN x.PaidItems < x.Items THEN 'PARTIAL' ELSE 'PAID' END,
+           /* เกินกำหนดตามเครดิตเทอมของลูกค้า : นิยามเดียวกับหน้าทวงหนี้ (v_Ac_OpenInvoice) */
+           [Over] = CASE WHEN o.IsOver = 1 THEN '1' ELSE '0' END, Due = CONVERT(CHAR(10), o.Due, 23)
     FROM (
       SELECT t.InvoiceNo, InvoiceDate = MIN(t.InvoiceDate), CustomerID = MIN(t.CustomerID),
              CustomerName = MIN(t.CustomerName), SaleName = MIN(t.ControlBy), Biz = 'CAL',
@@ -46,6 +48,7 @@ router.get('/data', wrap(async (req, res) => {
         WHERE NULLIF(LTRIM(RTRIM(CustomerName)), N'') IS NOT NULL
         GROUP BY CustomerID
       ) n ON n.CustomerID = s.CustomerId
+      WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t2 WHERE t2.InvoiceNo = s.InvoiceNo)   /* ขายผ่านรับเข้า CalLAB นับที่ CAL แล้ว */
       GROUP BY s.InvoiceNo
       UNION ALL
       SELECT k.InvoiceNo, MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)), CONVERT(NVARCHAR(20), MIN(g.CustomerId)),
@@ -60,7 +63,8 @@ router.get('/data', wrap(async (req, res) => {
       WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL'
       GROUP BY k.InvoiceNo
     ) x
-    ORDER BY InvoiceDate DESC, InvoiceNo;
+    LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.InvoiceNo = x.InvoiceNo AND o.Biz = x.Biz
+    ORDER BY x.InvoiceDate DESC, x.InvoiceNo;
 
     SELECT InvoiceNo, Ref = CalID, Description, Amount = ISNULL(UnitPrice, 0), Biz = 'CAL'
     FROM dbo.St_ItemTrack
@@ -69,6 +73,7 @@ router.get('/data', wrap(async (req, res) => {
     SELECT s.InvoiceNo, p.Sku, p.ProductName, s.Qty * s.UnitPrice, 'PRD'
     FROM dbo.Pd_SaleLine s
     JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t2 WHERE t2.InvoiceNo = s.InvoiceNo)
     UNION ALL
     SELECT CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId))), g.ClassNo,
            ISNULL(co.CourseCode + N' ', N'') + ISNULL(co.CourseName, N'อบรม') + N' · ' + CONVERT(NVARCHAR(10), c.StartDate, 23), ISNULL(g.Amount, 0), 'TRN'
@@ -107,11 +112,14 @@ router.get('/board', wrap(async (req, res) => {
     ORDER BY q.PODate DESC, q.QNNo DESC;
     SELECT Sales = ISNULL(SUM(Qty * UnitPrice), 0), Cost = ISNULL(SUM(Qty * UnitCostAtSale), 0)
     FROM dbo.Pd_SaleLine;
-    SELECT Revenue = ISNULL(SUM(g.Amount), 0),
-           Delivered = ISNULL(SUM(CASE WHEN c.StartDate <= CAST(GETDATE() AS DATE) THEN g.Amount ELSE 0 END), 0),
-           n = COUNT(*)
-    FROM dbo.Tr_Registration g
-    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo;
+    /* อบรม : รายได้และต้นทุนรุ่นจริง (v_Tr_ClassFinance ชุดเดียวกับหน้าอบรม) ไม่นับรุ่นที่ยกเลิก */
+    SELECT Revenue = ISNULL(SUM(s.Revenue), 0),
+           Delivered = ISNULL(SUM(CASE WHEN c.StartDate <= CAST(GETDATE() AS DATE) THEN s.Revenue ELSE 0 END), 0),
+           n = ISNULL(SUM(s.Pax), 0), Cost = ISNULL(SUM(f.TotalCost), 0), Classes = COUNT(*)
+    FROM dbo.Tr_Class c
+    JOIN dbo.v_Tr_ClassSummary s ON s.ClassNo = c.ClassNo
+    JOIN dbo.v_Tr_ClassFinance f ON f.ClassNo = c.ClassNo
+    WHERE c.Status <> 'CANCEL';
     SELECT n = COUNT(*), Sales = ISNULL(SUM(QuoPrice), 0), Cost = ISNULL(SUM(ActualCost), 0),
            Missing = (SELECT COUNT(*) FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 0)
     FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 1;
@@ -133,7 +141,7 @@ router.get('/board', wrap(async (req, res) => {
       sales: round(r.QuoPrice), cost: round(r.TotalCost), gp: round(r.GP), gpPct: r.GPPct == null ? null : Number(r.GPPct),
     })),
     product: { sales: round(prod.Sales), cost: round(prod.Cost), gp: round(num(prod.Sales) - num(prod.Cost)) },
-    training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), cost: 0, gp: round(tr.Revenue) },
+    training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), classes: num(tr.Classes), cost: round(tr.Cost), gp: round(num(tr.Revenue) - num(tr.Cost)) },
     /* งานซ่อมที่ได้งานแล้วและบันทึกต้นทุนจริง (ค่าผู้รับเหมา + อะไหล่ ที่หน้างานซ่อม)  missing = ได้งานแล้วแต่ยังไม่บันทึกต้นทุนจริง */
     repair: { n: num(rp.n), sales: round(rp.Sales), cost: round(rp.Cost), gp: round(num(rp.Sales) - num(rp.Cost)), missing: num(rp.Missing) },
     /* เจ้าหนี้ผู้ขายที่ยังไม่จ่าย (ใบรับของ) */
@@ -181,13 +189,25 @@ router.get('/collect', wrap(async (req, res) => {
 
     SELECT AsOf = CONVERT(CHAR(10), @today, 23), PayDays = @pay;
 
-    SELECT TaxInvoiceNo, TaxDate = CONVERT(CHAR(10), MIN(TaxInvoiceDate), 23),
-           CustomerID = MIN(CustomerID), CustomerName = MIN(CustomerName),
-           Invoices = COUNT(DISTINCT InvoiceNo), Amount = SUM(ISNULL(UnitPrice, 0))
-    FROM dbo.St_ItemTrack
-    WHERE NULLIF(LTRIM(RTRIM(TaxInvoiceNo)), N'') IS NOT NULL
-    GROUP BY TaxInvoiceNo
-    ORDER BY MIN(TaxInvoiceDate) DESC, TaxInvoiceNo;
+    SELECT TaxInvoiceNo, TaxDate, CustomerID, CustomerName, Invoices, Amount, Biz FROM (
+      SELECT TaxInvoiceNo, TaxDate = CONVERT(CHAR(10), MIN(TaxInvoiceDate), 23),
+             CustomerID = MIN(CustomerID), CustomerName = MIN(CustomerName),
+             Invoices = COUNT(DISTINCT InvoiceNo), Amount = SUM(ISNULL(UnitPrice, 0)), Biz = 'CAL'
+      FROM dbo.St_ItemTrack
+      WHERE NULLIF(LTRIM(RTRIM(TaxInvoiceNo)), N'') IS NOT NULL
+      GROUP BY TaxInvoiceNo
+      UNION ALL
+      /* รับเงินค่าอบรม : เลขใบเสร็จ (ไม่มีใช้ TRN-รหัสลงทะเบียน) ตามวันรับเงิน */
+      SELECT CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.ReceiptNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), MIN(g.RegId)))),
+             CONVERT(CHAR(10), MIN(g.PaidDate), 23), CONVERT(NVARCHAR(20), MIN(g.CustomerId)), MIN(COALESCE(p.AccountName, g.CustomerId)),
+             COUNT(*), SUM(ISNULL(g.Amount, 0)), 'TRN'
+      FROM dbo.Tr_Registration g
+      JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+      LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
+      WHERE g.PayStatus = 'PAID' AND g.PaidDate IS NOT NULL AND c.Status <> 'CANCEL'
+      GROUP BY NULLIF(LTRIM(RTRIM(g.ReceiptNo)), ''), CASE WHEN NULLIF(LTRIM(RTRIM(g.ReceiptNo)), '') IS NULL THEN g.RegId END
+    ) r
+    ORDER BY TaxDate DESC, TaxInvoiceNo;
 
     SELECT o.CustomerID, CustomerName = MIN(o.CustomerName), Term = MAX(p.CreditTerm), Days = MAX(p.CreditDays),
            LimitAmt = MAX(p.CreditLimit),
@@ -246,7 +266,7 @@ router.get('/collect', wrap(async (req, res) => {
     payDays: num(meta.PayDays) || 30,
     receipts: q.recordsets[1].map(r => ({
       rv: text(r.TaxInvoiceNo), date: text(r.TaxDate), cid: text(r.CustomerID), cust: text(r.CustomerName),
-      invoices: num(r.Invoices), amount: round(r.Amount),
+      invoices: num(r.Invoices), amount: round(r.Amount), biz: text(r.Biz),
     })),
     credit: q.recordsets[2].map(r => ({
       cid: text(r.CustomerID), name: text(r.CustomerName), term: text(r.Term),
@@ -320,16 +340,23 @@ router.get('/income', wrap(async (req, res) => {
     WHERE t.TaxInvoiceNo IS NOT NULL AND t.TaxInvoiceDate IS NOT NULL
     GROUP BY CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
              CASE WHEN qn.QuotationType = 'Repair' THEN 'repair'
-                  WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END;
+                  WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END
+    UNION ALL
+    /* รับเงินค่าอบรม (บันทึกวันรับเงินที่หน้าอบรม) */
+    SELECT CONVERT(CHAR(7), g.PaidDate, 23), 'training', COUNT(*), COUNT(DISTINCT g.ReceiptNo), SUM(ISNULL(g.Amount, 0))
+    FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    WHERE g.PayStatus = 'PAID' AND g.PaidDate IS NOT NULL AND c.Status <> 'CANCEL'
+    GROUP BY CONVERT(CHAR(7), g.PaidDate, 23);
   `);
   const asof = text(q.recordsets[0][0].AsOf);
   const round = v => Math.round(num(v) * 100) / 100;
   const byMonth = new Map();
   for (const r of q.recordsets[1]) {
     const month = text(r.Month);
-    const row = byMonth.get(month) || { month, inLab: 0, onSite: 0, repair: 0, n: 0, rv: 0, amount: 0 };
+    const row = byMonth.get(month) || { month, inLab: 0, onSite: 0, repair: 0, training: 0, n: 0, rv: 0, amount: 0 };
     const amt = round(r.amt);
-    if (r.Kind === 'repair') row.repair = round(row.repair + amt);
+    if (r.Kind === 'training') row.training = round(row.training + amt);
+    else if (r.Kind === 'repair') row.repair = round(row.repair + amt);
     else if (r.Kind === 'onSite') row.onSite = round(row.onSite + amt);
     else row.inLab = round(row.inLab + amt);
     row.n += num(r.n);

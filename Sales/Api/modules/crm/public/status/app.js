@@ -87,7 +87,7 @@ const VIEWS = {
   hold: { t: "พักงาน", f: e => e.inLab && !!e.hold, k: "k3", s: "รออะไหล่ / ลูกค้า / Sub-contract" },
   waitRet: { t: "ออก Cert แล้ว ยังไม่ส่งคืน", f: e => e.waitRet, k: "k4", s: "เตรียมส่งคืนลูกค้า" },
   waitInv: { t: "ส่งคืนแล้ว ยังไม่ออก Invoice", f: e => e.waitInv, k: "k5", s: "แจ้งบัญชีออก Invoice" },
-  waitPay: { t: `Invoice เกิน ${PAY} วัน ยังไม่มี RV`, f: e => e.waitPay, k: "k6", s: "ติดตามการชำระเงิน" },
+  waitPay: { t: `Invoice เกินกำหนดตามเครดิตเทอม ยังไม่มี RV`, f: e => e.waitPay, k: "k6", s: "ติดตามการชำระเงิน" },
   noSend: { t: "ออก Cert แล้ว ยังไม่บันทึกส่ง", f: e => !!e.cert && !e.certSent && e.certD >= SEND_SINCE, k: "k7", s: "ใบรับรองที่ออกใน 60 วัน" },
 };
 let view = "all", sortK = "recv", sortDesc = true, shown = 200, rows = [];

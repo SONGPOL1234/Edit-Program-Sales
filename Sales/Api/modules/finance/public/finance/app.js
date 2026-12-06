@@ -10,11 +10,10 @@ try {
   if (!arRes.ok) throw new Error(ar.error || arRes.status);
   if (!bRes.ok) throw new Error(b.error || bRes.status);
   const F = {}; ar.fields.forEach((f, i) => F[f] = i);
-  const rows = ar.rows.map(r => ({ st: r[F.Status], amount: r[F.Amount], days: r[F.Days], tax: r[F.TaxInvoiceDate] || "" }));
-  const pay = ar.payDays || 30;
+  const rows = ar.rows.map(r => ({ st: r[F.Status], amount: r[F.Amount], days: r[F.Days], over: r[F.Over] === "1", tax: r[F.TaxInvoiceDate] || "" }));
   const month = (ar.asof || "").slice(0, 7);
   const open = rows.filter(x => x.st !== "PAID");
-  const over = open.filter(x => x.days > pay);
+  const over = open.filter(x => x.over);   /* ตามเครดิตเทอมของลูกค้า (v_Ac_OpenInvoice) เหมือนหน้าทวงหนี้ */
   const paid = rows.filter(x => x.st === "PAID");
   const paidMonth = paid.filter(x => x.tax.slice(0, 7) === month);
   const sum = list => list.reduce((a, x) => a + x.amount, 0);
@@ -48,6 +47,6 @@ try {
   });
   const tr = b.training || { sales: 0, n: 0 };
   $("prod").textContent = "สินค้าที่ขายแล้ว ยอด " + money(b.product.sales) + " ต้นทุน " + money(b.product.cost) + " กำไร " + money(b.product.gp)
-    + " · อบรมที่ยืนยันแล้ว " + money(tr.sales) + " (" + tr.n + " รายการ) ต้นทุนอบรมยังอยู่ที่ใบเสนอราคาถ้ามีการกรอก";
+    + " · อบรม " + (tr.classes || 0) + " รุ่น ยอด " + money(tr.sales) + " ต้นทุนรุ่น " + money(tr.cost || 0) + " กำไร " + money(tr.gp || 0) + " (ต้นทุนจากหน้าอบรม)";
 } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
 })();
