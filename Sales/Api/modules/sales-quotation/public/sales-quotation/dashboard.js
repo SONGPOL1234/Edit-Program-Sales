@@ -57,6 +57,20 @@ const lvLost = LV($("lost"), {
   ],
   onRow: () => { location.href = "../quotation/#f=LOST" + saleQ(); },
 });
+const lvType = LV($("byType"), {
+  title: "ตามประเภทงาน", unit: "ประเภท", csvName: "ใบเสนอราคา_ตามประเภท", sort: { k: "sentAmt", desc: true }, empty: "ไม่มีข้อมูล",
+  cols: [
+    { k: "type", t: "ประเภท", type: "key" }, { k: "sent", t: "ส่งใบ", type: "num" }, { k: "sentAmt", t: "มูลค่าเสนอ", type: "money" },
+    { k: "won", t: "ได้", type: "num" }, { k: "wonAmt", t: "มูลค่า PO", type: "money" }, { k: "lost", t: "ไม่ได้", type: "num" },
+    { k: "rate", t: "อัตราได้งาน", sortBy: r => pct(r.won, r.won + r.lost) ?? -1, csv: r => pct(r.won, r.won + r.lost) ?? "", html: r => rateCell(r.won, r.lost) },
+  ],
+});
+const lvLostSale = LV($("lostSale"), {
+  title: "เหตุผลที่ไม่ได้งาน ราย Sale", unit: "รายการ", csvName: "เหตุผลไม่ได้งาน_ราย_Sale", sort: { k: "n", desc: true }, empty: "ไม่มีใบที่ไม่ได้งานในช่วงนี้",
+  cols: [
+    { k: "sale", t: "Sale", type: "key" }, { k: "text", t: "เหตุผล", wrap: true }, { k: "n", t: "ใบ", type: "num" },
+  ],
+});
 
 function tile(href, l, v, s, tone) {
   return `<a class="kpi" href="${href}" style="--k:var(--${tone})"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="s">${s}</div></a>`;
@@ -75,12 +89,12 @@ function draw() {
     tile("../quotation/#f=LOST" + saleQ(), "อัตราได้งาน", rate == null ? "-" : rate + "%", `ได้ ${num(wonN)} · ไม่ได้ ${num(lostN)} (ไม่นับใบที่ยังรอ)`, "teal"),
     tile("../quotation/", "เวลาเฉลี่ยส่งใบถึงได้ PO", c.avg == null ? "-" : (Math.round(c.avg * 10) / 10) + " วัน",
       c.n ? `${num(c.n)} ใบ · ได้ภายใน 14 วัน ${pct(c.within14, c.n)}%` : "ยังไม่มีใบที่ได้ PO ในช่วงนี้", "indigo"),
-    tile("../quotation/#f=WAIT" + saleQ(), "รอ PO ตอนนี้", money(P.openAmt), `${num(P.open)} ใบ · ทุกช่วงเวลา`, "warning"),
+    tile("../quotation/#f=WAIT" + saleQ(), "รอ PO ตอนนี้", money(P.openAmt), `${num(P.open)} ใบที่ยังยืนราคา · ไม่นับใบหมดอายุ`, "warning"),
   ].join("");
   $("pending").innerHTML = [
     tile("../quotation/#f=FU" + saleQ(), "ต้องติดตามวันนี้", num(P.followUps), "ครบ 7 / 14 / 30 วันหลังส่ง หรือถึงวันนัด", P.followUps ? "danger" : "neutral"),
     tile("../quotation/#f=EXPS" + saleQ(), `ราคาใกล้หมดอายุ (${D.soonDays} วัน)`, num(P.expSoon), `${money(P.expSoonAmt)} ฿ · ยังไม่ได้ PO`, P.expSoon ? "amber" : "neutral"),
-    tile("../quotation/#f=EXPX" + saleQ(), "ราคาหมดอายุ ยังไม่ได้ PO", num(P.expired), `${money(P.expiredAmt)} ฿ · ออก Revision หรือปิดใบ`, P.expired ? "danger" : "neutral"),
+    tile("../quotation/#f=EXPX" + saleQ(), "ราคาหมดอายุ ยังไม่ได้ PO", num(P.expired), `${money(P.expiredAmt)} ฿ · ออก Revision หรือกดปิดใบหมดอายุ`, P.expired ? "danger" : "neutral"),
     tile("../quotation/#f=DRAFT" + saleQ(), "ร่างที่ยังไม่ส่ง", num(P.drafts), "ใบร่างทั้งหมด", "neutral"),
     tile("../quotation/review.html", "รอทบทวนสัญญา", num(P.reviews), "ใบสอบเทียบที่ยังไม่ผ่าน", P.reviews ? "warning" : "neutral"),
     tile("../quotation/approve.html", "ค้างอนุมัติ", num(P.approvals), "รอผู้มีอำนาจอนุมัติ", P.approvals ? "warning" : "neutral"),
@@ -91,6 +105,8 @@ function draw() {
   lvTop.set(D.top);
   const lostTotal = D.lost.reduce((s, x) => s + x.n, 0) || 1;
   lvLost.set(D.lost.map(x => ({ ...x, share: Math.round(x.n * 100 / lostTotal) })));
+  lvType.set(D.byType || []);
+  lvLostSale.set(D.lostBySale || []);
   $("asof").textContent = `ข้อมูล ณ ${LV.date(D.asof)} · ${D.sale || "ทุกคน"}`;
   $("foot").textContent = `ช่วงเวลานับจากวันส่งใบ (ใบที่ยังไม่ส่งนับจากวันรับคำขอ) ตั้งแต่ ${LV.date(D.from)} · อัตราได้งาน = ได้งาน ÷ (ได้งาน + ไม่ได้งาน) `
     + `· วันยืนราคา = Due Date ของใบ ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + ${D.validDays} วัน · งานที่ค้างไม่จำกัดช่วงเวลา`;

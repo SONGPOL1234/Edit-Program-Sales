@@ -273,7 +273,10 @@ function render(){
   $("count").textContent = `${fmtN(cur.length)} ใบ · มูลค่า ${fmtM(cur.reduce((s,q)=>s+q.amount,0))} บาท`;
   renderKpi();
   $("impN").textContent = DRAFTS; $("bImport").disabled = !DRAFTS;
+  const ex = expiredNow(); $("expN").textContent = ex.length; $("bExpire").disabled = !ex.length;
 }
+/* ใบรอ PO (ไม่รวมได้ PO บางรายการ) ที่หมดอายุยืนราคาแล้ว ตามตัวกรองปัจจุบัน */
+function expiredNow(){ return filtered(true).filter(q=>q.st==="WAIT" && q.exp==="X"); }
 function renderKpi(){
   const base = filtered(true);
   const by = s => base.filter(q=>(ST_GROUP[s]||[s]).includes(q.st));
@@ -368,7 +371,7 @@ function drawQ(q){
       <div><label>PO Date</label><input type="date" id="ePoDate" value="${v.poDate||""}" ${dis}></div>
       <div><label>ไฟล์ PO (PDF / รูป)</label><input type="file" id="ePoFile" accept="${FILE_ACCEPT}" ${dis||!v.no?"disabled":""} title="${v.no?"":"บันทึกใบก่อนแล้วจึงแนบไฟล์"}"></div>
       <div><label>เหตุผลทำงานก่อน PO</label><input type="text" id="eAdv" value="" ${dis}></div>
-      <div><label>ผู้อนุมัติทำงานก่อน PO</label><input type="text" id="eAdvBy" value="" ${dis}></div>
+      <div><label>ผู้อนุมัติทำงานก่อน PO</label><input type="text" value="ผู้จัดการที่กดบันทึก" disabled></div>
       <div><label>Order Received (Baht)</label><input type="number" step="0.01" id="eOrder" value="${v.order||""}" ${dis}></div>
       <div><label>Contact (ผู้ติดต่อ)</label><input type="text" id="eCon" value="${esc(v.contact)}" ${dis}></div>
       <div><label>Tel.</label><input type="text" id="eTel" value="${esc(v.tel)}" ${dis}></div>
@@ -442,7 +445,7 @@ function readForm(){
   const g = id => $(id).value;
   return { custId:g("eCid").trim(), custName:g("eCust").trim(), inq:g("eInq"), sub:g("eSub"), due:g("eDue"), type:g("eType"), subject:g("eSubj"),
     amount:+g("eAmt")||0, curr:g("eCurr"), sale:g("eSale"), po:g("ePo").trim(), poDate:g("ePoDate"), order:+g("eOrder")||0, orderNo:g("eOrderNo").trim(),
-    advanceReason:g("eAdv").trim(), advanceBy:g("eAdvBy").trim(),
+    advanceReason:g("eAdv").trim(),
     reqNo:g("eReq").trim(), st:g("eSt"), contact:g("eCon").trim(), tel:g("eTel").trim(), invNo:g("eInvNo").trim(), invDate:g("eInvD"), remark:g("eRem"), lostReason:g("eLost") };
 }
 /* เรียก API แล้วเปิดใบเดิม (หรือใบใหม่) อีกครั้ง  ข้อผิดพลาดแสดงในช่อง errId */
@@ -483,8 +486,8 @@ $("mBody").addEventListener("click", async ev=>{
         async v=>{ if(!v.po) return "กรุณาใส่ PO No.";
           if (v.poFile) { try { await upload(q.no, "PO", v.poFile); } catch(e){ return e.message; } }
           return act("status", {no:q.no, st:"PO", po:v.po, poDate:v.poDate, order:+v.order||null}, null, "pErr"); }); break;
-    case "rnDlg": promptDlg(q, "รับเครื่องเข้าแล็บ", [["rn","Request No. (RN)","text",""],["advanceReason","เหตุผล ถ้ายังไม่มี PO","text",""],["advanceBy","ผู้อนุมัติ ถ้ายังไม่มี PO","text",""]],
-        v=>{ if(!v.rn) return "กรุณาใส่ RN"; return act("status", {no:q.no, st:"JOB", rn:v.rn, advanceReason:v.advanceReason, advanceBy:v.advanceBy}, null, "pErr"); }); break;
+    case "rnDlg": promptDlg(q, "รับเครื่องเข้าแล็บ", [["rn","Request No. (RN)","text",""],["advanceReason","เหตุผล ถ้ายังไม่มี PO (ผู้จัดการเป็นผู้กด)","text",""]],
+        v=>{ if(!v.rn) return "กรุณาใส่ RN"; return act("status", {no:q.no, st:"JOB", rn:v.rn, advanceReason:v.advanceReason}, null, "pErr"); }); break;
     case "lostDlg": promptDlg(q, "บันทึกไม่ได้งาน", [["why","เหตุผล (ชุดเดียวกับ Recall)","select",Object.entries(REASON)],["note","รายละเอียด","text",""]],
         v=>act("status", {no:q.no, st:"LOST", reason:v.why, note:v.note, log:true}, null, "pErr")); break;
     case "addLog": {
@@ -582,6 +585,19 @@ function showMade(title, nos, extraHtml){
   if (nos.length===1 && !extraHtml) { openQ(nos[0]); return; }
   showModal(`<h3>${esc(title)}</h3>`, `<div class="mcont">${nos.length?`<table class="sub"><tbody>${nos.map(no=>{const q=findQ(no)||{cust:"",nItems:0,amount:0};return `<tr data-open="${esc(no)}" style="cursor:pointer"><td><b>${esc(no)}</b></td><td>${esc(q.cust)}</td><td>${q.nItems} เครื่อง</td><td class="r">${fmtM(q.amount)}</td></tr>`;}).join("")}</tbody></table>`:""}${extraHtml||""}</div>`);
 }
+
+/* ---------- ปิดใบหมดอายุยืนราคา เป็นไม่ได้งาน (เหตุผล EXPIRED) ---------- */
+if (!AU.can("SALE","SALES_MGR","GM","MD","ADMIN")) $("bExpire").style.display = "none";
+$("bExpire").onclick = async ()=>{
+  const nos = expiredNow().map(q=>q.no);
+  if (!nos.length) return;
+  if (!confirm(`ปิด ${nos.length} ใบที่หมดอายุยืนราคาแล้วเป็น "ไม่ได้งาน" (เหตุผล: หมดอายุยืนราคา) ?
+ถ้าลูกค้ายังสนใจ ให้ออก Revision แทน`)) return;
+  let r;
+  try { r = await save("expire", { nos }); } catch(e) { alertBox(e.message); return; }
+  showMade(`ปิดใบหมดอายุแล้ว ${r.closed.length} ใบ`, r.closed,
+    (r.skipped.length ? `<div class="hint" style="margin-top:8px">ข้าม ${r.skipped.length} ใบ: ${r.skipped.map(s=>`${esc(s.no)} (${esc(s.why)})`).join(" · ")}</div>` : "") || " ");
+};
 
 /* ---------- import drafts made on the Recall screen (Rc_NewQuotation) ---------- */
 $("bImport").onclick = async ()=>{

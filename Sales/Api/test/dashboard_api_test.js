@@ -33,7 +33,8 @@ const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
              Soon = SUM(CASE WHEN QStatus IN ('WAIT_PO','PARTIAL_PO') AND COALESCE(DueDate, DATEADD(DAY, 30, SubmitDate)) BETWEEN @t AND DATEADD(DAY, 7, @t) THEN 1 ELSE 0 END),
              Drafts = SUM(CASE WHEN QStatus = 'DRAFT' THEN 1 ELSE 0 END)
       FROM dbo.v_Qt_QuotationList`)).recordset[0];
-    ok(D.pending.open === x.OpenN && D.pending.drafts === x.Drafts, 'จำนวนใบรอ PO และใบร่างตรงกับฐาน', { api: D.pending, db: x });
+    ok(D.pending.open === x.OpenN - x.Expired && D.pending.drafts === x.Drafts, 'จำนวนใบรอ PO (ไม่นับใบหมดอายุ) และใบร่างตรงกับฐาน', { api: D.pending, db: x });
+    ok(Array.isArray(D.byType) && D.byType.reduce((a, t) => a + t.won, 0) === D.monthly.reduce((a, m) => a + m.won, 0), 'ตามประเภทงานรวมได้งานเท่ากับรายเดือน', D.byType);
     ok(D.pending.expired === x.Expired && D.pending.expSoon === x.Soon, 'ราคาหมดอายุ / ใกล้หมดอายุ ตรงกับฐาน (Due Date หรือวันส่ง + 30 วัน)', { api: D.pending, db: x });
     const wonN = D.byStatus.filter(s => ['PARTIAL', 'PO', 'JOB', 'INV'].includes(s.st)).reduce((a, s) => a + s.n, 0);
     const mWon = D.monthly.reduce((a, m) => a + m.won, 0);

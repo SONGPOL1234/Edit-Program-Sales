@@ -418,7 +418,7 @@ function renderStatus(){
     <div><label>ไฟล์ PO ${q.poFile ? `(มีแล้ว: ${esc(q.poFile)})` : ""}</label><input type="file" id="uPoFile" accept="${FILE_ACCEPT}"></div>
     <div><label>PO Date</label><input type="date" id="uPoD" value="${ASOF}"></div>
     <div><label>เหตุผลทำงานก่อน PO</label><input type="text" id="uAdv"></div>
-    <div><label>ผู้อนุมัติ</label><input type="text" id="uAdvBy"></div>
+    <div><label>ผู้อนุมัติ</label><input type="text" value="ผู้จัดการที่กดบันทึก" disabled></div>
     <div><label>Forecast (คาดว่าจะได้ PO)</label><input type="date" id="uFc"></div>
     <div><label>Inv. No. / RN</label><input type="text" id="uInv" placeholder="Inv. No. หรือ RN"></div>
     <div><label>เหตุผล (ไม่ได้งาน)</label><select id="uLost"><option value="">—</option>${Object.entries(REASON).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
@@ -443,7 +443,7 @@ function renderStatus(){
     if (st==="LOST" && !lost) { $("uErr").textContent="กรุณาเลือกเหตุผลที่ไม่ได้งาน (ชุดเดียวกับ Recall)"; return; }
     if ((st==="JOB"||st==="INV") && !inv) { $("uErr").textContent= st==="JOB"?"ใส่เลข RN":"ใส่ Inv. No."; return; }
     const r = await call("lines", {no:Q.no, lines:[...selRows].map(i=>Q.lines[i].ln), st, po, poDate:$("uPoD").value, fc:$("uFc").value,
-      advanceReason:$("uAdv").value.trim(), advanceBy:$("uAdvBy").value.trim(),
+      advanceReason:$("uAdv").value.trim(),
       inv: st==="INV"?inv:"", invDate: ASOF, rn: st==="JOB"?inv:"", reason: st==="LOST"?lost:""});
     if (!r) return;
     const n = selRows.size; await open(Q.no, {keepTab:true}); toast(`อัปเดต ${n} บรรทัด → ${LST[st]}`);

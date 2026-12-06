@@ -32,6 +32,12 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', auth.router);
 /* สิทธิ์ตามบทบาท (ดูตารางใน README) : อ่านได้ทุกคนที่เข้าระบบ ส่วนการบันทึกบางอย่างจำกัดบทบาท */
 app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
+/* ใบเสนอราคา : บันทึกได้เฉพาะ Sale และผู้จัดการ (ใบของลูกค้าคนอื่นตรวจใน quotation.js)  ทบทวนสัญญา / ใบไม่ตรงสัญญา ให้เจ้าหน้าที่ด้วย  ตัดสินอนุมัติ = ผู้จัดการ */
+app.post(['/api/quotation/save', '/api/quotation/status', '/api/quotation/followup', '/api/quotation/from-recall', '/api/quotation/import-recall-drafts',
+  '/api/quotation/doc', '/api/quotation/lines', '/api/quotation/revision', '/api/quotation/copy', '/api/quotation/delete', '/api/quotation/file',
+  '/api/quotation/approve-request', '/api/quotation/expire'], auth.need('SALE', ...auth.MANAGERS));
+app.post(['/api/quotation/review', '/api/quotation/discrepancy', '/api/quotation/discrepancy-close'], auth.need('SALE', 'STAFF', ...auth.MANAGERS));
+app.post('/api/quotation/approve', auth.need(...auth.MANAGERS));
 app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));
 app.use(['/api/crm/commission', '/api/crm/commission-status'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
@@ -42,7 +48,8 @@ app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', salesQuotation.api);
-app.use('/api/sales-quotation', salesQuotation.paths);
+/* เส้นทางอ่านเพิ่มของ sales-quotation คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
+app.use('/api/sales-quotation', require('./modules/crm/scope').onlyAll, salesQuotation.paths);
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
 app.use('/api/product', procurement.legacy);
