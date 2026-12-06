@@ -1,4 +1,4 @@
-/* หน้าแรกโมดูล sales-quotation : ภาพรวมใบเสนอราคา  /api/quotation/dashboard
+/* หน้าแรกโมดูล sales : ภาพรวมใบเสนอราคา  /api/quotation/dashboard
    การ์ดงานค้างลิงก์ไปหน้ารายการพร้อมตัวกรอง (../quotation/#f=…)  Sale เห็นเฉพาะใบของตัวเอง */
 (async function () {
 "use strict";

@@ -55,9 +55,9 @@ async function upload(no, user, roles) {
     }
     let r = await call('/api/quotation/review', { no: 'QN-NONE/99' }, 'เจ้าหน้าที่ทดสอบกติกา', 'STAFF');
     ok(r.status !== 403, 'เจ้าหน้าที่ทบทวนสัญญาได้ (ไม่ถูกกันสิทธิ์)', r.status);
-    r = await SALE('/api/sales-quotation/quotations');
+    r = await SALE('/api/sales/quotations');
     ok(r.status === 403, 'Sale เปิดเส้นทางอ่านเพิ่มที่คืนทุกใบไม่ได้', r.status);
-    r = await call('/api/sales-quotation/quotations');
+    r = await call('/api/sales/quotations');
     ok(r.status === 200, 'ผู้จัดการเปิดได้', r.status);
 
     console.log('2 Sale แก้ / เปิดใบของลูกค้าคนอื่นไม่ได้');

@@ -3,18 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sales-quotation</title>
+<title>sales</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
-  <h1>sales-quotation</h1>
+  <h1>sales</h1>
   <span class="nav"><a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="../finance/menu.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">finance</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
+  <h2>เมนู</h2>
+  <div class="cards">
+    <a class="card" href="../quotation/"><b>รายการใบเสนอราคา</b><span class="tag">ใช้ข้อมูลจริง</span></a>
+    <a class="card" href="../quotation-calibration/"><b>ใบเสนอราคาสอบเทียบ</b><span class="tag">ใช้ข้อมูลจริง</span></a>
+    <a class="card" href="../quotation/review.html"><b>ทบทวนสัญญา</b><span>ผ่านแล้วถึงส่งใบสอบเทียบ · ใบไม่ตรงกับสัญญา / PO</span></a>
+    <a class="card" href="../quotation/approve.html"><b>อนุมัติก่อนส่งใบ</b><span>หลายระดับตามยอด · กำไรต่ำกว่า 30%</span></a>
+    <a class="card" href="../quotation/jobcard.html"><b>Job Card</b><span>ใบงานสำหรับช่าง ไม่มีราคา</span></a>
+  </div>
+
+  <h2>ภาพรวม</h2>
   <div class="panel lv-f">
     <div class="filters">
       <div><label>ช่วงเวลา (ตามวันส่งใบ)</label><select id="fMonths"><option value="3">3 เดือนล่าสุด</option><option value="6">6 เดือนล่าสุด</option><option value="12" selected>12 เดือนล่าสุด</option><option value="24">24 เดือนล่าสุด</option></select></div>
@@ -41,14 +51,6 @@
     <div id="lostSale"></div>
   </div>
 
-  <div class="toolbar"><b>เมนู</b></div>
-  <div class="cards">
-    <a class="card" href="../quotation/"><b>รายการใบเสนอราคา</b><span class="tag">ใช้ข้อมูลจริง</span></a>
-    <a class="card" href="../quotation-calibration/"><b>ใบเสนอราคาสอบเทียบ</b><span class="tag">ใช้ข้อมูลจริง</span></a>
-    <a class="card" href="../quotation/review.html"><b>ทบทวนสัญญา</b><span>ผ่านแล้วถึงส่งใบสอบเทียบ · ใบไม่ตรงกับสัญญา / PO</span></a>
-    <a class="card" href="../quotation/approve.html"><b>อนุมัติก่อนส่งใบ</b><span>หลายระดับตามยอด · กำไรต่ำกว่า 30%</span></a>
-    <a class="card" href="../quotation/jobcard.html"><b>Job Card</b><span>ใบงานสำหรับช่าง ไม่มีราคา</span></a>
-  </div>
   <p class="note" id="foot"></p>
 </main>
 <script src="dashboard.js"></script>

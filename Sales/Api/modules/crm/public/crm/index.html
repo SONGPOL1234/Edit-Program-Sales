@@ -11,30 +11,13 @@
 <body>
 <header>
   <h1>crm</h1>
-  <span class="nav"><a href="../home/">เมนู</a> · <a href="../sales-quotation/">sales-quotation</a> · <a href="../finance/menu.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">finance</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="../sales/">sales</a> · <a href="../finance/menu.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">finance</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
-  <div class="panel lv-f" id="saleBox" hidden>
-    <div class="filters">
-      <div><label>Sale</label><select id="fSale"><option value="">ทุกคน</option></select></div>
-    </div>
-    <div class="lv-quick"><button class="btn ghost" id="bClear">ล้างตัวกรอง</button></div>
-  </div>
-
-  <div class="kpis" id="kpis"></div>
-
-  <div class="toolbar"><b>งานที่ค้าง</b><span class="count">คลิกเพื่อเปิดรายการ</span></div>
-  <div class="kpis" id="pending"></div>
-
-  <div class="cols2">
-    <div id="care"></div>
-    <div id="bySale"></div>
-  </div>
-
   <h2>ลูกค้าและงานขาย</h2>
   <div class="cards">
-    <a class="card" href="../sales/"><b>ภาพรวมการขาย</b><span>ยอดเปิดและยอดได้งาน แยกประเภทธุรกิจ</span></a>
+    <a class="card" href="../sales-overview/"><b>ภาพรวมการขาย</b><span>ยอดเปิดและยอดได้งาน แยกประเภทธุรกิจ</span></a>
     <a class="card" href="../my-work/"><b>งานของฉัน</b><span>ใบที่ยังไม่ปิด งานที่ถึงกำหนด และใบแจ้งหนี้ที่ต้องทวง</span></a>
     <a class="card" href="../customers/master.html"><b>ทะเบียนลูกค้า</b><span>เพิ่ม แก้ไข ผู้ติดต่อ ที่อยู่ เงื่อนไขเครดิต และรวมลูกค้าซ้ำ</span></a>
     <a class="card" href="../pipeline/"><b>ไปป์ไลน์การขาย</b><span>ผู้สนใจ โอกาสขาย และยอดคาดการณ์ก่อนออกใบเสนอราคา</span></a>
@@ -57,6 +40,25 @@
     <a class="card" href="../product/gp.html"><b>อนุมัติ GP</b><span>ราคาที่ต่ำกว่าเกณฑ์ของหมวด</span></a>
     <a class="card" href="../product/reorder.html"><b>รอบซื้อซ้ำ</b><span>ลูกค้าที่ถึงรอบซื้อตามรอบใช้งาน</span></a>
   </div>
+
+  <h2>ภาพรวม</h2>
+  <div class="panel lv-f" id="saleBox" hidden>
+    <div class="filters">
+      <div><label>Sale</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+    </div>
+    <div class="lv-quick"><button class="btn ghost" id="bClear">ล้างตัวกรอง</button></div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="toolbar"><b>งานที่ค้าง</b><span class="count">คลิกเพื่อเปิดรายการ</span></div>
+  <div class="kpis" id="pending"></div>
+
+  <div class="cols2">
+    <div id="care"></div>
+    <div id="bySale"></div>
+  </div>
+
   <p class="note" id="foot"></p>
 </main>
 <script src="board.js"></script>

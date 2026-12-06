@@ -1,4 +1,4 @@
-/* เส้นทางอ่านให้ตรงกับ /api/sales-quotation
+/* เส้นทางอ่านที่ /api/sales (ชื่อเดิม /api/sales-quotation ยังใช้ได้)
    การบันทึกยังอยู่ที่ /api/quotation  ไม่มี seed / แก้ / ลบ / ส่งอีเมล */
 const { sql, pool } = require('../../db');
 const { wrap } = require('../../routes/util');

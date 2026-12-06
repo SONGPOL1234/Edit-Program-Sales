@@ -1,9 +1,9 @@
-/* Sales API : หกโมดูล sales-quotation, crm, finance, training, repair, procurement
+/* Sales API : หกโมดูล sales, crm, finance, training, repair, procurement
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const express = require('express');
 const { pool, DB_SERVER, DB_NAME } = require('./db');
-const salesQuotation = require('./modules/sales-quotation');
+const sales = require('./modules/sales');
 const crm = require('./modules/crm');
 const finance = require('./modules/finance');
 const training = require('./modules/training');
@@ -47,9 +47,9 @@ app.post('/api/product/category', auth.need(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
-app.use('/api/quotation', salesQuotation.api);
-/* เส้นทางอ่านเพิ่มของ sales-quotation คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
-app.use('/api/sales-quotation', require('./modules/crm/scope').onlyAll, salesQuotation.paths);
+app.use('/api/quotation', sales.api);
+/* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
+app.use(['/api/sales', '/api/sales-quotation'], require('./modules/crm/scope').onlyAll, sales.paths);   /* /api/sales-quotation = ชื่อเดิม */
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
 app.use('/api/product', procurement.legacy);
@@ -67,13 +67,15 @@ app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.static(path.join(__dirname, 'modules', 'sales-quotation', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'sales', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'crm', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'finance', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'training', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'repair', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'procurement', 'public')));
 app.get('/', (req, res) => res.redirect('/home/'));
+/* ชื่อโมดูลเดิม : ลิงก์ที่บันทึกไว้ไปหน้าใหม่ */
+app.get(/^\/sales-quotation(\/.*)?$/, (req, res) => res.redirect(301, '/sales' + (req.params[0] || '/')));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 /* ข้อผิดพลาด : ข้อความจาก THROW 50000+ ใน proc และการตรวจข้อมูล = 400 อย่างอื่น = 500 */
@@ -87,6 +89,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/home/  ${base}/sales-quotation/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });
