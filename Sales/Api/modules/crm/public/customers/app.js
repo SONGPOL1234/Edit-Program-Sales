@@ -8,6 +8,9 @@ const [g1, g2] = await Promise.all([fetch("/api/crm/sales?group=G1"), fetch("/ap
 if (g1.ok) sales1 = (await g1.json()).rows || [];
 if (g2.ok) sales2 = (await g2.json()).rows || [];
 const ST = { PROSPECT: "เป้าหมาย", ACTIVE: "ใช้งาน", DORMANT: "เงียบ", LOST: "เสียลูกค้า", CLOSED: "ปิด" };
+const REPAIR = { NONE: ["ยังไม่รับเครื่อง", "neutral"], RECV: ["รับเครื่อง", "info"], CHECK: ["ตรวจเช็ค", "info"], QUOTE: ["รอลูกค้าอนุมัติ", "amber"], FIX: ["กำลังซ่อม", "indigo"],
+  PART: ["รออะไหล่", "warning"], DONE: ["ซ่อมเสร็จ", "teal"], BACK: ["ส่งคืน", "success"], BILL: ["วางบิล", "violet"], CANCEL: ["แพ้งาน / ยกเลิก", "neutral"] };
+const repairBadge = x => { const [l, tone] = REPAIR[x.stage] || [x.stage, "neutral"]; return `<span class="badge t-${tone}">${esc(l)}</span>` + (x.open && x.late ? ` <span class="badge t-danger">ค้างเกินเกณฑ์</span>` : ""); };
 const REASON = [["COMPETITOR", "ย้ายไปใช้บริการเจ้าอื่น"], ["PRICE", "ราคาสูง"], ["IN_HOUSE", "ทำเอง"], ["NOJOB", "ไม่มีงาน"], ["OTHER", "อื่น ๆ"]];
 const r = await fetch("/api/crm/customers");
 const d = await r.json();
@@ -55,7 +58,7 @@ async function open(cid) {
   const tbl = (head, rowsHtml, empty) => `<div class="subwrap"><table class="sub"><thead><tr>${head.map(h => `<th${h[0] === ">" ? ' class="r"' : ""}>${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${head.length}" class="note">${esc(empty || "ไม่มี")}</td></tr>`}</tbody></table></div>`;
   const openQ = j.quotes.filter(x => ["DRAFT", "WAIT_PO", "PARTIAL_PO"].includes(x.st));
   const unpaid = j.invoices.filter(x => x.paid !== x.items);
-  const TABS = [["sum", "ภาพรวม"], ["qn", `ใบเสนอราคา (${j.quotes.length})`], ["inv", `ใบแจ้งหนี้ (${j.invoices.length})`], ["buy", "สินค้า / อบรม"],
+  const TABS = [["sum", "ภาพรวม"], ["qn", `ใบเสนอราคา (${j.quotes.length})`], ["inv", `ใบแจ้งหนี้ (${j.invoices.length})`], ["buy", `สินค้า / อบรม / ซ่อม${(j.repairs || []).some(x => x.repeatOf) ? " ⚠" : ""}`],
     ["ins", `เครื่องเลยกำหนด (${(j.instruments || []).length})`], ["tl", "ไทม์ไลน์"]];
   $("detail").innerHTML = `
     <div id="dk"></div>
@@ -78,7 +81,8 @@ async function open(cid) {
     <section data-p="qn" hidden>${tbl(["QN", "ประเภท", "สถานะ", ">มูลค่า", "ผู้แนะนำ"], j.quotes.map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${esc(x.type)}</td><td>${qb(x.st)}</td><td class="r">${money(x.amount)}</td><td>${esc(x.refer || "")}</td></tr>`).join(""))}</section>
     <section data-p="inv" hidden>${tbl(["ใบแจ้งหนี้", ">ยอด", "สถานะ"], j.invoices.map(x => `<tr><td><a href="../account/#inv=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td class="r">${money(x.amount)}</td><td>${x.paid === x.items ? `<span class="badge t-success">รับแล้ว</span>` : `<span class="badge t-warning">ค้างชำระ</span>`}</td></tr>`).join(""))}</section>
     <section data-p="buy" hidden><h3>สินค้าที่ซื้อ</h3>${tbl(["SKU", "สินค้า", ">ยอด"], (j.products || []).map(x => `<tr><td><b>${esc(x.sku)}</b></td><td>${esc(x.name)}</td><td class="r">${money(x.amount)}</td></tr>`).join(""))}
-      <h3>อบรม <a class="btn sm" href="../training/?cid=${encodeURIComponent(cid)}#hist">ประวัติเต็ม</a></h3>${tbl(["ชื่อ", "หลักสูตร", "ใบประกาศ", "สถานะ"], (j.training || []).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.course)}</td><td>${esc(x.cert || "")}</td><td>${x.certStatus === "VALID" ? `<span class="badge t-success">ใช้ได้</span>` : x.certStatus === "SOON" ? `<span class="badge t-warning">ใกล้หมด</span>` : x.certStatus === "EXPIRED" ? `<span class="badge t-danger">หมดอายุ</span>` : `<span class="badge t-neutral">${esc(x.certStatus === "ABSENT" ? "ขาด" : x.certStatus === "FAIL" ? "ไม่ผ่าน" : "ยังไม่ได้รับ")}</span>`}</td></tr>`).join(""))}</section>
+      <h3>อบรม <a class="btn sm" href="../training/?cid=${encodeURIComponent(cid)}#hist">ประวัติเต็ม</a></h3>${tbl(["ชื่อ", "หลักสูตร", "ใบประกาศ", "สถานะ"], (j.training || []).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.course)}</td><td>${esc(x.cert || "")}</td><td>${x.certStatus === "VALID" ? `<span class="badge t-success">ใช้ได้</span>` : x.certStatus === "SOON" ? `<span class="badge t-warning">ใกล้หมด</span>` : x.certStatus === "EXPIRED" ? `<span class="badge t-danger">หมดอายุ</span>` : `<span class="badge t-neutral">${esc(x.certStatus === "ABSENT" ? "ขาด" : x.certStatus === "FAIL" ? "ไม่ผ่าน" : "ยังไม่ได้รับ")}</span>`}</td></tr>`).join(""))}
+      <h3>งานซ่อม <a class="btn sm" href="../repair/?cid=${encodeURIComponent(cid)}#req">เปิดหน้างานซ่อม</a></h3>${tbl(["QN", "เครื่อง", "สถานะงาน", "รับ / ส่งคืน", ">วัน"], (j.repairs || []).map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${esc([x.model, x.serial && "S/N " + x.serial, x.calid].filter(Boolean).join(" · ") || x.subject || "")}${x.repeatOf ? ` <span class="badge t-danger">ซ่อมซ้ำในประกัน (${esc(x.repeatOf)})</span>` : ""}</td><td>${repairBadge(x)}</td><td>${esc(ListView.date(x.received) || "-")} → ${esc(ListView.date(x.back) || "-")}</td><td class="r">${x.tat == null ? "" : x.tat}</td></tr>`).join(""))}</section>
     <section data-p="ins" hidden>${tbl(["Cal. ID", "ครบกำหนด", "เครื่องมือ"], (j.instruments || []).map(x => `<tr><td><b>${esc(x.calid)}</b></td><td><span class="badge t-danger">${esc(x.due || "")}</span></td><td>${esc(x.desc || "")}</td></tr>`).join(""))}</section>
     <section data-p="tl" hidden><div class="toolbar"><label style="margin:0">เรื่อง</label><select id="tlKind" style="width:auto"><option value="">ทุกเรื่อง</option>${Object.entries(TL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div><div id="tl" class="note">กำลังโหลด…</div></section>`;
   ListView.kpis($("dk"), [

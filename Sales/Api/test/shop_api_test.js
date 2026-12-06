@@ -31,10 +31,10 @@ async function call(path, body) {
       const owner = await call('/api/crm/my-work?user=' + encodeURIComponent(USER));
       ok(owner.body.rows.some(x => x.no === qn && x.mine === 'OWN'), 'ผู้ดูแลยังเห็นใบของตัวเอง', qn);
     }
-    const set = await call('/api/crm/repair-stage', { no: qn, stage: 'PART', note: 'รออะไหล่ทดสอบ' });
-    ok(set.status === 200, 'บันทึกรออะไหล่', set.body);
+    const set = await call('/api/crm/repair-stage', { no: qn, stage: 'RECV', tech: 'ช่างทดสอบ', note: 'รับเครื่องทดสอบ' });
+    ok(set.status === 200, 'บันทึกรับเครื่อง', set.body);
     const list = await call('/api/crm/repair');
-    ok(list.body.rows.some(x => x.no === qn && x.shop === 'PART' && x.shopNote === 'รออะไหล่ทดสอบ'), 'รายการซ่อมเห็นสถานะ', qn);
+    ok(list.body.rows.some(x => x.no === qn && x.shop === 'RECV' && x.shopNote === 'รับเครื่องทดสอบ'), 'รายการซ่อมเห็นสถานะ', qn);
     await call('/api/quotation/delete', { no: qn });
     const gone = await call('/api/crm/repair');
     ok(!gone.body.rows.some(x => x.no === qn), 'ลบใบร่างแล้วสถานะซ่อมหาย');

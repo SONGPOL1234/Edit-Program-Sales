@@ -2,9 +2,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc;
-const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"] };
+const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"], REPAIR: ["งานซ่อม", "amber"] };
 const MINE = { OWN: ["ดูแลเอง", "info"], REFER: ["อีกกลุ่มส่งมา", "violet"] };
-const href = x => x.kind === "QUOTE" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
+const href = x => x.kind === "QUOTE" || x.kind === "REPAIR" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
 const today = new Date().toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 /* วันยืนราคา : Due Date ของใบ  ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + 30 วัน */

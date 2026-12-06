@@ -144,7 +144,19 @@ router.get('/my-work', wrap(async (req, res) => {
       WHERE x.IsOver = 1 AND (x.PromiseDate IS NULL OR x.PromiseDate <= @today)
         AND (@User IS NULL OR ${SK('x.SaleName')} = @UK OR ${SK('x.OwnerSale')} = @UK)
       ORDER BY x.ExpectDate, x.InvoiceNo
-    ) idue;
+    ) idue
+    UNION ALL
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      /* งานซ่อมที่ Sale ต้องคุยกับลูกค้า : รออนุมัติราคา หรือซ่อมเสร็จแล้วยังไม่ส่งคืน เกินเกณฑ์ใน Qt_RepairSetting */
+      SELECT TOP (40) Kind = 'REPAIR', WhenDate = CAST(j.StageSince AS DATE), Title = j.QNNo, Who = j.CustomerName,
+             Ref = CASE j.Stage WHEN 'QUOTE' THEN N'ลูกค้ายังไม่อนุมัติราคาซ่อม ' ELSE N'ซ่อมเสร็จแล้วยังไม่ส่งคืน ' END
+                   + CONVERT(NVARCHAR(10), j.StageDays) + N' วัน',
+             Sale = j.ControlBy
+      FROM dbo.v_Qt_RepairJob j
+      WHERE j.Stage IN ('QUOTE','DONE') AND j.IsLate = 1
+        AND (@User IS NULL OR ${SK('j.ControlBy')} = @UK OR ${SK('j.ReferSaleName')} = @UK)
+      ORDER BY j.StageSince
+    ) pdue;
   `);
   const due = (q.recordsets[2] || []).map(r => ({
     kind: t(r.Kind), when: d(r.WhenDate), title: t(r.Title), who: t(r.Who), why: t(r.Ref), sale: t(r.Sale),
@@ -447,6 +459,12 @@ router.get('/customer', wrap(async (req, res) => {
     JOIN dbo.Cus_Party u ON u.PartyID = l.EndUserID
     JOIN dbo.Cus_Party a ON a.PartyID = l.AgentID
     WHERE u.CustomerNo = @Cid AND l.EndDate IS NULL;
+    SELECT TOP (30) j.QNNo, j.Subject, j.Stage, j.Model, j.SerialNo, j.CalID, j.Tech, j.QuoPrice,
+           Received = CONVERT(CHAR(10), j.ReceivedDate, 23), Back = CONVERT(CHAR(10), j.BackDate, 23), j.TatDays,
+           j.RepeatOf, j.IsLate, j.IsOpen
+    FROM dbo.v_Qt_RepairJob j
+    WHERE j.CustomerID = @Cid
+    ORDER BY j.InquiryDate DESC, j.QNNo DESC;
   `);
   const p = q.recordsets[0][0];
   res.json({
@@ -472,6 +490,11 @@ router.get('/customer', wrap(async (req, res) => {
     csat: q.recordsets[8][0] ? { date: d(q.recordsets[8][0].SurveyDate), score: n(q.recordsets[8][0].ScoreOverall), comment: t(q.recordsets[8][0].Comment) || '' } : null,
     complaints: (q.recordsets[9] || []).map(r => ({ id: n(r.ComplaintID), status: t(r.Status), category: t(r.CategoryText), text: t(r.Description) })),
     agents: (q.recordsets[10] || []).map(r => ({ no: t(r.CustomerNo), name: t(r.AccountName), via: t(r.NotifyVia) })),
+    repairs: (q.recordsets[11] || []).map(r => ({
+      no: t(r.QNNo), subject: t(r.Subject), stage: t(r.Stage), model: t(r.Model), serial: t(r.SerialNo), calid: t(r.CalID),
+      tech: t(r.Tech), amount: n(r.QuoPrice), received: d(r.Received), back: d(r.Back), tat: r.TatDays == null ? null : n(r.TatDays),
+      repeatOf: t(r.RepeatOf), late: !!r.IsLate, open: !!r.IsOpen,
+    })),
   });
 }));
 

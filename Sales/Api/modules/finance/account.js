@@ -112,10 +112,14 @@ router.get('/board', wrap(async (req, res) => {
            n = COUNT(*)
     FROM dbo.Tr_Registration g
     JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo;
+    SELECT n = COUNT(*), Sales = ISNULL(SUM(QuoPrice), 0), Cost = ISNULL(SUM(ActualCost), 0),
+           Missing = (SELECT COUNT(*) FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 0)
+    FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 1;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
   const prod = q.recordsets[2][0] || { Sales: 0, Cost: 0 };
   const tr = q.recordsets[3][0] || { Revenue: 0, Delivered: 0, n: 0 };
+  const rp = q.recordsets[4][0] || { n: 0, Sales: 0, Cost: 0, Missing: 0 };
   res.json({
     won: q.recordsets[0].map(r => ({ type: text(r.Type), n: num(r.WonN), amount: round(r.WonAmt) })),
     jobs: q.recordsets[1].map(r => ({
@@ -124,6 +128,8 @@ router.get('/board', wrap(async (req, res) => {
     })),
     product: { sales: round(prod.Sales), cost: round(prod.Cost), gp: round(num(prod.Sales) - num(prod.Cost)) },
     training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), cost: 0, gp: round(tr.Revenue) },
+    /* งานซ่อมที่ได้งานแล้วและบันทึกต้นทุนจริง (ค่าผู้รับเหมา + อะไหล่ ที่หน้างานซ่อม)  missing = ได้งานแล้วแต่ยังไม่บันทึกต้นทุนจริง */
+    repair: { n: num(rp.n), sales: round(rp.Sales), cost: round(rp.Cost), gp: round(num(rp.Sales) - num(rp.Cost)), missing: num(rp.Missing) },
   });
 }));
 

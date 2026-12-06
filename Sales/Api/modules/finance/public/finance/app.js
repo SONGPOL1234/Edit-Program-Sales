@@ -31,6 +31,8 @@ try {
       { l: "รับเดือนนี้", tone: "success", v: () => sum(paidMonth), money: true, s: () => paidMonth.length + " ใบ · ทั้งก้อน " + money(sum(paid)) },
       { l: "กำไรจากงานที่มีต้นทุน", tone: "brand", v: s("gp"), money: true, s: rs => "ยอด " + money(s("sales")(rs)) },
       { l: "กำไรสินค้า", tone: "teal", v: () => b.product.gp, money: true, s: () => "จากรายการที่ขายแล้ว" },
+      { l: "กำไรงานซ่อม (ต้นทุนจริง)", tone: "violet", v: () => (b.repair || {}).gp || 0, money: true,
+        s: () => { const r = b.repair || {}; return `${r.n || 0} ใบ · ยอด ${money(r.sales || 0)}` + (r.missing ? ` · ยังไม่บันทึกต้นทุน ${r.missing} ใบ` : ""); } },
     ],
     cols: [{ k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${ListView.esc(x.no)}</b></a>` }, { k: "type", t: "ธุรกิจ" },
       { k: "cust", t: "ลูกค้า", wrap: true }, { k: "sales", t: "ยอด", type: "money" }, { k: "cost", t: "ต้นทุน", type: "money" },

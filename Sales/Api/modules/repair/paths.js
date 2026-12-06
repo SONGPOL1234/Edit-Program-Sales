@@ -6,13 +6,18 @@
    ในแล็บ = ไม่มีวันออกไซต์ · นอกสถานที่ = มีวันหรือพื้นที่ออกไซต์
    ติดตามผู้ขาย = สถานะรออะไหล่ · รับเครื่อง = สถานะรับเครื่อง
    การเปิดใบร่างยังใช้ POST /api/quotation/save ชนิด Repair
-   การบันทึกสถานะยังใช้ POST /api/crm/repair-stage */
+   การบันทึกสถานะใช้ POST /stage (หรือ /api/crm/repair-stage เดิม)
+   สิทธิ์ : อ่านได้ทุกคน (Sale เห็นเฉพาะลูกค้าตัวเอง)  บันทึกขั้นงาน ส่ง / รับคืนผู้รับเหมา อะไหล่ = เจ้าหน้าที่และผู้จัดการ */
 const { wrap } = require('../../routes/util');
-const { snapshot, one, stageLogs, sends, saveSend, setSend } = require('./data');
+const { need, MANAGERS } = require('../../routes/auth');
+const D = require('./data');
+const { one, stageLogs, sends, saveSend, setSend } = D;
+const snapshot = D.snapshot;
+const EDIT = need('STAFF', ...MANAGERS);
 
 const STEP = [
-  ['NONE', 'ยังไม่รับเครื่อง'], ['RECV', 'รับเครื่อง'], ['PART', 'รออะไหล่'],
-  ['DONE', 'ซ่อมเสร็จ'], ['BACK', 'ส่งคืน'], ['BILL', 'วางบิล'],
+  ['NONE', 'ยังไม่รับเครื่อง'], ['RECV', 'รับเครื่อง'], ['CHECK', 'ตรวจเช็ค'], ['QUOTE', 'รอลูกค้าอนุมัติ'],
+  ['FIX', 'กำลังซ่อม'], ['PART', 'รออะไหล่'], ['DONE', 'ซ่อมเสร็จ'], ['BACK', 'ส่งคืน'], ['BILL', 'วางบิล'],
 ];
 
 function miss(res) { res.status(404).json({ ok: false, error: 'ไม่พบรายการ' }); }
@@ -34,7 +39,8 @@ function board(rows) {
     ok: true,
     total: rows.length,
     amount,
-    open: rows.filter(r => !['BACK', 'BILL'].includes(r.shop)).length,
+    open: rows.filter(r => r.open).length,
+    late: rows.filter(r => r.open && r.late).length,
     internal: rows.filter(r => !r.onsite).length,
     external: rows.filter(r => r.onsite).length,
     waitingParts: shop.PART,
@@ -45,85 +51,108 @@ function board(rows) {
 
 module.exports = function mount(router) {
   router.get(['/', '/dashboard'], wrap(async (req, res) => {
-    const rows = await snapshot();
+    const rows = await snapshot(req);
     res.json({ ...board(rows), recent: rows.slice(0, 8) });
   }));
 
   router.get('/requests', wrap(async (req, res) => {
-    res.json({ ok: true, rows: await snapshot() });
+    res.json({ ok: true, rows: await snapshot(req) });
   }));
   router.get('/status', wrap(async (req, res) => {
-    const rows = await snapshot();
+    const rows = await snapshot(req);
     res.json({ ok: true, shop: counts(rows), rows });
   }));
   router.get('/history', wrap(async (req, res) => {
-    const rows = (await snapshot()).filter(r => r.shop !== 'NONE');
+    const rows = (await snapshot(req)).filter(r => r.shop !== 'NONE');
     res.json({ ok: true, rows });
   }));
   router.get('/internal', wrap(async (req, res) => {
-    res.json({ ok: true, rows: (await snapshot()).filter(r => !r.onsite) });
+    res.json({ ok: true, rows: (await snapshot(req)).filter(r => !r.onsite) });
   }));
   router.get('/external', wrap(async (req, res) => {
-    res.json({ ok: true, rows: (await snapshot()).filter(r => r.onsite) });
+    res.json({ ok: true, rows: (await snapshot(req)).filter(r => r.onsite) });
   }));
   router.get('/supplier-tracking', wrap(async (req, res) => {
-    res.json({ ok: true, rows: (await snapshot()).filter(r => r.shop === 'PART') });
+    res.json({ ok: true, rows: (await snapshot(req)).filter(r => r.shop === 'PART') });
   }));
   router.get('/receive', wrap(async (req, res) => {
-    res.json({ ok: true, rows: (await snapshot()).filter(r => r.shop === 'RECV') });
+    res.json({ ok: true, rows: (await snapshot(req)).filter(r => r.shop === 'RECV') });
   }));
   router.get('/api/quality-context', wrap(async (req, res) => {
     const no = String(req.query.jobNo || req.query.no || '');
     if (!no) {
-      const rows = await snapshot();
+      const rows = await snapshot(req);
       return res.json({ ok: true, ...board(rows) });
     }
-    const row = await one(no);
+    const row = await one(req, no);
     if (!row) return miss(res);
     res.json({ ok: true, ...row });
   }));
 
   router.get('/phase3/api/rep-requests/{*id}', wrap(async (req, res) => {
-    const row = await one(keyOf(req));
+    const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     res.json({ ok: true, ...row });
   }));
   router.get('/phase3/api/rep-work-orders/{*id}/print.pdf', wrap(async (req, res) => {
-    const row = await one(keyOf(req));
+    const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     const q = encodeURIComponent(row.no);
     res.json({ ok: true, no: row.no, print: '/quotation/jobcard.html#qn=' + q, jobcard: '/api/quotation/jobcard?no=' + q });
   }));
   router.get('/phase3/api/rep-work-orders/{*id}/lifecycle', wrap(async (req, res) => {
-    const row = await one(keyOf(req));
+    const row = await one(req, keyOf(req));
     if (!row) return miss(res);
-    const at = STEP.findIndex(([k]) => k === row.shop);
+    const at = STEP.findIndex(([k]) => k === (row.shop === 'PART' ? 'FIX' : row.shop));
     res.json({
       ok: true, no: row.no, shop: row.shop, shopNote: row.shopNote, st: row.st,
       steps: STEP.map(([code, name], i) => ({ code, name, done: i <= at })),
     });
   }));
   router.get('/phase3/api/rep-work-orders/{*id}', wrap(async (req, res) => {
-    const row = await one(keyOf(req));
+    const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     res.json({ ok: true, ...row });
   }));
   router.get('/stage-log', wrap(async (req, res) => {
-    res.json({ ok: true, rows: await stageLogs() });
+    res.json({ ok: true, rows: await stageLogs(req) });
   }));
   router.get('/sends', wrap(async (req, res) => {
-    res.json({ ok: true, rows: await sends() });
+    res.json({ ok: true, rows: await sends(req) });
   }));
-  router.post('/send', wrap(async (req, res) => {
+  router.post('/send', EDIT, wrap(async (req, res) => {
     res.json({ ok: true, id: await saveSend(req) });
   }));
-  router.post('/send-status', wrap(async (req, res) => {
+  router.post('/send-status', EDIT, wrap(async (req, res) => {
     await setSend(req);
     res.json({ ok: true });
   }));
 
+  router.post('/stage', EDIT, wrap(async (req, res) => {
+    await D.setStage(req);
+    res.json({ ok: true });
+  }));
+  router.get('/settings', wrap(async (req, res) => {
+    res.json({ ok: true, limits: await D.setting() });
+  }));
+  router.get('/costs', wrap(async (req, res) => {
+    const r = await D.costs(req, String(req.query.no || ''));
+    if (!r) return miss(res);
+    res.json({ ok: true, ...r });
+  }));
+  router.post('/part', EDIT, wrap(async (req, res) => {
+    res.json({ ok: true, id: await D.savePart(req) });
+  }));
+  router.post('/part-delete', EDIT, wrap(async (req, res) => {
+    await D.deletePart(req);
+    res.json({ ok: true });
+  }));
+  router.get('/report', wrap(async (req, res) => {
+    res.json({ ok: true, ...(await D.report(req)), limits: await D.setting() });
+  }));
+
   router.get('/phase3/api/rep-history/{*id}', wrap(async (req, res) => {
-    const row = await one(keyOf(req));
+    const row = await one(req, keyOf(req));
     if (!row || row.shop === 'NONE') return miss(res);
     res.json({ ok: true, no: row.no, shop: row.shop, shopNote: row.shopNote, shopBy: row.shopBy, shopAt: row.shopAt });
   }));

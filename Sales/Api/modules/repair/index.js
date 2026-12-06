@@ -1,11 +1,12 @@
 /* โมดูล repair : ใบซ่อม สถานะงาน และเส้นทางอ่านตาม /api/scheduling/repair */
 const express = require('express');
 const { wrap } = require('../../routes/util');
+const { need, MANAGERS } = require('../../routes/auth');
 const { snapshot, setStage } = require('./data');
 
 const legacy = express.Router();
 legacy.get('/repair', wrap(async (req, res) => {
-  const rows = await snapshot();
+  const rows = await snapshot(req);
   res.json({
     rows: rows.map(r => ({
       no: r.no, cid: r.cid, cust: r.cust, st: r.st, stText: r.stText, subject: r.subject,
@@ -14,7 +15,7 @@ legacy.get('/repair', wrap(async (req, res) => {
     })),
   });
 }));
-legacy.post('/repair-stage', wrap(async (req, res) => {
+legacy.post('/repair-stage', need('STAFF', ...MANAGERS), wrap(async (req, res) => {
   await setStage(req);
   res.json({ ok: true });
 }));
