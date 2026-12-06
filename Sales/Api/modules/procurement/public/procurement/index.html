@@ -18,28 +18,31 @@
     <button data-t="ov">ภาพรวม</button>
     <button data-t="sup">ผู้ขาย</button>
     <button data-t="st">สถานะใบสั่ง</button>
+    <button data-t="late">เลยกำหนดส่ง</button>
     <button data-t="cmp">เปรียบเทียบ</button>
     <button data-t="hist">ประวัติและไทม์ไลน์</button>
     <button data-t="doc">เอกสารรับของ</button>
     <button data-t="cost">ต้นทุนนำเข้า</button>
-    <button data-t="rpt">สรุปผู้ขาย</button>
+    <button data-t="rpt">ผลงานผู้ขาย</button>
   </div>
 
   <section id="ov">
     <div id="ovK"></div>
     <div class="panel"><h3>ใบสั่งล่าสุด</h3><div id="ovRecent"></div></div>
-    <p class="note">เปิดใบสั่งและรับของอยู่ที่หน้าสั่งและรับของ แต่ละสินค้าผูกผู้ขายได้รายเดียว จึงยังไม่มีเอกสารใบขอราคา สัญญา การประเมิน ทะเบียนผู้ส่งต่อ คำขอส่งงานภายนอก หรือไฟล์แนบใบสั่ง</p>
+    <p class="note">เปิดใบสั่ง อนุมัติ ส่งผู้ขาย และรับของอยู่ที่หน้าสั่งและรับของ ใบสั่งเกินวงเงินต้องผู้จัดการหรือ GM / MD อนุมัติก่อนส่ง แต่ละสินค้าผูกผู้ขายได้รายเดียว จึงยังไม่มีใบขอราคาและสัญญา</p>
   </section>
   <section id="sup" hidden><div id="supList"></div><p class="note">เพิ่มผู้ขายได้จากปุ่มบนรายการ แล้วไปสร้างใบสั่งที่หน้าสั่งและรับของ</p></section>
-  <section id="st" hidden><div id="stList"></div><p class="note">ของค้างคือจำนวนที่สั่งลบของที่รับแล้ว รับเข้าได้จากหน้าสั่งและรับของ</p></section>
+  <section id="st" hidden><div id="stList"></div><p class="note">ของค้างคือจำนวนที่สั่งลบของที่รับแล้ว คลิกใบสั่งเพื่อเปิดที่หน้าสั่งและรับของ</p></section>
+  <section id="late" hidden><div id="lateList"></div><p class="note">ใบที่ส่งผู้ขายแล้ว ยังรับไม่ครบ และเลยวันนัดส่ง (ETA) ติดตามผู้ขาย หรือแก้วันนัดก่อนส่งใบ</p></section>
   <section id="cmp" hidden><div id="cmpList"></div><p class="note">แสดงผู้ขายที่ผูกกับสินค้าและทุนเฉลี่ย ระบบขายยังเทียบราคาหลายผู้ขายในสินค้าเดียวกันไม่ได้</p></section>
   <section id="hist" hidden>
     <div id="histList"></div>
     <div class="panel"><h3 id="tlTitle">รายละเอียดใบสั่ง</h3><div id="tlDetail"><p class="note">คลิกใบสั่งเพื่อดูบรรทัดและครั้งที่รับของ</p></div></div>
   </section>
-  <section id="doc" hidden><div id="docList"></div><p class="note">เลขเอกสารคือเลขที่บันทึกตอนรับของ ระบบขายไม่มีใบแจ้งหนี้ผู้ขายแยกจากเอกสารนี้</p></section>
+  <section id="doc" hidden><div id="docList"></div><p class="note">เลขเอกสารคือเลขใบส่งของที่บันทึกตอนรับของ (ห้ามซ้ำในผู้ขายเดียวกัน) เลขใบแจ้งหนี้และการจ่ายอยู่ที่หน้าเจ้าหนี้ผู้ขายของ finance</p></section>
   <section id="cost" hidden><div id="costList"></div></section>
-  <section id="rpt" hidden><div id="rptList"></div><p class="note">สรุปจากใบสั่ง การรับของ และรายการที่ถึงจุดสั่งซื้อของผู้ขายแต่ละราย</p></section>
+  <section id="rpt" hidden><div id="rptList"></div><p class="note">ตรงเวลา = ใบที่รับครบภายในวันนัดส่ง · ใช้เวลาจริง = วันส่งใบถึงวันรับครั้งสุดท้าย เทียบระยะส่งที่ตั้งไว้ · ราคาเบี่ยง = ราคารับจริงเทียบราคาตอนสั่ง ·
+    งานซ่อมนับจากการส่งเครื่องให้ผู้รับเหมาที่หน้างานซ่อม (ส่งกลับภายในระยะส่ง = ตรงเวลา)</p></section>
 </main>
 <script src="app.js"></script>
 </body>

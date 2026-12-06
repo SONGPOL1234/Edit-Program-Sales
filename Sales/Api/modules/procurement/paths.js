@@ -1,9 +1,10 @@
-/* เส้นทางอ่านชุดเดียวกับ /api/procurement
-   แดชบอร์ด ผู้ขาย ควรสั่ง ใบสั่ง สถานะ รับของ ประวัติ ไทม์ไลน์ เปรียบเทียบ ต้นทุนนำเข้า ยอดคงเหลือ
-   ระบบขายไม่มีใบขอราคา ใบแจ้งหนี้ผู้ขาย สัญญา ประเมินผล ผู้รับเหมา หรือคำขอจ้างนอก
-   เส้นทางเหล่านั้นตอบรายการว่าง การเปิดผู้ขาย ใบสั่ง และรับของใช้คำสั่งเดิมของระบบขาย */
+/* เส้นทาง /api/procurement
+   แดชบอร์ด ผู้ขาย ควรสั่ง ใบสั่ง (ร่าง → อนุมัติ → ส่ง → รับ / ยกเลิก) รับของ เจ้าหนี้ ผลงานผู้ขาย ความต้องการจากใบเสนอราคา
+   ระบบขายไม่มีใบขอราคา สัญญา หรือคำขอจ้างนอก เส้นทางเหล่านั้นตอบรายการว่าง  สิทธิ์ดู perm.js */
 const { wrap } = require('../../routes/util');
-const { snapshot, stock, saveSupplier, createPo, receivePo } = require('./data');
+const D = require('./data');
+const { snapshot, stock, saveSupplier, createPo, receivePo } = D;
+const { PURCHASE, APPROVE, RECEIVE, PAY, SETTING } = require('./perm');
 
 const NONE = 'ระบบขายไม่มีทะเบียนนี้';
 
@@ -26,6 +27,10 @@ module.exports = function mount(router) {
       open: open.length,
       receipts: d.receipts.length,
       landed,
+      waitApprove: d.orders.filter(o => o.st === 'WAITAPP').length,
+      late: open.filter(o => o.late).length,
+      urgent: d.suggest.filter(s => s.urgent).length,
+      settings: d.settings,
       recent: d.orders.slice(0, 8),
     });
   }));
@@ -33,7 +38,7 @@ module.exports = function mount(router) {
   router.get('/suppliers', wrap(async (req, res) => {
     res.json({ ok: true, rows: (await snapshot()).suppliers });
   }));
-  router.post('/suppliers/create', wrap(async (req, res) => {
+  router.post('/suppliers/create', PURCHASE, wrap(async (req, res) => {
     res.json({ ok: true, code: await saveSupplier(req) });
   }));
 
@@ -45,9 +50,25 @@ module.exports = function mount(router) {
     const d = await snapshot();
     res.json({ ok: true, rows: d.orders });
   }));
-  router.post('/purchase-orders/create', wrap(async (req, res) => {
+  router.post('/purchase-orders/create', PURCHASE, wrap(async (req, res) => {
     res.json({ ok: true, no: await createPo(req) });
   }));
+  router.post('/purchase-orders/save', PURCHASE, wrap(async (req, res) => { await D.savePo(req); res.json({ ok: true }); }));
+  router.post('/purchase-orders/submit', PURCHASE, wrap(async (req, res) => { res.json({ ok: true, ...(await D.submitPo(req)) }); }));
+  router.post('/purchase-orders/approve', APPROVE, wrap(async (req, res) => { await D.approvePo(req); res.json({ ok: true }); }));
+  router.post('/purchase-orders/send', PURCHASE, wrap(async (req, res) => { await D.sendPo(req); res.json({ ok: true }); }));
+  router.post('/purchase-orders/cancel', PURCHASE, wrap(async (req, res) => { await D.cancelPo(req); res.json({ ok: true }); }));
+  router.get('/purchase-orders/:no/print', wrap(async (req, res) => {
+    const row = await D.printData(req.params.no);
+    if (!row) return miss(res);
+    res.json({ ok: true, ...row });
+  }));
+  router.get('/late', wrap(async (req, res) => {
+    res.json({ ok: true, rows: (await snapshot()).orders.filter(o => o.late) });
+  }));
+  router.get('/demand', wrap(async (req, res) => { res.json({ ok: true, ...(await D.demand(req)) }); }));
+  router.get('/settings', wrap(async (req, res) => { res.json({ ok: true, ...(await snapshot()).settings }); }));
+  router.post('/settings', SETTING, wrap(async (req, res) => { await D.saveSetting(req); res.json({ ok: true }); }));
 
   router.get('/receive-goods', wrap(async (req, res) => {
     const d = await snapshot();
@@ -56,19 +77,15 @@ module.exports = function mount(router) {
       .filter(o => o.lines.length && o.st !== 'CANCEL');
     res.json({ ok: true, open, receipts: d.receipts });
   }));
-  router.post('/receive-goods/create', wrap(async (req, res) => {
-    await receivePo(req);
-    res.json({ ok: true });
+  router.post('/receive-goods/create', RECEIVE, wrap(async (req, res) => {
+    res.json({ ok: true, id: await receivePo(req) });
   }));
 
-  router.get('/supplier-invoices', wrap(async (req, res) => {
-    const d = await snapshot();
-    res.json({
-      ok: true,
-      rows: d.receipts.map(r => ({ id: r.id, po: r.no, doc: r.doc, supplier: r.supplier, date: r.date, amount: r.landed })),
-      note: 'ใช้เลขเอกสารที่บันทึกตอนรับของ ไม่มีใบแจ้งหนี้ผู้ขายแยก',
-    });
+  /* เจ้าหนี้ผู้ขาย : 1 ใบรับของ = 1 ยอดค้างจ่าย */
+  router.get('/supplier-invoices', PAY, wrap(async (req, res) => {
+    res.json({ ok: true, rows: await D.payables() });
   }));
+  router.post('/supplier-invoices/pay', PAY, wrap(async (req, res) => { await D.payReceipt(req); res.json({ ok: true }); }));
   router.get('/purchase-history', wrap(async (req, res) => {
     res.json({ ok: true, rows: (await snapshot()).receipts });
   }));
@@ -123,7 +140,7 @@ module.exports = function mount(router) {
   router.get('/api/purchase-orders/:poNo/print.pdf', wrap(async (req, res) => {
     const row = orderOf(await snapshot(), req.params.poNo);
     if (!row) return miss(res);
-    res.json({ ok: true, no: row.no, print: '/product/purchase.html#po' });
+    res.json({ ok: true, no: row.no, print: '/product/po-print.html?no=' + encodeURIComponent(row.no) });
   }));
   router.get('/api/goods-receipts/:grnNo/print.pdf', wrap(async (req, res) => {
     const row = (await snapshot()).receipts.find(r => String(r.id) === String(req.params.grnNo));
@@ -140,9 +157,12 @@ module.exports = function mount(router) {
     res.json({ ok: true, rows: await stock() });
   }));
 
-  router.get('/subcontractor-register', blank(NONE));
-  router.get('/supplier-evaluation', blank(NONE));
-  router.get('/supplier-report', blank(NONE));
+  router.get('/subcontractor-register', wrap(async (req, res) => {
+    res.json({ ok: true, rows: (await D.scores()).filter(s => s.repairSends > 0) });
+  }));
+  router.get(['/supplier-evaluation', '/supplier-report'], wrap(async (req, res) => {
+    res.json({ ok: true, rows: await D.scores() });
+  }));
   router.get('/supplier-contracts', blank(NONE));
   router.get('/supplier-job-tracking', blank(NONE));
   router.get('/outsource-request', blank(NONE));

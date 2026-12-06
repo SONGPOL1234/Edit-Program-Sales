@@ -115,6 +115,12 @@ router.get('/board', wrap(async (req, res) => {
     SELECT n = COUNT(*), Sales = ISNULL(SUM(QuoPrice), 0), Cost = ISNULL(SUM(ActualCost), 0),
            Missing = (SELECT COUNT(*) FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 0)
     FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 1;
+    IF OBJECT_ID('dbo.v_Pd_Payable') IS NOT NULL
+      EXEC (N'SELECT n = COUNT(*), OpenAmt = ISNULL(SUM(Amount), 0), OverAmt = ISNULL(SUM(CASE WHEN IsOver = 1 THEN Amount ELSE 0 END), 0),
+                     OverN = ISNULL(SUM(IsOver), 0),
+                     Due7 = ISNULL(SUM(CASE WHEN IsOver = 0 AND DueDate <= DATEADD(DAY, 7, CAST(GETDATE() AS DATE)) THEN Amount ELSE 0 END), 0)
+              FROM dbo.v_Pd_Payable WHERE IsPaid = 0');
+    ELSE SELECT n = 0, OpenAmt = 0, OverAmt = 0, OverN = 0, Due7 = 0;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
   const prod = q.recordsets[2][0] || { Sales: 0, Cost: 0 };
@@ -130,6 +136,8 @@ router.get('/board', wrap(async (req, res) => {
     training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), cost: 0, gp: round(tr.Revenue) },
     /* งานซ่อมที่ได้งานแล้วและบันทึกต้นทุนจริง (ค่าผู้รับเหมา + อะไหล่ ที่หน้างานซ่อม)  missing = ได้งานแล้วแต่ยังไม่บันทึกต้นทุนจริง */
     repair: { n: num(rp.n), sales: round(rp.Sales), cost: round(rp.Cost), gp: round(num(rp.Sales) - num(rp.Cost)), missing: num(rp.Missing) },
+    /* เจ้าหนี้ผู้ขายที่ยังไม่จ่าย (ใบรับของ) */
+    payable: (r => ({ n: num(r.n), open: round(r.OpenAmt), over: round(r.OverAmt), overN: num(r.OverN), due7: round(r.Due7) }))(q.recordsets[5][0] || {}),
   });
 }));
 
@@ -201,9 +209,15 @@ router.get('/collect', wrap(async (req, res) => {
     ) b
     GROUP BY Bucket;
 
-    SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), n = COUNT(*), amt = SUM(Amount)
-    FROM dbo.Ac_Expense WHERE IsActive = 1
-    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);
+    /* เงินออกรายเดือน = ค่าใช้จ่าย + จ่ายเจ้าหนี้ผู้ขาย (Procurement_Workflow.sql) */
+    IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
+    CREATE TABLE #out (D DATE, Amt DECIMAL(18,2));
+    INSERT #out SELECT ExpenseDate, Amount FROM dbo.Ac_Expense WHERE IsActive = 1;
+    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
+      INSERT #out EXEC (N'SELECT PaidDate, GoodsThb FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL');
+    SELECT Month = CONVERT(CHAR(7), D, 23), n = COUNT(*), amt = SUM(Amt)
+    FROM #out GROUP BY CONVERT(CHAR(7), D, 23);
+    DROP TABLE #out;
 
     SELECT Bucket, n = COUNT(*), amt = SUM(Amount)
     FROM (
@@ -441,5 +455,10 @@ router.post('/budget', wrap(async (req, res) => {
     .execute('dbo.sp_Ac_SaveBudget');
   res.json({ ok: true });
 }));
+
+/* เจ้าหนี้ผู้ขาย : ใบรับของจากจัดซื้อ ครบกำหนด = วันรับ + เครดิตผู้ขาย  บันทึกเลขใบแจ้งหนี้และการจ่าย */
+const proc = require('../procurement/data');
+router.get('/payable', wrap(async (req, res) => { res.json({ ok: true, rows: await proc.payables() }); }));
+router.post('/payable', wrap(async (req, res) => { await proc.payReceipt(req); res.json({ ok: true }); }));
 
 module.exports = router;

@@ -179,17 +179,26 @@ async function jobs() {
 
 async function cashMonths() {
   const inn = await incomeMonths();
+  /* เงินออก = ค่าใช้จ่าย + จ่ายเจ้าหนี้ผู้ขาย (ใบรับของที่บันทึกวันจ่ายแล้ว ตาม Procurement_Workflow.sql) */
   const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
     SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), amt = SUM(Amount)
     FROM dbo.Ac_Expense WHERE IsActive = 1
-    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23)`);
-  const out = new Map(q.recordset.map(r => [t(r.Month), money(r.amt)]));
-  const ids = new Set([...inn.map(x => x.id), ...out.keys()]);
+    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);
+    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
+      EXEC (N'SELECT Month = CONVERT(CHAR(7), PaidDate, 23), amt = SUM(GoodsThb) FROM dbo.Pd_PoReceipt
+              WHERE PaidDate IS NOT NULL GROUP BY CONVERT(CHAR(7), PaidDate, 23)');
+    ELSE SELECT Month = CAST(NULL AS CHAR(7)), amt = CAST(0 AS DECIMAL(14,2)) WHERE 1 = 0;`);
+  const out = new Map(q.recordsets[0].map(r => [t(r.Month), money(r.amt)]));
+  const ap = new Map(q.recordsets[1].map(r => [t(r.Month), money(r.amt)]));
+  const ids = new Set([...inn.map(x => x.id), ...out.keys(), ...ap.keys()]);
   return [...ids].filter(Boolean).sort().reverse().map(id => {
     const got = inn.find(x => x.id === id);
     const inflow = got ? got.amount : 0;
-    const outflow = out.get(id) || 0;
-    return { id, month: id, inflow, outflow, net: money(inflow - outflow) };
+    const expense = out.get(id) || 0;
+    const supplier = ap.get(id) || 0;
+    const outflow = money(expense + supplier);
+    return { id, month: id, inflow, outflow, expense, supplier, net: money(inflow - outflow) };
   });
 }
 

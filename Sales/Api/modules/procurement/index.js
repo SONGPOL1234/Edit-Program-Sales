@@ -2,12 +2,13 @@
 const express = require('express');
 const { wrap } = require('../../routes/util');
 const { snapshot, saveSupplier, createPo, receivePo } = require('./data');
+const { PURCHASE, RECEIVE } = require('./perm');
 
 const legacy = express.Router();
 legacy.get('/purchase', wrap(async (req, res) => { res.json(await snapshot()); }));
-legacy.post('/supplier', wrap(async (req, res) => { res.json({ ok: true, code: await saveSupplier(req) }); }));
-legacy.post('/po', wrap(async (req, res) => { res.json({ ok: true, no: await createPo(req) }); }));
-legacy.post('/receive-po', wrap(async (req, res) => { await receivePo(req); res.json({ ok: true }); }));
+legacy.post('/supplier', PURCHASE, wrap(async (req, res) => { res.json({ ok: true, code: await saveSupplier(req) }); }));
+legacy.post('/po', PURCHASE, wrap(async (req, res) => { res.json({ ok: true, no: await createPo(req) }); }));
+legacy.post('/receive-po', RECEIVE, wrap(async (req, res) => { res.json({ ok: true, id: await receivePo(req) }); }));
 
 const api = express.Router();
 require('./paths')(api);

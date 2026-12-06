@@ -33,6 +33,8 @@ try {
       { l: "กำไรสินค้า", tone: "teal", v: () => b.product.gp, money: true, s: () => "จากรายการที่ขายแล้ว" },
       { l: "กำไรงานซ่อม (ต้นทุนจริง)", tone: "violet", v: () => (b.repair || {}).gp || 0, money: true,
         s: () => { const r = b.repair || {}; return `${r.n || 0} ใบ · ยอด ${money(r.sales || 0)}` + (r.missing ? ` · ยังไม่บันทึกต้นทุน ${r.missing} ใบ` : ""); } },
+      { l: "เจ้าหนี้ผู้ขายค้างจ่าย", tone: "amber", v: () => (b.payable || {}).open || 0, money: true,
+        s: () => { const p = b.payable || {}; return `${p.n || 0} ใบ` + (p.overN ? ` · เกินกำหนด ${money(p.over)} (${p.overN} ใบ)` : "") + (p.due7 ? ` · ครบใน 7 วัน ${money(p.due7)}` : ""); } },
     ],
     cols: [{ k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${ListView.esc(x.no)}</b></a>` }, { k: "type", t: "ธุรกิจ" },
       { k: "cust", t: "ลูกค้า", wrap: true }, { k: "sales", t: "ยอด", type: "money" }, { k: "cost", t: "ต้นทุน", type: "money" },

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบสั่งซื้อ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+@page{size:A4;margin:12mm}
+.sheet{max-width:794px;margin:0 auto;background:var(--panel);padding:24px}
+.qf .ttl .no{font-size:13px;font-weight:600}
+@media print{.sheet{padding:0;max-width:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>พิมพ์ใบสั่งซื้อ</h1>
+  <span class="nav">ระบบขาย · <a href="purchase.html#po">ใบสั่งซื้อ</a></span>
+  <span class="sp"></span>
+  <button class="btn primary noprint" id="bPrint">พิมพ์ / บันทึก PDF</button>
+</header>
+<main>
+  <p class="note noprint" id="msg"></p>
+  <div class="sheet"><div class="qf" id="doc"></div></div>
+</main>
+<script src="po-print.js"></script>
+</body>
+</html>

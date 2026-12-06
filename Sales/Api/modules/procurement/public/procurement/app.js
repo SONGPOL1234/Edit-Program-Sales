@@ -2,7 +2,11 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmt = ListView.num, fmtM = ListView.money;
-const POST = { DRAFT: ["ร่าง", "neutral"], SENT: ["ส่งแล้ว", "info"], PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CANCEL: ["ยกเลิก", "neutral"] };
+const POST = {
+  DRAFT: ["ร่าง", "neutral"], WAITAPP: ["รออนุมัติ", "warning"], APPROVED: ["อนุมัติแล้ว", "teal"], SENT: ["ส่งแล้ว", "info"],
+  PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CANCEL: ["ยกเลิก", "neutral"],
+};
+const goPo = o => { location.href = "../product/purchase.html#po&no=" + encodeURIComponent(o.no); };
 
 async function api(path) {
   const r = await fetch("/api/procurement" + (path ? "/" + path : ""));
@@ -15,7 +19,7 @@ ListView.tabs("tabs");
 const recent = ListView($("ovRecent"), {
   cols: [{ k: "no", t: "ใบสั่ง", type: "key" }, { k: "supplier", t: "ผู้ขาย" }, { k: "date", t: "วันที่", type: "date" },
     { k: "eta", t: "กำหนดรับ", type: "date" }, { k: "st", t: "สถานะ", type: "badge", tones: POST }, { k: "amount", t: "มูลค่า", type: "money" }],
-  title: "ใบสั่งล่าสุด", unit: "ใบ", empty: "ยังไม่มีใบสั่ง", csv: false,
+  title: "ใบสั่งล่าสุด", unit: "ใบ", empty: "ยังไม่มีใบสั่ง", csv: false, onRow: goPo,
 });
 const sup = ListView($("supList"), {
   search: { ph: "รหัสหรือชื่อผู้ขาย", keys: ["code", "name"] },
@@ -24,18 +28,30 @@ const sup = ListView($("supList"), {
     { k: "suggest", t: "ควรสั่ง", type: "num" }, { k: "open", t: "ใบสั่งค้าง", type: "num" }, { k: "orders", t: "ใบสั่งทั้งหมด", type: "num" },
     { k: "landed", t: "ต้นทุนรับเข้า", type: "money" }],
   title: "ผู้ขาย", unit: "ราย", csvName: "Suppliers", empty: "ยังไม่มีผู้ขาย",
-  actions: [{ t: "+ ผู้ขาย", cls: "primary", on: () => { location.href = "../product/purchase.html#sg"; } }],
+  actions: [{ t: "ทะเบียนผู้ขาย", cls: "primary", on: () => { location.href = "../product/purchase.html#sup"; } }],
 });
 const st = ListView($("stList"), {
   search: { ph: "เลขใบสั่ง ผู้ขาย", keys: ["no", "supplier"] },
   selects: [{ k: "supplier", label: "ผู้ขาย", all: "ทุกผู้ขาย" }],
   chips: { k: "st", tones: POST, off: ["CANCEL"] },
-  kpis: [{ l: "ใบสั่ง", tone: "brand" }, { l: "ยังรับไม่ครบ", tone: "warning", f: r => r.open > 0 && r.st !== "CANCEL" }, { l: "รับครบ", tone: "success", f: r => r.st === "RECEIVED" }],
+  kpis: [{ l: "ใบสั่ง", tone: "brand" }, { l: "รออนุมัติ", tone: "warning", f: r => r.st === "WAITAPP" },
+    { l: "ยังรับไม่ครบ", tone: "info", f: r => r.st === "SENT" || r.st === "PARTIAL" }, { l: "เลยกำหนดส่ง", tone: "danger", f: r => r.late },
+    { l: "รับครบ", tone: "success", f: r => r.st === "RECEIVED" }],
   cols: [{ k: "no", t: "ใบสั่ง", type: "key" }, { k: "supplier", t: "ผู้ขาย" }, { k: "date", t: "วันที่", type: "date" }, { k: "eta", t: "กำหนดรับ", type: "date" },
     { k: "st", t: "สถานะ", type: "badge", tones: POST }, { k: "qty", t: "สั่ง", type: "num" }, { k: "received", t: "รับแล้ว", type: "num" },
     { k: "open", t: "ค้าง", type: "num" }, { k: "receipts", t: "ครั้งที่รับ", type: "num" }, { k: "amount", t: "มูลค่า", type: "money" }],
-  title: "สถานะใบสั่ง", unit: "ใบ", sum: "amount", csvName: "PO_Status", empty: "ยังไม่มีใบสั่ง",
-  actions: [{ t: "รับของ", cls: "primary", on: () => { location.href = "../product/purchase.html#po"; } }],
+  title: "สถานะใบสั่ง", unit: "ใบ", sum: "amount", csvName: "PO_Status", empty: "ยังไม่มีใบสั่ง", onRow: goPo,
+});
+const late = ListView($("lateList"), {
+  search: { ph: "เลขใบสั่ง ผู้ขาย", keys: ["no", "supplier", "supplierName"] },
+  selects: [{ k: "supplierName", label: "ผู้ขาย", all: "ทุกผู้ขาย" }],
+  kpis: [{ l: "ใบเลยกำหนด", tone: "danger" }, { l: "ช้าเกิน 14 วัน", tone: "danger", f: r => r.daysLate > 14 },
+    { l: "มูลค่าค้างรับ (บาท)", tone: "warning", v: rs => rs.reduce((a, r) => a + r.amount, 0), money: true }],
+  cols: [{ k: "no", t: "ใบสั่ง", type: "key" }, { k: "supplierName", t: "ผู้ขาย", wrap: true }, { k: "sent", t: "ส่งใบ", type: "date" },
+    { k: "eta", t: "นัดส่ง", type: "date" }, { k: "daysLate", t: "ช้า (วัน)", type: "num", html: r => `<span class="age late">${r.daysLate}</span>` },
+    { k: "st", t: "สถานะ", type: "badge", tones: POST }, { k: "open", t: "ค้าง", type: "num" }, { k: "amount", t: "มูลค่า", type: "money" }],
+  title: "ใบสั่งที่เลยกำหนดส่ง", unit: "ใบ", sum: "amount", csvName: "PO_Late", empty: "ไม่มีใบสั่งที่เลยกำหนดส่ง",
+  sort: { k: "daysLate", desc: true }, onRow: goPo,
 });
 const cmp = ListView($("cmpList"), {
   search: { ph: "SKU สินค้า ผู้ขาย", keys: ["sku", "name", "supplierName"] },
@@ -72,13 +88,26 @@ const cost = ListView($("costList"), {
     { k: "duty", t: "ภาษี", type: "money" }, { k: "landed", t: "รวม", type: "money" }],
   title: "ต้นทุนนำเข้าจริง", unit: "ครั้ง", sum: "landed", csvName: "Landed_Cost", empty: "ยังไม่มีการรับของ",
 });
+const pct = v => v == null ? "" : fmt(v) + "%";
 const rpt = ListView($("rptList"), {
   search: { ph: "รหัสหรือชื่อผู้ขาย", keys: ["code", "name"] },
-  kpis: [{ l: "ผู้ขาย", tone: "brand" }, { l: "ต้นทุนรับเข้ารวม", tone: "success", v: rs => rs.reduce((a, r) => a + r.landed, 0), money: true }],
-  cols: [{ k: "code", t: "รหัส", type: "key" }, { k: "name", t: "ชื่อ", wrap: true }, { k: "lead", t: "ระยะส่ง (วัน)", type: "num" },
-    { k: "suggest", t: "ควรสั่ง", type: "num" }, { k: "open", t: "ใบสั่งค้าง", type: "num" }, { k: "orders", t: "ใบสั่ง", type: "num" },
-    { k: "receipts", t: "ครั้งที่รับ", type: "num" }, { k: "landed", t: "ต้นทุนรับเข้า", type: "money" }],
-  title: "สรุปตามผู้ขาย", unit: "ราย", sum: "landed", csvName: "Supplier_Report", empty: "ยังไม่มีผู้ขาย",
+  chips: { k: "act", tones: { Y: ["ใช้งาน", "success"], N: ["ปิดใช้งาน", "neutral"] }, off: ["N"] },
+  quick: [{ t: "ส่งช้ากว่า 80%", f: r => r.onTimePct != null && r.onTimePct < 80 }, { t: "มีงานซ่อม", f: r => r.repairSends > 0 }],
+  kpis: [{ l: "ผู้ขาย", tone: "brand" },
+    { l: "ใบสั่งเลยกำหนดอยู่", tone: "danger", v: rs => rs.reduce((a, r) => a + r.latePo, 0), s: rs => rs.filter(r => r.latePo).length + " ราย" },
+    { l: "ยอดซื้อรับเข้า", tone: "success", v: rs => rs.reduce((a, r) => a + r.spend, 0), money: true },
+    { l: "ค่าซ่อมผู้รับเหมา", tone: "violet", v: rs => rs.reduce((a, r) => a + r.repairCost, 0), money: true, s: rs => rs.reduce((a, r) => a + r.repairSends, 0) + " ครั้งที่ส่ง" }],
+  cols: [{ k: "code", t: "รหัส", type: "key" }, { k: "name", t: "ชื่อ", wrap: true },
+    { k: "done", t: "ใบรับครบ", type: "num" },
+    { k: "onTimePct", t: "ตรงเวลา", type: "num", html: r => r.onTimePct == null ? "" : `<span class="badge t-${r.onTimePct >= 90 ? "success" : r.onTimePct >= 70 ? "amber" : "danger"}">${pct(r.onTimePct)}</span>` },
+    { k: "avgLead", t: "ใช้เวลาจริง (วัน)", type: "num", html: r => r.avgLead == null ? "" : fmt(r.avgLead) + ` <span class="count">ตั้งไว้ ${r.lead}</span>` },
+    { k: "priceVar", t: "ราคาเบี่ยง", type: "num", html: r => r.priceVar == null ? "" : (r.priceVar > 0 ? "+" : "") + pct(r.priceVar) },
+    { k: "openPo", t: "ใบค้าง", type: "num" }, { k: "latePo", t: "เลยกำหนด", type: "num" },
+    { k: "spend", t: "ยอดซื้อ", type: "money" },
+    { k: "repairSends", t: "ส่งซ่อม", type: "num" },
+    { k: "repairDays", t: "ซ่อมเฉลี่ย (วัน)", type: "num" }, { k: "repairOnTimePct", t: "ซ่อมตรงเวลา", type: "num", html: r => pct(r.repairOnTimePct) },
+    { k: "repairLate", t: "ซ่อมค้างเกิน", type: "num" }, { k: "repairCost", t: "ค่าซ่อม", type: "money" }],
+  title: "ผลงานผู้ขายและผู้รับเหมาซ่อม", unit: "ราย", csvName: "Supplier_Evaluation", empty: "ยังไม่มีผู้ขาย", sort: { k: "spend", desc: true },
 });
 
 function round2(n) { return Math.round(n * 100) / 100; }
@@ -89,8 +118,9 @@ function poOf(o) {
   const received = lines.reduce((a, l) => a + l.received, 0);
   return {
     no: o.no, supplier: o.supplier, date: o.date || "", eta: o.eta || "", st: o.st, by: o.by || "",
-    qty, received, open: round2(qty - received),
-    amount: round2(lines.reduce((a, l) => a + l.qty * (l.cost || 0), 0)),
+    qty, received, open: round2(qty - received), supplierName: o.supplierName || o.supplier,
+    amount: o.amountThb != null ? o.amountThb : round2(lines.reduce((a, l) => a + l.qty * (l.cost || 0), 0)),
+    late: !!o.late, daysLate: o.daysLate || 0, sent: o.sent || "",
     linesN: lines.length, receipts: receipts.length,
     landed: round2(receipts.reduce((a, r) => a + (r.landed || 0), 0)),
     lines, receiptRows: receipts,
@@ -108,8 +138,8 @@ function showPo(o) {
 }
 
 try {
-  const [dash, suppliers, suggest, timeline, invoices, costs] = await Promise.all([
-    api(""), api("suppliers"), api("request-quotation"), api("timeline"), api("supplier-invoices"), api("cost-analysis"),
+  const [dash, suppliers, suggest, timeline, scores, costs] = await Promise.all([
+    api(""), api("suppliers"), api("request-quotation"), api("timeline"), api("supplier-evaluation"), api("cost-analysis"),
   ]);
   const orders = (timeline.rows || []).map(poOf);
   const sug = suggest.rows || [];
@@ -126,8 +156,9 @@ try {
   });
   ListView.kpis($("ovK"), [
     { l: "ผู้ขาย", v: dash.suppliers, s: "ที่ใช้งาน" },
-    { l: "ควรสั่ง", v: dash.suggest, s: "ต่ำกว่าจุดสั่งซื้อ", tone: "warning" },
-    { l: "ใบสั่งเปิด", v: dash.open, s: "จาก " + dash.orders + " ใบ", tone: "info" },
+    { l: "ควรสั่ง", v: dash.suggest, s: dash.urgent ? "ด่วน ลูกค้ารอของ " + dash.urgent + " รายการ" : "ต่ำกว่าจุดสั่งซื้อ", tone: dash.urgent ? "danger" : "warning" },
+    { l: "รออนุมัติ", v: dash.waitApprove, s: "เกิน " + fmtM(dash.settings.approve1) + " บาท ต้องอนุมัติ", tone: "warning" },
+    { l: "ใบสั่งเปิด", v: dash.open, s: "จาก " + dash.orders + " ใบ" + (dash.late ? " · เลยกำหนดส่ง " + dash.late : ""), tone: dash.late ? "danger" : "info" },
     { l: "ครั้งที่รับ", v: dash.receipts, s: "ต้นทุนรวม " + fmtM(dash.landed), tone: "success" },
   ]);
   $("asof").textContent = dash.suppliers + " ผู้ขาย · " + dash.suggest + " รายการที่ควรสั่ง · " + dash.open + " ใบสั่งเปิด";
@@ -136,9 +167,10 @@ try {
   st.set(orders);
   cmp.set(sug.map(s => ({ sku: s.sku, name: s.name, supplier: s.supplier, supplierName: s.supplierName, qty: s.suggest, cost: s.cost })));
   hist.set(orders);
-  doc.set(invoices.rows || []);
+  doc.set((costs.rows || []).map(r => ({ doc: r.doc, po: r.no, supplier: r.supplier, date: r.date, amount: r.landed })));
   cost.set(costs.rows || []);
-  rpt.set(supplierRows);
+  late.set(orders.filter(o => o.late));
+  rpt.set((scores.rows || []).map(r => ({ ...r, act: r.active ? "Y" : "N" })));
   if (orders[0]) showPo(orders[0]);
 } catch (e) {
   $("asof").textContent = e.message;

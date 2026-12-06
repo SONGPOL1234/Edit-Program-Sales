@@ -156,7 +156,23 @@ router.get('/my-work', wrap(async (req, res) => {
       WHERE j.Stage IN ('QUOTE','DONE') AND j.IsLate = 1
         AND (@User IS NULL OR ${SK('j.ControlBy')} = @UK OR ${SK('j.ReferSaleName')} = @UK)
       ORDER BY j.StageSince
-    ) pdue;
+    ) pdue
+    UNION ALL
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      /* ของเข้าแล้วสำหรับลูกค้าที่ส่ง PO รอ (v_Pd_SalesDemand ใน Procurement_Workflow.sql) : รับเข้าภายใน 14 วัน และพร้อมขายพอ */
+      SELECT TOP (40) Kind = 'STOCK', WhenDate = g.LastIn, Title = d.QNNo, Who = d.CustomerName,
+             Ref = N'สินค้า ' + d.Sku + N' เข้าแล้ว ' + CONVERT(NVARCHAR(10), g.LastIn, 103)
+                   + N' · พร้อมขาย ' + CONVERT(NVARCHAR(20), CAST(p.Available AS DECIMAL(12,0))) + N' ลูกค้ารอ '
+                   + CONVERT(NVARCHAR(20), CAST(d.Qty AS DECIMAL(12,0))) + N' ส่งของและออก Invoice ได้',
+             Sale = d.ControlBy
+      FROM dbo.v_Pd_SalesDemand d
+      JOIN dbo.Pd_Product p ON p.ProductId = d.ProductId
+      CROSS APPLY (SELECT LastIn = MAX(r.ReceiptDate) FROM dbo.Pd_PoReceiptLine rl
+                   JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = rl.ReceiptId WHERE rl.ProductId = d.ProductId) g
+      WHERE g.LastIn >= DATEADD(DAY, -14, @today) AND p.Available >= d.Qty
+        AND (@User IS NULL OR ${SK('d.ControlBy')} = @UK OR ${SK('d.ReferSaleName')} = @UK)
+      ORDER BY g.LastIn DESC
+    ) sdue;
   `);
   const due = (q.recordsets[2] || []).map(r => ({
     kind: t(r.Kind), when: d(r.WhenDate), title: t(r.Title), who: t(r.Who), why: t(r.Ref), sale: t(r.Sale),

@@ -66,6 +66,9 @@ async function call(path, body) {
       await p.request().input('id', sql.Int, id).input('sup', sql.VarChar(10), SUP).query(`
         DELETE dbo.Pd_GpApproval WHERE ProductId = @id;
         DELETE dbo.Pd_ReorderFollow WHERE ProductId = @id;
+        IF OBJECT_ID('dbo.Pd_PoReceiptLine') IS NOT NULL
+          DELETE rl FROM dbo.Pd_PoReceiptLine rl JOIN dbo.Pd_PoReceipt rc ON rc.ReceiptId = rl.ReceiptId
+            JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE rc FROM dbo.Pd_PoReceipt rc JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
          WHERE l.ProductId = @id OR h.SupplierCode = @sup;
@@ -75,6 +78,9 @@ async function call(path, body) {
         DELETE dbo.Pd_Product WHERE ProductId = @id;`);
     } else {
       await p.request().input('sup', sql.VarChar(10), SUP).query(`
+        IF OBJECT_ID('dbo.Pd_PoReceiptLine') IS NOT NULL
+          DELETE rl FROM dbo.Pd_PoReceiptLine rl JOIN dbo.Pd_PoReceipt rc ON rc.ReceiptId = rl.ReceiptId
+            JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE rc FROM dbo.Pd_PoReceipt rc JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = rc.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo WHERE h.SupplierCode = @sup;
         DELETE dbo.Pd_PurchaseOrder WHERE SupplierCode = @sup;`);
@@ -167,7 +173,12 @@ async function call(path, body) {
     ok(r.body.suggest.some(s => s.sku === SKU), 'อยู่ในรายการแนะนำสั่งซื้อ', r.body.suggest.map(s => s.sku));
     r = await call('/api/product/po', { supplier: SUP });
     ok(r.status === 200 && r.body.no, 'สร้างใบสั่งผู้ขาย', r.body);
-    const po = (await call('/api/product/purchase')).body.orders.find(o => o.no === r.body.no);
+    const poNo = r.body.no;
+    r = await call('/api/procurement/purchase-orders/submit', { no: poNo });
+    ok(r.status === 200 && r.body.st === 'APPROVED', 'ใบสั่งยอดน้อยอนุมัติอัตโนมัติ', r.body);
+    r = await call('/api/procurement/purchase-orders/send', { no: poNo });
+    ok(r.status === 200, 'ส่งใบสั่งให้ผู้ขาย', r.body);
+    const po = (await call('/api/product/purchase')).body.orders.find(o => o.no === poNo);
     r = await call('/api/product/receive-po', { no: po.no, doc: po.no, lines: po.lines.map(l => ({ line: l.line, qty: l.qty, cost: l.cost || 10 })) });
     ok(r.status === 200, 'รับของตามใบสั่ง', r.body);
     r = await call('/api/product/gp-request', { id: productId, price: 10, reason: 'ทดสอบแผน' });
