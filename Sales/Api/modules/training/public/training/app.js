@@ -29,9 +29,22 @@ const soon = addDays(today, 90);
 const badge = (map, k) => { const x = map[k] || [k || "", "neutral"]; return k == null || k === "" ? "" : `<span class="badge t-${x[1]}">${esc(x[0])}</span>`; };
 let D = { courses: [], classes: [], trainers: [], regs: [], attendees: [], leads: [], evals: [], unpaid: [], settings: { pass: 60, growth: 10, warnDays: 90 } };
 let viewNo = null, histCid = null;
+/* สิทธิ์ (ฝั่งเซิร์ฟเวอร์ตรวจซ้ำทุกครั้ง) : แก้ข้อมูลอบรม = เจ้าหน้าที่ / ผู้จัดการ · ลงทะเบียน = Sale ด้วย
+   วางบิล รับเงิน = บัญชี / ผู้จัดการ · เป้าทีม = ผู้จัดการ · Sale ไม่เห็นต้นทุน กำไร ค่าวิทยากร */
+const U = await window.authReady;
+const MGR = ["SALES_MGR", "GM", "MD"];
+const can = (...r) => U.roles.includes("ADMIN") || U.roles.some(x => r.includes(x));
+const P = {
+  edit: can("STAFF", ...MGR), reg: can("SALE", "STAFF", ...MGR), pay: can("ACCOUNT", ...MGR), target: can(...MGR),
+  cost: can("ACCOUNT", ...MGR) || !U.roles.includes("SALE"), collect: can("SALE", "ACCOUNT", ...MGR),
+};
+const dPay = ListView.dialog("dlgPay");
 const dCourse = ListView.dialog("dlgCourse"), dTrainer = ListView.dialog("dlgTrainer"), dClass = ListView.dialog("dlgClass");
 const dView = ListView.dialog("dlgView"), dEval = ListView.dialog("dlgEval"), dReg = ListView.dialog("dlgReg");
 const dHist = ListView.dialog("dlgHist"), dLead = ListView.dialog("dlgLead");
+/* แท็บที่ไม่มีสิทธิ์ เอาออกก่อนเริ่มแท็บ (เปิดจากลิงก์ #cost ก็กลับไปภาพรวม) */
+if (!P.cost) document.querySelector('#tabs [data-t="cost"]').remove();
+if (!P.target) document.querySelector('#tabs [data-t="goal"]').remove();
 ListView.tabs("tabs", t => { if (t === "goal") loadGoal(); });
 
 function grid(el, heads, rows) {
@@ -78,7 +91,7 @@ const courses = ListView($("courseList"), {
     { k: "seats", t: "ที่นั่ง", type: "num" }, { k: "validYears", t: "อายุใบประกาศ (ปี)", type: "num" }, { k: "nextCode", t: "ต่อจาก" },
     { k: "runs12", t: "รอบ 12 ด.", type: "num" }, { k: "pax12", t: "ผู้เรียน 12 ด.", type: "num" }, { k: "revenue12", t: "รายได้ 12 ด.", type: "money" }],
   title: "หลักสูตร", unit: "หลักสูตร", csvName: "Courses", empty: "ยังไม่มีหลักสูตร", sort: { k: "code" },
-  actions: [{ t: "+ วิทยากร", on: () => openTrainer(null) }, { t: "+ หลักสูตร", cls: "primary", on: () => openCourse(null) }],
+  actions: P.edit ? [{ t: "+ วิทยากร", on: () => openTrainer(null) }, { t: "+ หลักสูตร", cls: "primary", on: () => openCourse(null) }] : [],
   onRow: openCourse,
 });
 const qualHtml = t => t.quals.length ? t.quals.map(q => {
@@ -102,7 +115,7 @@ const trainers = ListView($("trainerList"), {
   cols: [
     { k: "name", t: "วิทยากร", type: "name", sub: "contact" },
     { k: "type", t: "ประเภท", type: "badge", tones: TR },
-    { k: "fee", t: "ค่าตอบแทน/วัน", type: "money" },
+    ...(P.cost ? [{ k: "fee", t: "ค่าตอบแทน/วัน", type: "money" }] : []),
     { k: "courseText", t: "หลักสูตรที่สอนได้", wrap: true },
     { t: "คุณสมบัติ", wrap: true, html: qualHtml, csv: t => t.quals.map(q => q.name + (q.expire ? " (" + q.expire + ")" : "")).join("; "), sortBy: t => t.quals.length },
     { k: "classes12", t: "รอบ 12 ด.", type: "num" },
@@ -113,7 +126,7 @@ const trainers = ListView($("trainerList"), {
     { k: "st", t: "สถานะ", type: "badge", tones: ACT },
   ],
   title: "ทะเบียนวิทยากร", unit: "คน", csvName: "Trainers", empty: "ยังไม่มีวิทยากร", sort: { k: "name" },
-  actions: [{ t: "+ ลงทะเบียนวิทยากร", cls: "primary", on: () => openTrainer(null) }],
+  actions: P.edit ? [{ t: "+ ลงทะเบียนวิทยากร", cls: "primary", on: () => openTrainer(null) }] : [],
   onRow: openTrainer,
 });
 const classes = ListView($("classList"), {
@@ -133,7 +146,7 @@ const classes = ListView($("classList"), {
     { k: "revenue", t: "รายได้", type: "money" }, { t: "เตือน", wrap: true, html: c => warnLabels(c).map(w => `<span class="badge t-warning">${esc(w)}</span>`).join(" "), csv: c => warnLabels(c).join(", ") },
     { k: "st", t: "สถานะ", type: "badge", tones: CST }],
   title: "ตารางอบรม", unit: "รุ่น", sum: "revenue", csvName: "Classes", empty: "ยังไม่มีรุ่น", sort: { k: "start", desc: true },
-  actions: [{ t: "+ เปิดรุ่น", cls: "primary", on: () => openNewClass() }],
+  actions: P.edit ? [{ t: "+ เปิดรุ่น", cls: "primary", on: () => openNewClass() }] : [],
   onRow: openClass,
 });
 const regs = ListView($("regList"), {
@@ -143,9 +156,12 @@ const regs = ListView($("regList"), {
   chips: { k: "pay", tones: PAY },
   kpis: [{ l: "ยอดลงทะเบียน", tone: "brand", v: sum("amount"), money: true }, { l: "ผู้เข้า", tone: "success", v: sum("pax"), s: () => "คน" }, { l: "ยังไม่ได้รับเงิน", tone: "warning", f: g => g.pay !== "PAID", v: sum("amount"), money: true }],
   cols: [{ k: "date", t: "วันที่", type: "date" }, { k: "classNo", t: "รุ่น", type: "key" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust" },
-    { k: "pax", t: "คน", type: "num" }, { k: "amount", t: "ยอด", type: "money" }, { k: "sourceName", t: "ที่มา" }, { k: "pay", t: "ชำระ", type: "badge", tones: PAY }],
+    { k: "pax", t: "คน", type: "num" }, { k: "amount", t: "ยอด", type: "money" }, { k: "sourceName", t: "ที่มา" }, { k: "pay", t: "ชำระ", type: "badge", tones: PAY },
+    { k: "invoice", t: "ใบแจ้งหนี้", html: g => g.invoice ? `${esc(g.invoice)}<span class="age">${esc(ListView.date(g.invDate))}</span>` : "" },
+    { k: "receipt", t: "ใบเสร็จ", html: g => g.paidDate ? `${esc(g.receipt || "-")}<span class="age">${esc(ListView.date(g.paidDate))}</span>` : "" },
+    { t: "", csv: false, sort: false, html: payBtn }],
   title: "การลงทะเบียน", unit: "รายการ", sum: "amount", csvName: "Registrations", empty: "ยังไม่มีการลงทะเบียน", sort: { k: "date", desc: true },
-  actions: [{ t: "+ ลงทะเบียน", cls: "primary", on: () => openReg() }],
+  actions: P.reg ? [{ t: "+ ลงทะเบียน", cls: "primary", on: () => openReg() }] : [],
 });
 const att = ListView($("attList"), {
   search: { ph: "ชื่อ บริษัท เลขใบประกาศ", keys: ["name", "cust", "cid", "cert", "classNo", "course"] },
@@ -171,13 +187,25 @@ const evalLv = ListView($("evalList"), {
   title: "แบบประเมินหลังอบรม", unit: "ชุด", csvName: "Training_Eval", empty: "ยังไม่มีแบบประเมิน",
   onRow: x => openClass(D.classes.find(c => c.no === x.classNo)),
 });
+function payBtn(g) {
+  if (!P.pay) return "";
+  const [t, cls] = g.pay === "DUE" ? ["วางบิล", ""] : g.pay === "INV" ? ["รับเงิน", " ok"] : ["แก้ไข", ""];
+  return `<button class="btn sm${cls}" type="button" data-pay="${g.id}">${t}</button>`;
+}
+const collectBtn = g => P.collect && g.openNo ? `<button class="btn sm" type="button" data-collect="${esc(g.openNo)}">ทวง</button>` : "";
+const overHtml = g => g.over ? `<span class="badge t-danger">${g.daysOver} วัน</span>` : (g.due ? `<span class="badge t-success">ยังไม่ถึง</span>` : "");
 const payLv = ListView($("payList"), {
   search: { ph: "รุ่น ลูกค้า", keys: ["classNo", "cid", "cust", "course"] },
   chips: { k: "pay", tones: PAY },
   cols: [{ k: "start", t: "วันอบรม", type: "date" }, { k: "classNo", t: "รุ่น", type: "key" }, { k: "course", t: "หลักสูตร", wrap: true },
     { k: "cid", t: "ลูกค้า", type: "cust", name: "cust" }, { k: "amount", t: "ยอด", type: "money" }, { k: "pay", t: "ชำระ", type: "badge", tones: PAY },
-    { t: "", csv: false, sort: false, html: g => g.pay === "DUE" ? `<button class="btn sm" type="button" data-id="${g.id}" data-pay="INV">วางบิล</button>` : (g.pay === "INV" ? `<button class="btn sm ok" type="button" data-id="${g.id}" data-pay="PAID">รับเงิน</button>` : "") }],
-  title: "ค้างชำระ", unit: "รายการ", sum: "amount", csvName: "Training_Unpaid", empty: "ไม่มีรุ่นที่จบแล้วยังค้างชำระ", sort: { k: "start" },
+    { k: "invoice", t: "ใบแจ้งหนี้" }, { k: "due", t: "ครบกำหนด", type: "date" },
+    { k: "daysOver", t: "เกินกำหนด", type: "num", html: overHtml },
+    { k: "last", t: "ทวงล่าสุด", type: "date", html: g => g.promise ? `<span class="badge t-info">นัดจ่าย ${esc(ListView.date(g.promise))}</span>` : esc(ListView.date(g.last)) },
+    { t: "", csv: false, sort: false, html: g => payBtn(g) + " " + collectBtn(g) }],
+  quick: [{ t: "เกินกำหนด", f: g => g.over }, { t: "ยังไม่วางบิล", f: g => g.pay === "DUE" }],
+  kpis: [{ l: "ค้างชำระ", tone: "warning", v: sum("amount"), money: true }, { l: "เกินกำหนด", tone: "danger", f: g => g.over, v: sum("amount"), money: true }, { l: "ยังไม่วางบิล", tone: "amber", f: g => g.pay === "DUE", v: sum("amount"), money: true }],
+  title: "ค้างชำระ", unit: "รายการ", sum: "amount", csvName: "Training_Unpaid", empty: "ไม่มีรายการค้างชำระ", sort: { k: "start" },
   onRow: g => openClass(D.classes.find(c => c.no === g.classNo)),
 });
 const expLv = ListView($("expList"), {
@@ -260,8 +288,8 @@ function renderOv() {
   ].map(([l, v, s, tone, go]) => `<div class="kpi" ${go ? `data-go="${go}"` : ""} style="--k:var(--${tone})"><div class="l">${esc(l)}</div><div class="v">${typeof v === "number" ? ListView.num(v) : v}</div><div class="s">${esc(s)}</div></div>`).join("");
   grid($("ovUp"), [{ t: "เริ่ม" }, { t: "รุ่น" }, { t: "หลักสูตร" }, { t: "ชนิด" }, { t: "วิทยากร" }, { t: "ผู้เข้า", r: true }, { t: "เตือน" }],
     up.map(c => `<tr data-open="${esc(c.no)}"><td>${esc(ListView.date(c.start))}</td><td><b>${esc(c.no)}</b></td><td>${esc(c.name)}</td><td>${badge(TYPE, c.type)}</td><td>${esc(c.trainer || "")}</td><td class="r">${c.pax}/${c.seats}</td><td>${warnLabels(c).map(w => `<span class="badge t-warning">${esc(w)}</span>`).join(" ")}</td></tr>`));
-  grid($("ovPay"), [{ t: "รุ่น" }, { t: "ลูกค้า" }, { t: "หลักสูตร" }, { t: "ยอด", r: true }, { t: "" }],
-    D.unpaid.map(g => `<tr><td>${esc(g.classNo)}</td><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td>${esc(g.course)}</td><td class="r">${money(g.amount)}</td><td>${g.pay === "INV" ? "" : `<button class="btn sm" type="button" data-pay="INV" data-id="${g.id}">วางบิล</button> `}<button class="btn sm" type="button" data-pay="PAID" data-id="${g.id}">รับเงินแล้ว</button></td></tr>`));
+  grid($("ovPay"), [{ t: "รุ่น" }, { t: "ลูกค้า" }, { t: "ใบแจ้งหนี้" }, { t: "ยอด", r: true }, { t: "เกินกำหนด" }, { t: "" }],
+    D.unpaid.slice().sort((a, b) => (b.daysOver ?? -1e9) - (a.daysOver ?? -1e9)).map(g => `<tr><td>${esc(g.classNo)}</td><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td>${g.invoice ? esc(g.invoice) : badge(PAY, g.pay)}</td><td class="r">${money(g.amount)}</td><td>${overHtml(g)}</td><td>${payBtn(g)} ${collectBtn(g)}</td></tr>`));
   grid($("ovExp"), [{ t: "บริษัท" }, { t: "ใกล้หมด", r: true }, { t: "หมดแล้ว", r: true }, { t: "ใกล้สุด" }],
     [...byCo.values()].sort((a, b) => (a.nearest || "9").localeCompare(b.nearest || "9")).map(g => `<tr data-go="hist" data-cid="${esc(g.cid)}"><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.soon}</td><td class="r">${g.expired}</td><td>${esc(ListView.date(g.nearest))}</td></tr>`));
   const watch = D.classes.filter(c => c.st === "OPEN" && c.end >= today && (warnLabels(c).length || (c.breakEven != null && c.pax < c.breakEven)));
@@ -342,19 +370,20 @@ function openClass(c) {
   const pays = D.regs.filter(g => g.classNo === c.no);
   $("cvBody").innerHTML = `<p>${esc(ListView.date(c.start))} – ${esc(ListView.date(c.end))} · ${c.days} วัน · ${esc(c.trainer || "ยังไม่ระบุวิทยากร")} · ${esc(c.venue || "-")} · ${badge(TYPE, c.type)} ${badge(CST, c.st)}</p>
     ${labels.length ? `<p>${labels.map(w => `<span class="badge t-warning">${esc(w)}</span>`).join(" ")}</p>` : ""}
-    <p>รายได้ ${money(c.revenue)} · ต้นทุน ${money(c.cost)} · กำไร ${money(c.profit)}${c.breakEven != null ? ` · คุ้มทุนที่ ${c.breakEven} คน (ตอนนี้ ${c.pax} คน)` : ""}</p>
-    <div class="form">
+    ${P.cost ? `<p>รายได้ ${money(c.revenue)} · ต้นทุน ${money(c.cost)} · กำไร ${money(c.profit)}${c.breakEven != null ? ` · คุ้มทุนที่ ${c.breakEven} คน (ตอนนี้ ${c.pax} คน)` : ""}</p>
+    <div class="form" id="zCost">
       <div><label>ค่าวิทยากร</label><input id="zTrainer" type="number" min="0" step="0.01" value="${c.costTrainer}"></div>
       <div><label>ค่าสถานที่</label><input id="zVenue" type="number" min="0" step="0.01" value="${c.costVenue}"></div>
       <div><label>อาหาร/คน/วัน</label><input id="zFood" type="number" min="0" step="0.01" value="${c.costFood}"></div>
       <div><label>เอกสาร/คน</label><input id="zDoc" type="number" min="0" step="0.01" value="${c.costDoc}"></div>
       <div><label>อื่น ๆ</label><input id="zOther" type="number" min="0" step="0.01" value="${c.costOther}"></div>
-    </div>
+    </div>` : `<p>รายได้ ${money(c.revenue)} · ผู้เข้า ${c.pax}/${c.seats} คน</p>`}
     <h3>ผู้เข้าอบรม</h3>
-    <table class="grid"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>บริษัท</th><th>การเข้า</th><th>คะแนน</th><th>ใบประกาศ</th><th></th></tr></thead><tbody>${rows.map(a => `<tr data-id="${a.id}" data-name="${esc(a.name)}" data-cust="${esc(a.cust || "")}"><td>${esc(a.name)}</td><td><input data-pos value="${esc(a.position || "")}"></td><td>${esc(a.cust || a.cid || "")}</td><td><select data-att><option value=""${a.attended == null ? " selected" : ""}>ยังไม่บันทึก</option><option value="1"${a.attended === true ? " selected" : ""}>มา</option><option value="0"${a.attended === false ? " selected" : ""}>ขาด</option></select></td><td><input data-score type="number" min="0" max="100" step="0.1" value="${a.score ?? ""}" style="width:80px"></td><td>${a.cert ? `<span class="badge t-success">${esc(a.cert)}</span>` : ""}</td><td><button class="btn sm" type="button" data-ev="${a.id}">ประเมิน</button></td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีผู้สมัคร</td></tr>`}</tbody></table>
+    <table class="grid"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>บริษัท</th><th>การเข้า</th><th>คะแนน</th><th>ใบประกาศ</th><th></th></tr></thead><tbody>${rows.map(a => `<tr data-id="${a.id}" data-name="${esc(a.name)}" data-cust="${esc(a.cust || "")}"><td>${esc(a.name)}</td><td><input data-pos value="${esc(a.position || "")}"></td><td>${esc(a.cust || a.cid || "")}</td><td><select data-att><option value=""${a.attended == null ? " selected" : ""}>ยังไม่บันทึก</option><option value="1"${a.attended === true ? " selected" : ""}>มา</option><option value="0"${a.attended === false ? " selected" : ""}>ขาด</option></select></td><td><input data-score type="number" min="0" max="100" step="0.1" value="${a.score ?? ""}" style="width:80px"></td><td>${a.cert ? `<span class="badge t-success">${esc(a.cert)}</span>` : ""}</td><td>${P.edit ? `<button class="btn sm" type="button" data-ev="${a.id}">ประเมิน</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีผู้สมัคร</td></tr>`}</tbody></table>
     <p class="note">เกณฑ์ผ่าน: เข้าอบรมและคะแนนตั้งแต่ ${D.settings.pass} ขึ้นไป การออกใบประกาศจะปิดรุ่นเป็นจบแล้ว แล้วคำนวณวันหมดอายุตามอายุใบประกาศของหลักสูตร</p>
     <h3>การชำระเงิน</h3>
-    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.pay === "PAID" ? "" : `${g.pay === "INV" ? "" : `<button class="btn sm" type="button" data-pay="INV" data-id="${g.id}">วางบิล</button> `}<button class="btn sm" type="button" data-pay="PAID" data-id="${g.id}">รับเงินแล้ว</button>`}</td></tr>`).join("") || `<tr><td class="note" colspan="5">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
+    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th>ใบแจ้งหนี้</th><th>ใบเสร็จ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.invoice ? esc(g.invoice) + " · " + esc(ListView.date(g.invDate)) : ""}</td><td>${g.paidDate ? esc(g.receipt || "-") + " · " + esc(ListView.date(g.paidDate)) : ""}</td><td>${payBtn(g)}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
+  $("cvBody").querySelectorAll(P.edit ? "x" : "input, select").forEach(x => { x.disabled = true; });
   dView.err("");
   dView.open();
 }
@@ -474,13 +503,38 @@ async function reload() {
   if (!$("gPct").value) $("gPct").value = D.settings.growth;
 }
 async function run(dlg, fn) { try { await fn(); if (dlg) dlg.close(); await reload(); } catch (e) { if (dlg) dlg.err(e.message); else alert(e.message); } }
-async function markPay(id, status) {
-  await api("pay", { id: +id, status });
-  const no = viewNo;
-  const open = dView.el.classList.contains("show");
-  await reload();
-  if (open) { const c = D.classes.find(x => x.no === no); if (c) openClass(c); }
+/* วางบิล / รับเงิน : วางบิลต้องมีเลขและวันที่ใบแจ้งหนี้ (ใบนี้จะเข้าลูกหนี้ของบัญชีและนับเครดิตเทอม) รับเงินต้องมีวันรับเงิน */
+function openPay(id) {
+  const g = D.regs.find(x => x.id === id) || D.unpaid.find(x => x.id === id);
+  if (!g) return;
+  $("pyId").value = id;
+  $("pyInfo").innerHTML = `<b>${esc(g.cust || g.cid)}</b> <span class="cid">${esc(g.cid)}</span> · รุ่น ${esc(g.classNo)} · ยอด <b>${money(g.amount)}</b> บาท`;
+  $("pySt").value = g.pay === "DUE" || !g.pay ? "INV" : "PAID";
+  $("pyInv").value = g.invoice || "";
+  $("pyInvDate").value = g.invDate || (g.pay === "DUE" ? today : "");
+  $("pyPaid").value = g.paidDate || (g.pay === "INV" ? today : "");
+  $("pyRec").value = g.receipt || "";
+  syncPay();
+  dPay.err("");
+  dPay.open();
 }
+function syncPay() {
+  const st = $("pySt").value;
+  $("pyInv").disabled = $("pyInvDate").disabled = st === "";
+  $("pyPaid").disabled = $("pyRec").disabled = st !== "PAID";
+}
+$("pySt").onchange = syncPay;
+$("bPay").onclick = async () => {
+  const no = viewNo, open = dView.el.classList.contains("show");
+  try {
+    const st = $("pySt").value;
+    await api("pay", { id: +$("pyId").value, status: st, invoice: $("pyInv").value, invoiceDate: $("pyInvDate").value,
+      paidDate: st === "PAID" ? $("pyPaid").value : "", receipt: st === "PAID" ? $("pyRec").value : "" });
+    dPay.close();
+    await reload();
+    if (open) { const c = D.classes.find(x => x.no === no); if (c) openClass(c); }
+  } catch (e) { dPay.err(e.message); }
+};
 $("bCourse").onclick = () => run(dCourse, () => api("course", {
   code: $("cCode").value, name: $("cName").value, hours: +$("cHours").value, publicPrice: +$("cPub").value, inhousePrice: +$("cIn").value,
   seats: +$("cSeats").value, category: +$("cCat").value, validYears: +$("cValid").value, nextId: $("cNext").value ? +$("cNext").value : null,
@@ -590,7 +644,9 @@ document.body.addEventListener("click", async e => {
     return;
   }
   const pay = e.target.closest("[data-pay]");
-  if (pay) { try { await markPay(pay.dataset.id, pay.dataset.pay); } catch (err) { alert(err.message); } return; }
+  if (pay) { openPay(+pay.dataset.pay); return; }
+  const col = e.target.closest("[data-collect]");
+  if (col) { CollectLog.open(col.dataset.collect, { onSaved: () => reload().catch(err => alert(err.message)) }); return; }
   const go = e.target.closest("[data-go]");
   if (go) {
     const cid = go.dataset.cid;
@@ -600,6 +656,9 @@ document.body.addEventListener("click", async e => {
   const tr = e.target.closest("tr[data-open]");
   if (tr && !e.target.closest("button,a,input,select")) openClass(D.classes.find(c => c.no === tr.dataset.open));
 });
+const hide = el => { if (el) el.style.display = "none"; };
+if (!P.edit) ["bSaveClass", "bIssue", "bEval"].forEach(id => hide($(id)));
+if (!P.reg) hide($("bLead"));
 try {
   await reload();
   const cid = new URLSearchParams(location.search).get("cid");

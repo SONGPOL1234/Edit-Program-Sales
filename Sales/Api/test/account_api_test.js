@@ -16,7 +16,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', na
   const paid = rows.filter(x => x.Status === 'PAID');
   const open = rows.filter(x => x.Status !== 'PAID');
   ok(paid.length > 0 && open.length > 0, 'มีทั้งใบที่รับเงินแล้วและค้างชำระ', { paid: paid.length, open: open.length });
-  ok(paid.every(x => x.TaxInvoiceNo), 'ใบที่รับชำระแล้วมีเลข RV');
+  ok(paid.filter(x => x.Biz === 'CAL').every(x => x.TaxInvoiceNo), 'ใบสอบเทียบที่รับชำระแล้วมีเลข RV (อบรมเลขใบเสร็จไม่บังคับ)');
   ok(open.some(x => x.Days > d.payDays), 'มีลูกหนี้เกินกำหนด');
   const one = rows.find(x => x.Biz === 'CAL' && x.Items > 0 && x.Items <= 8) || rows.find(x => x.Biz === 'CAL' && x.Items > 0);
   const lines = d.lines.filter(l => l[LF.InvoiceNo] === one.InvoiceNo);

@@ -3,7 +3,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmtD = ListView.date, fmtM = ListView.money;
-const BIZ = { CAL: ["สอบเทียบ", "info"], PRD: ["สินค้า", "violet"] };
+const BIZ = { CAL: ["สอบเทียบ", "info"], PRD: ["สินค้า", "violet"], TRN: ["อบรม", "teal"] };
 const ST = { OPEN: ["ค้างชำระ", "warning"], OVER: ["เกินกำหนด", "danger"], PARTIAL: ["รับบางส่วน", "amber"], PAID: ["รับชำระแล้ว", "success"] };
 let DATA;
 try {

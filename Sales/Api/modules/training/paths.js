@@ -3,6 +3,7 @@
    /results  /evaluations  /documents  /document  /instructors
    การบันทึกของระบบขายยังอยู่ที่ /course /class /register /trainer /result /certificates /evaluation /lead /pay /target */
 const { wrap } = require('../../routes/util');
+const { onlyAll } = require('../crm/scope');
 
 function miss(res) {
   res.status(404).json({ ok: false, error: 'ไม่พบรายการ' });
@@ -13,7 +14,9 @@ function today() {
   return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
 }
 
-module.exports = function mount(router) {
+/* ทุกเส้นทางในไฟล์นี้อ่านข้อมูลทุกลูกค้ารวมต้นทุน : เปิดเฉพาะผู้ที่เห็นทั้งหมด (ไม่ใช่ Sale) หน้าจอของระบบขายใช้ /data ที่กรองตามสิทธิ์ */
+module.exports = function mount(appRouter) {
+  const router = { get: (p, ...h) => appRouter.get(p, onlyAll, ...h), snapshot: () => appRouter.snapshot() };
   const snap = () => router.snapshot();
 
   router.get(['/', '/dashboard'], wrap(async (req, res) => {

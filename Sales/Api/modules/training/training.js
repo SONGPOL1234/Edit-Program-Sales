@@ -1,8 +1,20 @@
 /* อบรมกลุ่ม 2 : หลักสูตร วิทยากร รุ่น ลงทะเบียน ผู้เรียน ใบประกาศ ลูกค้าเป้าหมาย เป้าทีม
-   อ่านวิว Tr_ เขียนผ่าน sp_Tr_* */
+   อ่านวิว Tr_ เขียนผ่าน sp_Tr_*
+   สิทธิ์ (ADMIN ผ่านทุกข้อ)
+   - หลักสูตร วิทยากร เปิดรุ่น ผลอบรม ใบประกาศ แบบประเมิน ต้นทุนรุ่น : เจ้าหน้าที่ และผู้จัดการ
+   - ลงทะเบียน ติดตามลูกค้าเป้าหมาย : Sale (เฉพาะลูกค้าตัวเอง) เจ้าหน้าที่ และผู้จัดการ
+   - วางบิล / รับเงิน : บัญชี และผู้จัดการ · เป้าทีม : ผู้จัดการ
+   - Sale เห็นตารางรุ่นทั้งหมด แต่ไม่เห็นต้นทุน กำไร และค่าวิทยากร  การลงทะเบียน ผู้เรียน ค้างชำระ และลูกค้าเป้าหมาย เห็นเฉพาะลูกค้าตัวเอง */
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
+const { need, MANAGERS } = require('../../routes/auth');
+const { scopeOf, MY_CUST, assertMine, onlyAll } = require('../crm/scope');
+
+const EDIT = need('STAFF', ...MANAGERS);
+const REG = need('SALE', 'STAFF', ...MANAGERS);
+const PAY = need('ACCOUNT', ...MANAGERS);
+const TARGET = need(...MANAGERS);
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;
@@ -46,7 +58,8 @@ async function snapshot() {
     JOIN dbo.v_Tr_ClassFinance f ON f.ClassNo = s.ClassNo
     ORDER BY s.StartDate;
     SELECT g.RegId, g.ClassNo, g.CustomerId, p.AccountName, g.Amount, g.Source, g.ReferSaleName, g.PayStatus,
-           D = CONVERT(CHAR(10), g.RegDate, 23),
+           D = CONVERT(CHAR(10), g.RegDate, 23), g.InvoiceNo, InvDate = CONVERT(CHAR(10), g.InvoiceDate, 23),
+           PaidDate = CONVERT(CHAR(10), g.PaidDate, 23), g.ReceiptNo,
            Pax = (SELECT COUNT(*) FROM dbo.Tr_Attendee x WHERE x.RegId = g.RegId)
     FROM dbo.Tr_Registration g
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
@@ -82,13 +95,18 @@ async function snapshot() {
     SELECT AttendeeId, ScoreContent, ScoreTrainer, ScoreVenue, Interest, Comment FROM dbo.Tr_Evaluation;
     SELECT SettingKey, SettingValue FROM dbo.Tr_Setting
     WHERE SettingKey IN ('TargetGrowthPct', 'PassScore', 'CertExpireWarnDays');
+    /* ค้างชำระ : รุ่นจบแล้วยังไม่รับเงิน หรือวางบิลแล้ว (รวมรุ่นที่ยังไม่จบ) พร้อมวันครบกำหนดและการทวงจาก v_Ac_OpenInvoice */
     SELECT g.RegId, g.ClassNo, g.CustomerId, p.AccountName, g.Amount, g.PayStatus, co.CourseName,
-           StartDate = CONVERT(CHAR(10), c.StartDate, 23)
+           StartDate = CONVERT(CHAR(10), c.StartDate, 23), g.InvoiceNo, InvDate = CONVERT(CHAR(10), g.InvoiceDate, 23),
+           OpenNo = o.InvoiceNo, Due = CONVERT(CHAR(10), o.Due, 23), o.DaysOver, o.IsOver,
+           LastContact = CONVERT(CHAR(10), o.LastContact, 23), o.LastResult, PromiseDate = CONVERT(CHAR(10), o.PromiseDate, 23)
     FROM dbo.Tr_Registration g
     JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
     JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
-    WHERE c.Status = 'DONE' AND g.PayStatus <> 'PAID'
+    LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.Biz = 'TRN'
+         AND o.InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))
+    WHERE c.Status <> 'CANCEL' AND ISNULL(g.PayStatus, '') <> 'PAID' AND (c.Status = 'DONE' OR g.PayStatus = 'INV')
     ORDER BY c.StartDate;
   `);
   const byTrainer = (rows, pick) => {
@@ -145,6 +163,7 @@ async function snapshot() {
     regs: q.recordsets[3].map(r => ({
       id: r.RegId, classNo: t(r.ClassNo), cid: t(r.CustomerId), cust: t(r.AccountName), amount: n(r.Amount),
       source: t(r.Source), refer: t(r.ReferSaleName), pay: t(r.PayStatus) || '', date: d(r.D), pax: n(r.Pax),
+      invoice: t(r.InvoiceNo), invDate: d(r.InvDate), paidDate: d(r.PaidDate), receipt: t(r.ReceiptNo),
     })),
     attendees: q.recordsets[4].map(r => ({
       id: r.AttendeeId, name: t(r.FullName), position: t(r.Position), cid: t(r.CustomerId), cust: t(r.AccountName),
@@ -169,12 +188,39 @@ async function snapshot() {
     unpaid: q.recordsets[11].map(r => ({
       id: r.RegId, classNo: t(r.ClassNo), cid: t(r.CustomerId), cust: t(r.AccountName),
       amount: n(r.Amount), pay: t(r.PayStatus) || '', course: t(r.CourseName), start: d(r.StartDate),
+      invoice: t(r.InvoiceNo), invDate: d(r.InvDate), openNo: t(r.OpenNo), due: d(r.Due),
+      daysOver: r.DaysOver == null ? null : n(r.DaysOver), over: !!r.IsOver,
+      last: d(r.LastContact), lastResult: t(r.LastResult), promise: d(r.PromiseDate),
     })),
   };
 }
-router.get('/data', wrap(async (req, res) => { res.json(await snapshot()); }));
+/* ข้อมูลของหน้า training ตามสิทธิ์ผู้ใช้ */
+async function forUser(req) {
+  const D = await snapshot();
+  const sc = scopeOf(req);
+  if (sc.seeAll) return D;
+  const mine = new Set((await (await pool()).request().input('Me', sql.NVarChar(100), sc.me)
+    .query(`SELECT CustomerNo FROM ${MY_CUST} x`)).recordset.map(r => String(r.CustomerNo || '').trim()));
+  const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
+  const own = x => mine.has(String(x.cid || '').trim());
+  D.regs = D.regs.filter(g => own(g) || key(g.refer) === sc.me);
+  const regIds = new Set(D.regs.map(g => g.id));
+  D.attendees = D.attendees.filter(a => own(a) || regIds.has(a.regId));
+  const attIds = new Set(D.attendees.map(a => a.id));
+  D.evals = D.evals.filter(e => attIds.has(e.id));
+  D.unpaid = D.unpaid.filter(g => regIds.has(g.id));
+  D.leads = D.leads.filter(own);
+  /* ไม่ส่งต้นทุน กำไร ค่าวิทยากร */
+  D.classes.forEach(c => { ['cost', 'profit', 'breakEven', 'costTrainer', 'costVenue', 'costFood', 'costDoc', 'costOther'].forEach(k => { c[k] = null; }); });
+  D.trainers.forEach(x => { x.fee = null; });
+  return D;
+}
+router.get('/data', wrap(async (req, res) => {
+  const sc = scopeOf(req);
+  res.json({ ...(await forUser(req)), seeAll: sc.seeAll });
+}));
 
-router.get('/targets', wrap(async (req, res) => {
+router.get('/targets', onlyAll, wrap(async (req, res) => {
   const year = num(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
   const db = await pool();
   const prog = await db.request().input('Year', sql.Int, year).execute('dbo.sp_Tr_TargetProgress');
@@ -207,7 +253,7 @@ router.get('/targets', wrap(async (req, res) => {
   });
 }));
 
-router.post('/course', wrap(async (req, res) => {
+router.post('/course', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const code = str(b.code, 20);
   const name = str(b.name, 250);
@@ -232,7 +278,7 @@ router.post('/course', wrap(async (req, res) => {
   res.json({ ok: true, id: row && row.CourseId, code: row && row.CourseCode });
 }));
 
-router.post('/trainer', wrap(async (req, res) => {
+router.post('/trainer', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const name = str(b.name, 150);
   const type = str(b.type, 1) || 'I';
@@ -263,7 +309,7 @@ router.post('/trainer', wrap(async (req, res) => {
   res.json({ ok: true, id: row && Number(row.TrainerId), name: row && row.TrainerName });
 }));
 
-router.post('/class', wrap(async (req, res) => {
+router.post('/class', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const courseId = num(b.courseId, 'หลักสูตร', 1);
   const type = str(b.type, 1);
@@ -286,7 +332,7 @@ router.post('/class', wrap(async (req, res) => {
   res.json({ ok: true, no: r.output.ClassNo });
 }));
 
-router.post('/register', wrap(async (req, res) => {
+router.post('/register', REG, wrap(async (req, res) => {
   const b = req.body || {};
   const classNo = str(b.classNo, 20);
   const customer = str(b.customer, 20);
@@ -294,6 +340,7 @@ router.post('/register', wrap(async (req, res) => {
     name: str(x.name, 150), position: str(x.position, 100), email: str(x.email, 150),
   })).filter(x => x.name) : [];
   if (!classNo || !customer || !names.length) bad('ต้องมีรุ่น ลูกค้า และชื่อผู้เข้าอบรม');
+  await assertMine(req, customer);
   const source = str(b.source, 5) || 'TEAM';
   if (!['SALE', 'TEAM', 'WEB'].includes(source)) bad('ที่มาของผู้สมัครไม่ถูกต้อง');
   const r = await (await pool()).request()
@@ -308,7 +355,7 @@ router.post('/register', wrap(async (req, res) => {
   res.json({ ok: true, id: r.output.RegId });
 }));
 
-router.post('/result', wrap(async (req, res) => {
+router.post('/result', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const id = num(b.id, 'ผู้เข้าอบรม', 1);
   if (!id || typeof b.attended !== 'boolean') bad('ต้องระบุผู้เข้าอบรมและว่าเข้าอบรมหรือไม่');
@@ -320,7 +367,7 @@ router.post('/result', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/results', wrap(async (req, res) => {
+router.post('/results', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const classNo = str(b.classNo, 20);
   const rows = Array.isArray(b.rows) ? b.rows.map(x => ({
@@ -337,7 +384,7 @@ router.post('/results', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/class-cost', wrap(async (req, res) => {
+router.post('/class-cost', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const classNo = str(b.classNo, 20);
   if (!classNo) bad('ต้องระบุรุ่น');
@@ -353,14 +400,14 @@ router.post('/class-cost', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/certificates', wrap(async (req, res) => {
+router.post('/certificates', EDIT, wrap(async (req, res) => {
   const classNo = str((req.body || {}).classNo, 20);
   if (!classNo) bad('ต้องระบุรุ่น');
   const r = await (await pool()).request().input('ClassNo', sql.VarChar(20), classNo).execute('dbo.sp_Tr_IssueCertificates');
   res.json({ ok: true, certs: (r.recordset || []).map(x => ({ name: t(x.FullName), no: t(x.CertNo), expire: d(x.CertExpireDate) })) });
 }));
 
-router.post('/evaluation', wrap(async (req, res) => {
+router.post('/evaluation', EDIT, wrap(async (req, res) => {
   const b = req.body || {};
   const id = num(b.id, 'ผู้เข้าอบรม', 1);
   const content = num(b.content, 'คะแนนเนื้อหา', 1, 5);
@@ -379,13 +426,14 @@ router.post('/evaluation', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/lead', wrap(async (req, res) => {
+router.post('/lead', REG, wrap(async (req, res) => {
   const b = req.body || {};
   const type = str(b.type, 1);
   const customer = str(b.customer, 20);
   const courseId = num(b.courseId, 'หลักสูตร', -1);
   const status = str(b.status, 1);
   if (!type || !customer || courseId == null || !status) bad('ต้องมีประเภทโอกาส ลูกค้า หลักสูตร และสถานะ');
+  await assertMine(req, customer);
   await (await pool()).request()
     .input('LeadType', sql.Char(1), type)
     .input('CustomerId', sql.VarChar(20), customer)
@@ -397,19 +445,25 @@ router.post('/lead', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/pay', wrap(async (req, res) => {
+router.post('/pay', PAY, wrap(async (req, res) => {
   const b = req.body || {};
   const id = num(b.id, 'การลงทะเบียน', 1);
   const status = str(b.status, 5) || '';
   if (!id) bad('ต้องระบุการลงทะเบียน');
+  /* วางบิล : เลขและวันที่ใบแจ้งหนี้  รับเงิน : วันรับเงินและเลขใบเสร็จ (sp_Tr_SetBilling ใน Database/Finance_Collect.sql) */
   await (await pool()).request()
     .input('RegId', sql.Int, id)
     .input('PayStatus', sql.VarChar(5), status)
-    .execute('dbo.sp_Tr_SetPay');
+    .input('InvoiceNo', sql.VarChar(30), str(b.invoice, 30))
+    .input('InvoiceDate', sql.Date, date(b.invoiceDate, 'วันที่ใบแจ้งหนี้'))
+    .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน'))
+    .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_SetBilling');
   res.json({ ok: true });
 }));
 
-router.post('/target', wrap(async (req, res) => {
+router.post('/target', TARGET, wrap(async (req, res) => {
   const pct = num((req.body || {}).pct, 'เป้าเติบโต', -50, 200);
   if (pct == null) bad('ต้องระบุเปอร์เซ็นต์เป้าเติบโต');
   await (await pool()).request().input('Pct', sql.Decimal(6, 2), pct).execute('dbo.sp_Tr_SetTargetGrowth');

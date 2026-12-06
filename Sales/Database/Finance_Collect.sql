@@ -10,6 +10,10 @@
                                "เกินกำหนด" = วันครบกำหนดผ่านไปแล้ว  ทุกหน้าจอใช้นิยามนี้ (crm, finance, งานของฉัน)
                                พร้อมการติดต่อล่าสุดและวันนัดจ่ายจาก Ac_CollectLog
    C. sp_Ac_SaveCollectLog     บันทึกการทวง 1 ครั้ง (THROW 50601–50606)
+   D. ค่าอบรมเป็นลูกหนี้       Tr_Registration เพิ่มวันที่ใบแจ้งหนี้ วันรับเงิน เลขใบเสร็จ
+                               sp_Tr_SetBilling วางบิล / รับเงิน / ล้าง (THROW 50611–50617)
+                               การลงทะเบียนที่วางบิลแล้วยังไม่รับเงิน อยู่ใน v_Ac_OpenInvoice เป็นธุรกิจ TRN
+                               ใบเก่าที่ไม่มีเลขใบแจ้งหนี้ ใช้เลข TRN-<RegId> และวันจบรุ่นเป็นวันที่ใบ
    ===================================================================== */
 SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;
@@ -38,9 +42,17 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Ac_CollectLog_Customer
     CREATE INDEX IX_Ac_CollectLog_Customer ON dbo.Ac_CollectLog (CustomerID, ContactDate DESC);
 GO
 
+/* ---------- D1. ช่องวางบิล / รับเงินของค่าอบรม (ต้องมีก่อนวิว) ---------- */
+IF COL_LENGTH('dbo.Tr_Registration', 'InvoiceDate') IS NULL ALTER TABLE dbo.Tr_Registration ADD InvoiceDate DATE NULL;
+IF COL_LENGTH('dbo.Tr_Registration', 'PaidDate') IS NULL ALTER TABLE dbo.Tr_Registration ADD PaidDate DATE NULL;
+IF COL_LENGTH('dbo.Tr_Registration', 'ReceiptNo') IS NULL ALTER TABLE dbo.Tr_Registration ADD ReceiptNo NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Tr_Registration', 'BilledBy') IS NULL ALTER TABLE dbo.Tr_Registration ADD BilledBy NVARCHAR(100) NULL;
+GO
+
 /* ---------- B. ใบแจ้งหนี้ค้างชำระ ----------
    สอบเทียบ : St_ItemTrack รายการที่มีเลข IV แต่ยังไม่มีเลข RV (TaxInvoiceNo) ยอด = รายการที่ยังไม่รับชำระ
-   สินค้า : Pd_SaleLine (ยังไม่มีการรับชำระในระบบ นับค้างทั้งใบ เหมือนหน้าลูกหนี้เดิม) */
+   สินค้า : Pd_SaleLine (ยังไม่มีการรับชำระในระบบ นับค้างทั้งใบ เหมือนหน้าลูกหนี้เดิม)
+   อบรม : Tr_Registration ที่วางบิลแล้ว (PayStatus = INV) ของรุ่นที่ไม่ยกเลิก หลายการลงทะเบียนใช้เลขใบเดียวกันได้ */
 CREATE OR ALTER VIEW dbo.v_Ac_OpenInvoice
 AS
 WITH cfg AS (
@@ -60,6 +72,16 @@ WITH cfg AS (
     FROM dbo.Pd_SaleLine s
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
     GROUP BY s.InvoiceNo
+    UNION ALL
+    SELECT k.InvoiceNo, 'TRN', MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)),
+           CONVERT(NVARCHAR(20), MIN(g.CustomerId)), MIN(COALESCE(p.AccountName, g.CustomerId)), MIN(g.ReferSaleName),
+           COUNT(*), SUM(ISNULL(g.Amount, 0))
+    FROM dbo.Tr_Registration g
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
+    CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
+    WHERE g.PayStatus = 'INV' AND c.Status <> 'CANCEL'
+    GROUP BY k.InvoiceNo
 )
 SELECT iv.InvoiceNo, iv.Biz, iv.InvoiceDate, iv.CustomerID, iv.CustomerName,
        SaleName = COALESCE(NULLIF(LTRIM(RTRIM(iv.SaleName)), N''), sp.SaleName), OwnerSale = sp.SaleName,
@@ -115,5 +137,57 @@ BEGIN
     INSERT dbo.Ac_CollectLog (InvoiceNo, CustomerID, ContactDate, Channel, Result, PromiseDate, PromiseAmt, Note, CreatedBy)
     VALUES (@InvoiceNo, @cid, @ContactDate, @Channel, @Result, @PromiseDate, @PromiseAmt, NULLIF(LTRIM(RTRIM(@Note)), N''), @UserName);
     SELECT LogID = CAST(SCOPE_IDENTITY() AS INT);
+END
+GO
+
+/* ---------- D2. วางบิล / รับเงินค่าอบรม ----------
+   @PayStatus : '' ล้าง (ยังไม่วางบิล) · INV วางบิล ต้องมีเลขและวันที่ใบแจ้งหนี้ · PAID รับเงิน ต้องมีวันรับเงิน (เลขใบแจ้งหนี้ไม่บังคับ เช่นจ่ายสดหน้างาน)
+   เลขใบแจ้งหนี้ห้ามซ้ำกับใบสอบเทียบ / สินค้า และใช้ร่วมกันได้เฉพาะการลงทะเบียนของลูกค้ารายเดียวกัน */
+CREATE OR ALTER PROCEDURE dbo.sp_Tr_SetBilling
+    @RegId       INT,
+    @PayStatus   VARCHAR(5),
+    @InvoiceNo   VARCHAR(30) = NULL,
+    @InvoiceDate DATE = NULL,
+    @PaidDate    DATE = NULL,
+    @ReceiptNo   NVARCHAR(30) = NULL,
+    @UserName    NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE), @cid VARCHAR(20), @cls VARCHAR(10), @oldNo VARCHAR(30), @oldDate DATE;
+    SET @PayStatus = ISNULL(@PayStatus, '');
+    SET @InvoiceNo = NULLIF(LTRIM(RTRIM(@InvoiceNo)), '');
+    SET @ReceiptNo = NULLIF(LTRIM(RTRIM(@ReceiptNo)), N'');
+    SELECT @cid = g.CustomerId, @cls = c.Status, @oldNo = g.InvoiceNo, @oldDate = g.InvoiceDate
+    FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo WHERE g.RegId = @RegId;
+    IF @cls IS NULL THROW 50611, N'ไม่พบการลงทะเบียน', 1;
+    IF @PayStatus NOT IN ('', 'INV', 'PAID') THROW 50612, N'สถานะการชำระไม่ถูกต้อง', 1;
+    IF @cls = 'CANCEL' AND @PayStatus <> '' THROW 50613, N'รุ่นนี้ยกเลิกแล้ว วางบิลหรือรับเงินไม่ได้', 1;
+    IF @PayStatus = '' BEGIN
+        UPDATE dbo.Tr_Registration SET PayStatus = '', InvoiceNo = NULL, InvoiceDate = NULL, PaidDate = NULL, ReceiptNo = NULL, BilledBy = @UserName
+        WHERE RegId = @RegId;
+        RETURN;
+    END
+    /* รับเงินโดยไม่ส่งเลขใบ : ใช้ของเดิม */
+    IF @PayStatus = 'PAID' AND @InvoiceNo IS NULL SELECT @InvoiceNo = @oldNo, @InvoiceDate = ISNULL(@InvoiceDate, @oldDate);
+    IF @PayStatus = 'INV' AND (@InvoiceNo IS NULL OR @InvoiceDate IS NULL)
+        THROW 50614, N'วางบิลต้องใส่เลขและวันที่ใบแจ้งหนี้', 1;
+    IF @PayStatus = 'PAID' AND @PaidDate IS NULL
+        THROW 50615, N'รับเงินต้องใส่วันที่รับเงิน', 1;
+    IF @InvoiceDate > @today OR @PaidDate > @today
+        THROW 50616, N'วันที่ใบแจ้งหนี้ / วันรับเงินต้องไม่เกินวันนี้', 1;
+    IF @PaidDate < @InvoiceDate
+        THROW 50616, N'วันรับเงินต้องไม่ก่อนวันที่ใบแจ้งหนี้', 1;
+    IF @InvoiceNo IS NOT NULL AND (
+         EXISTS (SELECT 1 FROM dbo.St_ItemTrack WHERE InvoiceNo = @InvoiceNo)
+      OR EXISTS (SELECT 1 FROM dbo.Pd_SaleLine WHERE InvoiceNo = @InvoiceNo)
+      OR EXISTS (SELECT 1 FROM dbo.Tr_Registration WHERE InvoiceNo = @InvoiceNo AND RegId <> @RegId AND CustomerId <> @cid))
+        THROW 50617, N'เลขใบแจ้งหนี้นี้ใช้กับงานอื่นหรือลูกค้ารายอื่นแล้ว', 1;
+    UPDATE dbo.Tr_Registration
+    SET PayStatus = @PayStatus, InvoiceNo = @InvoiceNo, InvoiceDate = @InvoiceDate,
+        PaidDate = CASE WHEN @PayStatus = 'PAID' THEN @PaidDate END,
+        ReceiptNo = CASE WHEN @PayStatus = 'PAID' THEN @ReceiptNo END,
+        BilledBy = @UserName
+    WHERE RegId = @RegId;
 END
 GO

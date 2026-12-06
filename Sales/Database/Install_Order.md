@@ -20,7 +20,7 @@
 | 12 | `Database/CrmAccount_Rules.sql` | กฎ CRM และบัญชีที่หน้าจอ `Sales/Api` ใช้ | 1–10 |
 | 13 | `Database/SalesFlow_Rules.sql` | อนุมัติหลายระดับ ไฟล์ PO ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง | 12 |
 | 14 | `Database/Auth_Customer.sql` | ผู้ใช้ รหัสผ่าน session บทบาท (`Sys_User`, `Sys_Session`, `Sys_Role`) และทะเบียนลูกค้า (`sp_Cus_SaveParty`, ผู้ติดต่อ ที่อยู่ รวมลูกค้า `sp_Cus_Merge`, คิวตรวจข้อมูลก่อนย้าย `v_Cus_ReviewQueue` / `sp_Cus_ReviewSave`) | 13 |
-| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` | 14 |
+| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` · ข้อมูลวางบิลอบรม (คอลัมน์ใหม่ใน `Tr_Registration`, `sp_Tr_SetBilling`) ใบอบรมที่วางบิลเข้าวิวเป็น Biz TRN (ต้องติดตั้งระบบอบรมก่อน) | 14 |
 
 **ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
 
@@ -28,6 +28,7 @@
 - รันด้วย `sqlcmd` ต้องใส่ `-I` (และ `-f 65001` สำหรับภาษาไทย) เช่น `sqlcmd -S .\SQLEXPRESS -E -d CalLAB_Test -b -I -f 65001 -i Auth_Customer.sql`
   ถ้าไม่ใส่ `-I` procedure จะถูกสร้างด้วย `QUOTED_IDENTIFIER OFF` แล้วบันทึกลงตารางที่มี filtered index ไม่ได้ (SSMS และ TestKit เปิดให้อยู่แล้ว)
 - รัน `Training_Management.sql` ซ้ำภายหลัง จะทับ `sp_Tr_TargetProgress` กลับเป็นแบบเดิม ให้รัน `Sales_KPI.sql` ตามอีกครั้ง
+- รัน `Training_Management.sql` ซ้ำภายหลัง ไม่กระทบข้อมูลวางบิลอบรม (ตารางสร้างเฉพาะเมื่อยังไม่มี และ `sp_Tr_SetBilling` อยู่ในข้อ 15)
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 
 ## หลังติดตั้งครั้งแรก

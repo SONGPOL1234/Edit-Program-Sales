@@ -1,5 +1,6 @@
 /* API ส่วนบัญชี : ลูกหนี้จากใบแจ้งหนี้ที่ซิงก์แล้ว
    สอบเทียบอ่านจาก St_ItemTrack (IV / RV)  สินค้าอ่านจาก Pd_SaleLine เมื่อมีการขาย
+   อบรมอ่านจาก Tr_Registration ที่วางบิลแล้ว (รับเงินก่อนมีระบบวางบิลและไม่มีวันที่ใบ ไม่นับเป็นใบแจ้งหนี้) (เลขใบ วันที่ใบ วันรับเงิน เลขใบเสร็จ บันทึกที่หน้าอบรม sp_Tr_SetBilling)
    การรับชำระมาจากโปรแกรมเดิมตอนซิงก์  วงเงินเครดิตบันทึกผ่าน sp_Cus_SetCreditLimit     */
 const express = require('express');
 const { sql, pool } = require('../../db');
@@ -46,6 +47,18 @@ router.get('/data', wrap(async (req, res) => {
         GROUP BY CustomerID
       ) n ON n.CustomerID = s.CustomerId
       GROUP BY s.InvoiceNo
+      UNION ALL
+      SELECT k.InvoiceNo, MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)), CONVERT(NVARCHAR(20), MIN(g.CustomerId)),
+             MIN(COALESCE(p.AccountName, g.CustomerId)), MIN(g.ReferSaleName), 'TRN',
+             COUNT(*), SUM(ISNULL(g.Amount, 0)), MAX(g.ReceiptNo), MAX(g.PaidDate),
+             DATEDIFF(DAY, MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)), CAST(GETDATE() AS DATE)),
+             SUM(CASE WHEN g.PayStatus = 'PAID' THEN 1 ELSE 0 END)
+      FROM dbo.Tr_Registration g
+      JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+      LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
+      CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
+      WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL'
+      GROUP BY k.InvoiceNo
     ) x
     ORDER BY InvoiceDate DESC, InvoiceNo;
 
@@ -55,7 +68,14 @@ router.get('/data', wrap(async (req, res) => {
     UNION ALL
     SELECT s.InvoiceNo, p.Sku, p.ProductName, s.Qty * s.UnitPrice, 'PRD'
     FROM dbo.Pd_SaleLine s
-    JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId;
+    JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId
+    UNION ALL
+    SELECT CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId))), g.ClassNo,
+           ISNULL(co.CourseCode + N' ', N'') + ISNULL(co.CourseName, N'อบรม') + N' · ' + CONVERT(NVARCHAR(10), c.StartDate, 23), ISNULL(g.Amount, 0), 'TRN'
+    FROM dbo.Tr_Registration g
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    LEFT JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL';
   `);
   const meta = q.recordsets[0][0] || { AsOf: null, PayFollowDays: 30 };
   res.json({

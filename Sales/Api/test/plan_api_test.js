@@ -131,7 +131,7 @@ async function call(path, body) {
     const person = done.body.attendees.find(a => a.classNo === classNo);
     ok(person && person.position === 'วิศวกร' && person.certSt === 'VALID' && person.cert, 'ผู้เรียนมีใบประกาศใช้ได้', person);
     ok(done.body.unpaid.some(g => g.classNo === classNo), 'รุ่นที่จบแล้วยังค้างชำระ', done.body.unpaid);
-    r = await call('/api/training/pay', { id: done.body.regs.find(g => g.classNo === classNo).id, status: 'PAID' });
+    r = await call('/api/training/pay', { id: done.body.regs.find(g => g.classNo === classNo).id, status: 'PAID', paidDate: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) });
     ok(r.status === 200, 'บันทึกรับเงินแล้ว', r.body);
     r = await call('/api/training/class-cost', { classNo, trainer: 1000, venue: 500, food: 100, doc: 50, other: 0 });
     ok(r.status === 200, 'บันทึกต้นทุนรุ่น', r.body);
