@@ -26,10 +26,12 @@
     <a class="card" href="../procurement/menu.html"><b>procurement</b><span>ผู้ขาย ควรสั่งซื้อ ใบสั่ง สถานะ รับของ ประวัติ และต้นทุนนำเข้า</span></a>
     <a class="card" href="../kpi/menu.html" data-roles="SALES_MGR GM MD ADMIN"><b>kpi</b><span>แดชบอร์ดขาย สกอร์การ์ด sales และ account และบันทึกเหตุการณ์</span></a>
     <a class="card" href="../ops/" data-roles="SALES_MGR GM MD ADMIN"><b>ops</b><span>สรุปผู้บริหาร คิวงานของขาย บัญชี ซ่อม จัดซื้อ อบรม และปิดเดือน</span></a>
+    <a class="card" href="../m/"><b>ออกพบลูกค้า</b><span>หน้าจอมือถือ ดูลูกค้า 360 และบันทึกการติดตาม</span></a>
   </div>
   <p class="note">เปิดเว็บแล้ว Sale ไปงานของฉัน บัญชีไปการเงิน ผู้จัดการไปเฝ้าระบบ เจ้าหน้าที่เลือกคิวซ่อมหรืออบรมจากแถบด้านบน · ที่อยู่หน้าจอเดิมยังใช้ได้ เช่น /quotation/ /customers/ /finance/collect.html · <a href="../shared/theme.html">ธีมและชิ้นส่วนหน้าจอ</a></p>
 </main>
 <script src="desk.js"></script>
+<script src="../shared/notify.js"></script>
 <script>
 authReady.then(function (u) {
   var d = homeDesk(u.roles || []);

@@ -2,6 +2,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, wrap } = require('../../routes/util');
+const weekly = require('./weekly');
 
 const router = express.Router();
 router.use(require('./arAsOf'));
@@ -49,6 +50,10 @@ router.get('/history', wrap(async (req, res) => {
            At = CONVERT(CHAR(19), CheckedAt, 120)
     FROM dbo.Sys_ModuleCheck ORDER BY CheckId DESC`);
   res.json({ ok: true, rows: rows.recordset.map(mapRow) });
+}));
+
+router.get('/weekly', wrap(async (req, res) => {
+  res.json({ ok: true, ...(await weekly.report()) });
 }));
 
 module.exports = router;

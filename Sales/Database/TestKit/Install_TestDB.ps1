@@ -2,7 +2,7 @@
   ติดตั้งฐานทดสอบระบบขายทั้งชุดในครั้งเดียว
     1) สร้างฐานใหม่ + ตาราง CalLAB เดิม (Database/CalLAB_Create.sql)
     2) เติมข้อมูลตัวอย่าง (TestKit/Sample_CalLAB_Data.sql)
-    3) รันสคริปต์ระบบขายตามลำดับใน Database/Install_Order.md (1-10, 11 ถ้าใส่ -WithAgentJobs)
+    3) รันสคริปต์ระบบขายทั้งลำดับผ่าน Database/Install-Sales.ps1 (รวมการตรวจ proc ท้ายสคริปต์)
     4) ขั้นหลังติดตั้ง : สิทธิ์ผู้ใช้, sp_CL_SyncAll, เป้า KPI
     5) ตรวจผล (TestKit/Smoke_Test.sql)
 
@@ -163,7 +163,6 @@ IF OBJECT_ID('dbo.zz_TestKit') IS NULL
 INSERT dbo.zz_TestKit (Note) VALUES (N'$(if ($UseRestoredCopy) { 'restored copy' } else { 'Install_TestDB.ps1' })');
 "@ | Out-Null
 if ($UseRestoredCopy -and -not (Get-Scalar $db "SELECT OBJECT_ID('dbo.Instrument')")) { throw "ฐาน $Database ไม่มีตาราง Instrument : ไม่ใช่สำเนา CalLAB" }
-$isLocal = $Server -match '(?i)localdb' -or $ver -match '(?i)express'
 
 # ---------------------------------------------------------------- 1) ตาราง CalLAB เดิม + ข้อมูลตัวอย่าง
 $total = [Diagnostics.Stopwatch]::StartNew()
@@ -178,20 +177,11 @@ if (-not $NoSample) {
     Invoke-SqlFile $db $sample
 }
 
-# ---------------------------------------------------------------- 2) สคริปต์ระบบขาย ตาม Install_Order.md
-$order = @(
-    'Recall\Recall_System.sql',
-    'Quatation List\Quotation_List.sql',
-    'Quotation Calibration\Quotation_Calibration.sql',
-    'Customer\Customer_Design.sql',
-    'Status\Status_Checking.sql',
-    'Product\Product_Stock.sql',
-    'Training\Training_Management.sql',
-    'Database\CalLAB_Bridge.sql',
-    'Database\CalLAB_Bridge_Part2.sql',
-    'Sales KPI\Sales_KPI.sql'
-)
-foreach ($f in $order) { Invoke-SqlFile $db (Join-Path $Sales $f) }
+# ---------------------------------------------------------------- 2) สคริปต์ระบบขายทั้งลำดับ + ตรวจว่า proc สำคัญเป็นเวอร์ชันล่าสุด
+$installArgs = @{ Server = $Server; Database = $Database }
+if ($SqlUser) { $installArgs.SqlUser = $SqlUser }
+if ($WithAgentJobs) { $installArgs.WithAgentJobs = $true }
+& (Join-Path $Sales 'Database\Install-Sales.ps1') @installArgs
 
 # ---------------------------------------------------------------- 3) หลังติดตั้ง
 $me = Get-Scalar $db 'SELECT SUSER_SNAME()'
@@ -200,11 +190,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Sys_UserRole WHERE LoginName = N'$($me.Replace(
     INSERT dbo.Sys_UserRole (LoginName, RoleCode) VALUES (N'$($me.Replace("'", "''"))', 'SALES_MGR');
 "@ | Out-Null
 Write-Log "สิทธิ์ SALES_MGR ให้ $me (ดู Dashboard / Scorecard ได้)"
-
-if ($WithAgentJobs) {
-    if ($isLocal) { Write-Log 'ข้าม SQL_Agent_Jobs.sql : LocalDB / Express ไม่มี SQL Agent' 'Yellow' }
-    else { Invoke-SqlFile $db (Join-Path $Sales 'Database\SQL_Agent_Jobs.sql') }
-}
 
 if (-not $NoSync -and (-not $NoSample -or $UseRestoredCopy)) {
     Write-Log '>> EXEC sp_CL_SyncAll (ดึงข้อมูลจากตาราง CalLAB เข้าระบบใหม่)' 'Cyan'

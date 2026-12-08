@@ -1,0 +1,33 @@
+/* ตรวจว่า proc ที่ไฟล์ต้นทางทับกันลงเอยที่เวอร์ชันล่าสุด
+   รันท้าย Install-Sales.ps1  ผิดข้อใดข้อหนึ่ง THROW ทันที ไม่ปล่อยให้ระบบพังแบบเงียบ */
+SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.parameters
+    WHERE object_id = OBJECT_ID(N'dbo.sp_Cus_AssertCredit') AND name = N'@Action')
+    THROW 50901, N'sp_Cus_AssertCredit ไม่รับ @Action : ตรวจวงเงินตอนได้ PO จะ error  ต้องจบที่ Quotation_Guard.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Pd_SyncSalesFromCalLAB')) NOT LIKE N'%StockFrom%'
+    THROW 50902, N'sp_Pd_SyncSalesFromCalLAB ไม่ตัดสต็อก : Invoice สินค้าจะไม่ตัดของ  ต้องจบที่ Procurement_Workflow.sql', 1;
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.parameters
+    WHERE object_id = OBJECT_ID(N'dbo.sp_Qt_SetRepairStage') AND name = N'@SetDevice')
+    THROW 50903, N'sp_Qt_SetRepairStage เป็นขั้นงานซ่อมแบบเก่า  ต้องจบที่ Repair_Workflow.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Tr_TargetProgress')) NOT LIKE N'%v_Kpi_TrainingTarget%'
+    THROW 50904, N'sp_Tr_TargetProgress ถูก Training_Management.sql ทับ  ต้องจบที่ Sales_KPI.sql', 1;
+
+IF OBJECT_ID(N'dbo.Sys_AuditLog') IS NULL
+    THROW 50905, N'ยังไม่มี Sys_AuditLog : รัน Audit_Log.sql', 1;
+
+IF OBJECT_ID(N'dbo.sp_Sys_RefreshNotify') IS NULL
+    THROW 50906, N'ยังไม่มี sp_Sys_RefreshNotify : รัน Notify.sql', 1;
+
+IF OBJECT_ID(N'dbo.sp_Sys_BackupDatabase') IS NULL
+    THROW 50907, N'ยังไม่มี sp_Sys_BackupDatabase : รัน Backup_Plan.sql', 1;
+
+SELECT CheckName = N'schema', Result = N'OK';
+GO

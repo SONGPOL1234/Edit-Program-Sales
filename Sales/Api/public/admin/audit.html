@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>บันทึกการกระทำ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>บันทึกการกระทำ</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="users.html">ผู้ใช้</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel">
+    <div class="form">
+      <div class="w2"><label>ค้นหา</label><input id="q" placeholder="ชื่อ ผู้ใช้ เลขเอกสาร หรือเส้นทาง"></div>
+      <div><label>ตั้งแต่</label><input type="date" id="from"></div>
+      <div><label>ถึง</label><input type="date" id="to"></div>
+      <div class="w4"><button class="btn primary" id="go">ค้นหา</button></div>
+    </div>
+    <p class="note">บันทึกทุกคำขอที่บันทึกสำเร็จว่าใครทำอะไรกับเอกสารไหน เมื่อไร ค่าที่แสดงคือสิ่งที่ส่งเข้ามา (รหัสผ่านถูกปิดไว้) ค่าเดิมของชื่อและที่อยู่ลูกค้ายังอยู่ในประวัติลูกค้า</p>
+  </div>
+  <div id="list"></div>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3>รายละเอียด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><pre id="detail" style="white-space:pre-wrap;font-size:var(--fs-sm)"></pre></div>
+    <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button></div>
+  </div></div>
+</main>
+<script>
+var lv = ListView(document.getElementById("list"), {
+  csvName: "audit",
+  title: "รายการ",
+  cols: [
+    { k: "at", t: "เมื่อ" },
+    { k: "name", t: "ผู้ทำ", type: "name", sub: "login" },
+    { k: "action", t: "การกระทำ" },
+    { k: "doc", t: "เอกสาร", type: "key" },
+    { k: "path", t: "เส้นทาง" },
+    { k: "status", t: "ผล", type: "num" }
+  ],
+  onRow: function (r) {
+    var text = r.detail || "";
+    try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
+    document.getElementById("detail").textContent = text;
+    ListView.dialog("dlg").open();
+  }
+});
+function load() {
+  var p = new URLSearchParams();
+  ["q", "from", "to"].forEach(function (k) { var v = document.getElementById(k).value.trim(); if (v) p.set(k, v); });
+  fetch("/api/audit?" + p.toString()).then(function (r) {
+    if (r.status === 403) { document.getElementById("asof").textContent = "หน้านี้สำหรับผู้จัดการ"; return null; }
+    return r.json();
+  }).then(function (d) {
+    if (!d) return;
+    document.getElementById("asof").textContent = d.ready ? (d.rows.length + " รายการ") : "ยังไม่ได้ติดตั้ง Audit_Log.sql";
+    lv.set(d.rows || []);
+  });
+}
+document.getElementById("go").onclick = load;
+authReady.then(load);
+</script>
+</body>
+</html>

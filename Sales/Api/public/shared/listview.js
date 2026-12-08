@@ -47,7 +47,7 @@ function ListView(root, o) {
     + `<div class="kpis" data-lv="kpis"${(o.kpis || []).length ? "" : ' style="display:none"'}></div>`
     + `<div class="toolbar"><b>${esc(o.title || "ทั้งหมด")}</b><span class="count" data-lv="count"></span><span class="sp"></span>
         ${(o.actions || []).map((a, i) => `<button class="btn ${a.cls || ""}" data-act="${i}"${a.id ? ` id="${esc(a.id)}"` : ""}>${esc(a.t)}</button>`).join("")}
-        ${o.csv === false ? "" : `<button class="btn" data-lv="csv">Export Excel (CSV)</button>`}</div>`
+        ${o.csv === false ? "" : `<button class="btn" data-lv="csv">Export Excel (CSV)</button><button class="btn" data-lv="pdf">พิมพ์ / PDF</button>`}</div>`
     + `<div class="gridwrap"${o.maxHeight ? ` style="max-height:${esc(o.maxHeight)}"` : ""}><table class="grid"><thead><tr>${cols.map((c, i) =>
         `<th data-col="${i}" class="${c.type === "money" || c.type === "num" || c.r ? "r" : ""}"${c.title ? ` title="${esc(c.title)}"` : ""}>${esc(c.t || "")}</th>`).join("")}</tr></thead><tbody data-lv="body"></tbody></table></div>`
     + `<div class="more" data-lv="more" style="display:none"><button class="btn">แสดงเพิ่ม</button></div>`;
@@ -188,6 +188,7 @@ function ListView(root, o) {
       fillOptions(); draw(); return;
     }
     if (t.closest('[data-lv="csv"]')) { exportCsv(); return; }
+    if (t.closest('[data-lv="pdf"]')) { exportPdf(); return; }
     if (t.closest('[data-lv="more"]')) { st.page++; draw(); return; }
     const th = t.closest("th[data-col]");
     if (th) {
@@ -210,6 +211,16 @@ function ListView(root, o) {
     a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
     a.download = (o.csvName || o.title || "รายการ").replace(/[\\/:*?"<>|\s]+/g, "_") + "_" + new Date().toISOString().slice(0, 10) + ".csv";
     a.click();
+  }
+  function exportPdf() {
+    const list = shown(), cs = cols.filter(c => c.csv !== false && c.t);
+    const th = cs.map(c => `<th>${esc(c.t)}</th>`).join("");
+    const tr = list.map(r => `<tr>${cs.map(c => `<td>${esc(csvVal(c, r))}</td>`).join("")}</tr>`).join("");
+    const w = window.open("", "_blank");
+    if (!w) return;
+    const title = esc(o.title || "รายการ");
+    w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${title}</title><link rel="stylesheet" href="/shared/sales.css"><style>@media print{.noprint{display:none}}</style></head><body><main><h1>${title}</h1><p class="noprint"><button class="btn primary" onclick="print()">พิมพ์หรือบันทึกเป็น PDF</button></p><table class="grid"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></main></body></html>`);
+    w.document.close();
   }
 
   const api = {

@@ -3,7 +3,7 @@
 # รันทีละงาน  : powershell -NoProfile -ExecutionPolicy Bypass -File Register-SalesJobs.ps1 -Job Nightly
 # บัญชี Windows ที่รันงานต้องอยู่ใน Sys_UserRole เป็น SALES_MGR / GM / MD
 param(
-  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth')]
+  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Notify', 'Weekly', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
   [string]$Database = 'CalLAB_Test'
@@ -16,10 +16,22 @@ function Invoke-SalesSql([string]$Sql) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
+$Api = (Resolve-Path (Join-Path $PSScriptRoot '..\Api')).Path
+function Invoke-Node([string[]]$NodeArgs) {
+  $env:DB_SERVER = $Server
+  $env:DB_NAME = $Database
+  Push-Location $Api
+  try { & node @NodeArgs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+  finally { Pop-Location }
+}
+
 switch ($Job) {
   'Nightly'    { Invoke-SalesSql 'EXEC dbo.sp_CL_SyncAll;'; return }
   'Recall'     { Invoke-SalesSql 'EXEC dbo.sp_Rc_RunDaily; EXEC dbo.sp_Rc_SendNotifications @SendToCustomer = 0; EXEC dbo.sp_Rc_DailySaleSummary;'; return }
   'CloseMonth' { Invoke-SalesSql 'EXEC dbo.sp_Kpi_CloseLastMonth;'; return }
+  'Notify'     { Invoke-SalesSql 'EXEC dbo.sp_Sys_RefreshNotify;'; Invoke-Node @('tools/notify-send.js'); return }
+  'Weekly'     { Invoke-Node @('tools/weekly-report.js', '--send'); return }
+  'Backup'     { & (Join-Path $Api 'tools\backup-sales.ps1') -Server $Server -Database $Database; return }
 }
 
 $ps = (Get-Command powershell.exe).Source
@@ -45,3 +57,7 @@ $month = @'
 $xml = [regex]::Replace($xml, '<ScheduleByDay>\s*<DaysInterval>1</DaysInterval>\s*</ScheduleByDay>', $month)
 Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -Force | Out-Null
 Write-Output 'ตั้ง Sales KPI - Close Month เป็นวันที่ 1 ของเดือน'
+
+Register-SalesJob 'Sales - Notify' 'Notify' (New-ScheduledTaskTrigger -Daily -At '08:00') 'ทุกวัน 08:00 สร้างแจ้งเตือนในระบบ แล้วส่งอีเมลหรือ LINE ถ้าตั้งค่าไว้'
+Register-SalesJob 'Sales - Weekly Report' 'Weekly' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:30') 'เช้าวันจันทร์ ส่งสรุปผู้บริหาร'
+& (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database

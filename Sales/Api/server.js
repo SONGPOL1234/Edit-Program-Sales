@@ -15,22 +15,33 @@ const { BadRequest } = require('./routes/util');
 const { Forbidden } = require('./modules/crm/scope');
 const auth = require('./routes/auth');
 const { homeDesk } = require('./public/home/desk');
+const log = require('./routes/log');
+const audit = require('./routes/audit');
+const notify = require('./routes/notify');
+const { deprecate } = require('./routes/deprecate');
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';   // ตั้ง HOST=0.0.0.0 เมื่อให้เครื่องอื่นในวงแลนเข้าได้
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', false);
+/* TRUST_PROXY=1 เมื่อมี reverse proxy (IIS / Caddy) ที่มี TLS อยู่หน้า server  cookie Secure จึงทำงาน */
+const trust = String(process.env.TRUST_PROXY || '');
+app.set('trust proxy', trust === '1' || trust === 'true' ? 1 : false);
 app.use(express.json({ limit: '4mb' }));      // 4mb : โลโก้ในแบบฟอร์มใบเสนอราคา
 app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }); next(); });
 app.use(auth.authenticate);                    // ทุกหน้าและทุก API ต้องเข้าระบบ (ยกเว้นหน้า login)
+app.use(audit.capture);                         // บันทึก POST ที่สำเร็จ (ข้ามเองถ้ายังไม่มีตาราง)
 
 app.get('/api/health', async (req, res) => {
   try {
     const r = await (await pool()).request().query('SELECT Db = DB_NAME(), Login = SUSER_SNAME(), Now = SYSDATETIME()');
     res.json({ ok: true, ...r.recordset[0] });
-  } catch (e) { res.status(503).json({ ok: false, error: e.message }); }
+  } catch (e) {
+    const id = log.ref();
+    log.line('health', id, e);
+    res.status(503).json({ ok: false, error: 'เชื่อมต่อฐานข้อมูลไม่ได้', ref: id });
+  }
 });
 app.use('/api/auth', auth.router);
 /* สิทธิ์ตามบทบาท (ดูตารางใน README) : อ่านได้ทุกคนที่เข้าระบบ ส่วนการบันทึกบางอย่างจำกัดบทบาท */
@@ -54,6 +65,7 @@ app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', sales.api);
 /* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
+app.use('/api/sales-quotation', deprecate('/api/sales'));   /* เลิกใช้ 30 มิ.ย. 2027 */
 app.use(['/api/sales', '/api/sales-quotation'], require('./modules/crm/scope').onlyAll, sales.paths);   /* /api/sales-quotation = ชื่อเดิม */
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
@@ -70,15 +82,17 @@ app.use('/api/customer', crm.customer);
 app.use('/api/account', finance.api);
 app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
+app.use('/api/notify', notify.router);
+app.use('/api/audit', auth.need(...auth.MANAGERS), audit.router);
 app.use('/api/kpi', auth.need(...auth.MANAGERS), kpi.api);
 /* ที่อยู่เดิมของสกอร์การ์ดยังชี้มาที่โมดูล kpi */
 app.use('/api/ops', auth.need(...auth.MANAGERS), kpi.api);
 app.use('/api/ops', auth.need(...auth.MANAGERS), ops.api);
-app.get('/ops/dashboard.html', (req, res) => {
+app.get('/ops/dashboard.html', deprecate('/kpi/dashboard.html'), (req, res) => {
   const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
   res.redirect(302, '/kpi/dashboard.html' + q);
 });
-app.get('/ops/events.html', (req, res) => res.redirect(302, '/kpi/events.html'));
+app.get('/ops/events.html', deprecate('/kpi/events.html'), (req, res) => res.redirect(302, '/kpi/events.html'));
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales', 'public')));
@@ -95,7 +109,7 @@ app.get('/', (req, res) => {
   res.redirect(go || '/home/');
 });
 /* ชื่อโมดูลเดิม : ลิงก์ที่บันทึกไว้ไปหน้าใหม่ */
-app.get(/^\/sales-quotation(\/.*)?$/, (req, res) => res.redirect(301, '/sales' + (req.params[0] || '/')));
+app.get(/^\/sales-quotation(\/.*)?$/, deprecate('/sales/'), (req, res) => res.redirect(301, '/sales' + (req.params[0] || '/')));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 /* ข้อผิดพลาด : ข้อความจาก THROW 50000+ ใน proc และการตรวจข้อมูล = 400 อย่างอื่น = 500 */
@@ -103,12 +117,17 @@ app.use((err, req, res, next) => {
   if (err instanceof Forbidden) { res.status(403).json({ ok: false, error: err.message }); return; }
   if (err.type === 'entity.too.large') { res.status(413).json({ ok: false, error: 'ไฟล์หรือข้อมูลใหญ่เกินกำหนด (ไฟล์แนบไม่เกิน 10 MB)' }); return; }
   const userErr = err instanceof BadRequest || (err.number >= 50000 && err.number < 60000) || err.type === 'entity.parse.failed';
-  if (!userErr) console.error(new Date().toISOString(), req.method, req.originalUrl, err);
-  res.status(userErr ? 400 : 500).json({ ok: false, error: userErr ? err.message : 'ข้อผิดพลาดของระบบ: ' + err.message });
+  if (userErr) { res.status(400).json({ ok: false, error: err.message }); return; }
+  const id = log.ref();
+  log.line('error', id, req.method, req.originalUrl, err);
+  res.status(500).json({ ok: false, error: 'ข้อผิดพลาดของระบบ', ref: id });
 });
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
   console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html  ${base}/kpi/menu.html  ${base}/ops/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
-  pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
+  if (HOST === '0.0.0.0' && !app.get('trust proxy')) {
+    log.line('เริ่มที่ 0.0.0.0 โดยยังไม่ตั้ง TRUST_PROXY  ถ้าไม่มี TLS อยู่หน้า server รหัสผ่านวิ่งเป็นข้อความธรรมดา');
+  }
+  pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => log.line('เชื่อมต่อฐานข้อมูลไม่ได้', e));
 });

@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/ui_theme_lint.js && node test/recall_api_test.js && node test/quotation_api_test.js && node test/status_api_test.js && node test/account_api_test.js && node test/product_api_test.js && node test/plan_api_test.js && node test/collect_api_test.js && node test/shop_api_test.js && node test/close_api_test.js && node test/income_api_test.js && node test/books_api_test.js && node test/rules_api_test.js && node test/flow_api_test.js && node test/auth_api_test.js && node test/customer_api_test.js && node test/dashboard_api_test.js && node test/crm_scope_test.js && node test/finance_collect_test.js && node test/training_access_test.js && node test/repair_workflow_test.js && node test/procurement_workflow_test.js && node test/consistency_test.js && node test/quotation_guard_test.js && node test/customer_change_test.js && node test/ops_api_test.js",
+    "test": "node test/unit_pure_test.js && node test/ui_theme_lint.js && node test/recall_api_test.js && node test/quotation_api_test.js && node test/status_api_test.js && node test/account_api_test.js && node test/product_api_test.js && node test/plan_api_test.js && node test/collect_api_test.js && node test/shop_api_test.js && node test/close_api_test.js && node test/income_api_test.js && node test/books_api_test.js && node test/rules_api_test.js && node test/flow_api_test.js && node test/auth_api_test.js && node test/customer_api_test.js && node test/dashboard_api_test.js && node test/crm_scope_test.js && node test/finance_collect_test.js && node test/training_access_test.js && node test/repair_workflow_test.js && node test/procurement_workflow_test.js && node test/consistency_test.js && node test/quotation_guard_test.js && node test/customer_change_test.js && node test/ops_api_test.js",
     "test:recall": "node test/recall_api_test.js",
     "test:quotation": "node test/quotation_api_test.js",
     "test:status": "node test/status_api_test.js",
@@ -32,6 +32,8 @@
     "test:quotation-guard": "node test/quotation_guard_test.js",
     "test:customer-change": "node test/customer_change_test.js",
     "test:ops": "node test/ops_api_test.js",
+    "test:unit": "node test/unit_pure_test.js",
+    "test:all": "node tools/run-tests.js",
     "user:add": "node tools/user-add.js",
     "lint:ui": "node test/ui_theme_lint.js"
   },

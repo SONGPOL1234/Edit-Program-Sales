@@ -26,18 +26,29 @@
 | 18 | `Database/Quotation_Guard.sql` | เหตุผลไม่ได้งาน `EXPIRED` (หมดอายุยืนราคา ใช้กับปุ่มปิดใบหมดอายุ) · ทับ `sp_Cus_AssertCredit` ให้หนี้คงค้างมาจาก `v_Ac_OpenInvoice` และบอกว่าทำอะไรไม่ได้ (`@Action`) · รหัสที่เปลี่ยนเป็นนิติบุคคลใหม่แล้วเปิดใบใหม่ไม่ได้ วงเงินรหัสใหม่นับหนี้ที่คงไว้ที่รหัสเดิม | 12, 15 |
 | 19 | `Database/Customer_Change.sql` | ลูกค้าเปลี่ยนชื่อ ที่อยู่ นิติบุคคล : ประวัติ `Cus_PartyHist` (trigger บน `Cus_Party` / `Cus_Address` เก็บชื่อ ชื่อบนใบรับรอง เลขผู้เสียภาษี สาขา ที่อยู่เดิม + เหตุผล ทั้งที่แก้ในระบบขายและที่ sync จาก CalLAB · ใบเสนอราคาร่างเปลี่ยนชื่อตาม) · เปลี่ยนนิติบุคคล `sp_Cus_Succeed` (ย้ายงานที่ยังเปิด ปิดรหัสเดิม หนี้คงไว้ / โอน ตาม `Cus_Succession` ซึ่งสร้างในข้อ 15) | 14, 15, 18 |
 | 20 | `Database/Account_Kpi.sql` | บันทึกใบที่ออกผิด `Ac_DocError` และการยืนยันเดือนของ KPI บัญชี `Ac_KpiClose` | 15 |
+| 21 | `Database/Ops_Monitor.sql` | ผลตรวจโมดูลสำหรับหน้าเฝ้าระบบ | 15 |
+| 22 | `Database/Audit_Log.sql` | `Sys_AuditLog` บันทึกการกระทำ | 14 |
+| 23 | `Database/Notify.sql` | `Sys_Notify` และ `sp_Sys_RefreshNotify` | 13, 15, 18 |
+| 24 | `Database/Backup_Plan.sql` | `Sys_BackupSetting` และ `sp_Sys_BackupDatabase` | – |
 
-**ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
+**วิธีติดตั้งที่รองรับ** : `Database/Install-Sales.ps1` รันไฟล์ตามลำดับนี้ทุกครั้ง บันทึกลง `Sys_SchemaVersion` แล้วจบด้วย `Verify_Schema.sql`
+
+```powershell
+cd Sales\Database
+.\Install-Sales.ps1 -Database CalLAB_Test
+.\Install-Sales.ps1 -Server .\SQLEXPRESS -Database CalLAB -Production
+```
+
+ฐานทดสอบทั้งชุด (สร้างฐาน + ข้อมูลตัวอย่าง + ลำดับนี้ + sync) ยังใช้ `Database/TestKit/Install_TestDB.ps1` ซึ่งเรียกตัวติดตั้งนี้ให้ ดู [TestKit/README.md](TestKit/README.md)
 
 **ข้อควรระวัง**
 - รันด้วย `sqlcmd` ต้องใส่ `-I` (และ `-f 65001` สำหรับภาษาไทย) เช่น `sqlcmd -S .\SQLEXPRESS -E -d CalLAB_Test -b -I -f 65001 -i Auth_Customer.sql`
   ถ้าไม่ใส่ `-I` procedure จะถูกสร้างด้วย `QUOTED_IDENTIFIER OFF` แล้วบันทึกลงตารางที่มี filtered index ไม่ได้ (SSMS และ TestKit เปิดให้อยู่แล้ว)
-- รัน `Training_Management.sql` ซ้ำภายหลัง จะทับ `sp_Tr_TargetProgress` กลับเป็นแบบเดิม ให้รัน `Sales_KPI.sql` ตามอีกครั้ง
-- รัน `Quotation_Calibration.sql` ซ้ำภายหลัง จะทับ procedure งานซ่อม (`sp_Qt_SetRepairStage`, `sp_Qt_SaveRepairSend`, `sp_Qt_SetRepairSend`) กลับเป็นแบบเดิม ให้รัน `Repair_Workflow.sql` ตามอีกครั้ง
-- รัน `Product/Product_Stock.sql` ซ้ำภายหลัง จะทับ `v_Pd_Stock`, `v_Pd_ReorderSuggest`, `sp_Pd_SaveSupplier`, `sp_Pd_CreatePOFromSuggest`, `sp_Pd_ReceivePO` กลับเป็นแบบเดิม ให้รัน `Procurement_Workflow.sql` ตามอีกครั้ง
-- รัน `Training_Management.sql` ซ้ำภายหลัง ไม่กระทบข้อมูลวางบิลอบรม (ตารางสร้างเฉพาะเมื่อยังไม่มี และ `sp_Tr_SetBilling` อยู่ในข้อ 15)
-- รัน `CrmAccount_Rules.sql` ซ้ำภายหลัง จะทับ `sp_Cus_AssertCredit` กลับเป็นแบบเดิม (ไม่รับ `@Action` ทำให้ตรวจวงเงินตอนได้ PO error) ให้รัน `Quotation_Guard.sql` ตามอีกครั้ง
-- รัน `CalLAB_Bridge_Part2.sql` ซ้ำภายหลัง จะทับ `sp_Pd_SyncSalesFromCalLAB` กลับเป็นแบบไม่ตัดสต็อก ให้รัน `Procurement_Workflow.sql` ตามอีกครั้ง
+- อย่ารันไฟล์เดี่ยวแล้วย้อนลำดับ ไฟล์ต้นทางบางไฟล์ทับ procedure ของไฟล์ที่มาทีหลัง ตัวติดตั้งรันครบแล้วตรวจให้:
+  - `sp_Cus_AssertCredit` ต้องรับ `@Action` (ไม่งั้นตรวจวงเงินตอนได้ PO จะ error)
+  - `sp_Pd_SyncSalesFromCalLAB` ต้องอ้าง `StockFrom` (ไม่งั้น Invoice ไม่ตัดสต็อก)
+  - `sp_Qt_SetRepairStage` ต้องรับ `@SetDevice` (ไม่งั้นขั้นงานซ่อมกลับเป็นแบบเก่า)
+  - `sp_Tr_TargetProgress` ต้องอ้าง `v_Kpi_TrainingTarget` (ไม่งั้นเป้าอบรมกลับเป็นของไฟล์อบรม)
 - ไฟล์ที่แก้พร้อมข้อ 19 (ฐานที่ติดตั้งไว้แล้วต้องรันซ้ำ) : `CalLAB_Bridge_Part2.sql` (sync ที่อยู่ที่ CalLAB แก้) แล้ว `Procurement_Workflow.sql` ตาม · `Auth_Customer.sql` (รวมลูกค้าย้ายใบขายสินค้า บันทึกการทวงหนี้ เครื่องมือ Recall และประวัติ · ตรวจเลขผู้เสียภาษีเฉพาะที่ใส่ / แก้) · `Finance_Collect.sql` · `Quotation_Guard.sql` · แล้ว `Customer_Change.sql`
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 

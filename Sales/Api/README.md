@@ -136,12 +136,29 @@ npm start            # http://localhost:3000/  (Quotation List)
 | `DB_USER`, `DB_PASSWORD` | ไม่ตั้ง | ไม่ตั้ง = Windows Authentication ของบัญชีที่รัน API · ตั้ง = SQL Login ผ่าน TCP |
 | `DB_ODBC_DRIVER` | `ODBC Driver 18 for SQL Server` | เปลี่ยนเป็น 17 ถ้าเครื่องมีแค่ 17 |
 | `PORT` | `3000` | |
-| `HOST` | `127.0.0.1` | เปิดให้เครื่องอื่นเข้าได้ใช้ `0.0.0.0` (ดูหัวข้อความปลอดภัยก่อน) |
+| `HOST` | `127.0.0.1` | ฟังเฉพาะเครื่องนี้  TLS อยู่ที่ reverse proxy |
+| `TRUST_PROXY` | ไม่ตั้ง | ตั้ง `1` เมื่อมี IIS หรือ Caddy อยู่หน้า server เพื่อให้ cookie ใส่ `Secure` |
 | `FILES_DIR` | `Api/storage` | โฟลเดอร์เก็บไฟล์แนบ (PO / ใบขอลูกค้า) ควรเป็นไดรฟ์ที่สำรองข้อมูล ไม่อยู่ใน git |
 
 ```powershell
 $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 ```
+
+## ก่อนใช้งานจริง
+
+- ติดตั้ง SQL ด้วย [Install-Sales.ps1](../Database/Install-Sales.ps1) อย่ารันไฟล์ทีละไฟล์แล้วย้อนลำดับ สคริปต์นี้รันตามลำดับแล้วตรวจ procedure สำคัญท้ายสุด
+- วาง TLS ไว้หน้า server ตามตัวอย่างใน `deploy/Caddyfile` หรือ `deploy/web.config` แล้วตั้ง `TRUST_PROXY=1` อย่าเปิด `HOST=0.0.0.0` ให้เครื่องอื่นเข้าตรงที่พอร์ตของ Node
+- ให้โปรเซสขึ้นเองหลังรีบูต: `tools/install-service.ps1` (NSSM, pm2 หรือ Task Scheduler) log อยู่ที่ `logs/server.log`
+- สำรองฐานและโฟลเดอร์ไฟล์แนบคู่กัน: `tools/backup-sales.ps1 -Register` งาน SQL Agent `Sales - Nightly Backup` สำรองเฉพาะฐาน
+- ข้อผิดพลาด 500 ส่งข้อความกลางพร้อมรหัสอ้างอิง รายละเอียด SQL อยู่ใน `logs/server.log`
+- บันทึกการกระทำอยู่ที่ `/admin/audit.html` (ผู้จัดการ) หลังรัน `Audit_Log.sql`
+- แจ้งเตือนในระบบขึ้นที่หน้าแรก เมื่องาน `Sales - Notify` รันแล้ว การส่งอีเมลใช้ `SMTP_HOST` หรือ `NOTIFY_WEBHOOK` การส่ง LINE ใช้ `LINE_TOKEN` กับ `LINE_TO`
+- สรุปรายสัปดาห์อยู่ที่ `/ops/weekly.html` ส่งเช้าวันจันทร์ด้วยงาน `Sales - Weekly Report`
+- ที่อยู่เดิม `/api/sales-quotation`, `/sales-quotation/`, `/ops/dashboard.html`, `/ops/events.html` และเส้นทาง legacy ของซ่อมกับจัดซื้อจะเลิกใช้วันที่ 30 มิถุนายน 2027
+
+## แยกไฟล์ของโมดูลที่ใหญ่
+
+ใบเสนอราคาแยกอนุมัติ ไฟล์แนบ และ revision ไว้ที่ `modules/sales/quoteApprove.js`, `quoteFile.js`, `quoteRev.js`  crm แยกสัญญาไว้ที่ `modules/crm/crmContract.js` และไทม์ไลน์กับคุณภาพไว้ที่ `crmQuality.js`
 
 ## API
 

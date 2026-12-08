@@ -10,3 +10,5 @@ Database/TestKit/logs/
 Api/node_modules/
 # ไฟล์แนบที่ผู้ใช้อัปโหลด (PO / ใบขอลูกค้า) อยู่บน server เท่านั้น
 Api/storage/
+# log ของ server และรายงานที่สร้างตอนรัน
+Api/logs/

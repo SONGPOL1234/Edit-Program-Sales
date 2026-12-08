@@ -1,0 +1,120 @@
+/* แจ้งเตือนในระบบ : รออนุมัติ, ใบใกล้หมดอายุยืนราคา, ลูกค้าเลยวันนัดจ่าย
+   sp_Sys_RefreshNotify สร้างรายการที่ยังเปิดอยู่ให้ผู้ที่เกี่ยวข้อง
+   การส่งอีเมลหรือ LINE ทำที่ Api/tools/notify-send.js (ต้องตั้งค่าไว้ก่อน)
+   วันยืนราคาของใบที่ไม่มี Due Date = วันส่ง + 30 วัน  ให้ตรงกับ VALID_DAYS ใน modules/sales/quotation.js
+   รันซ้ำได้ */
+SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+
+IF OBJECT_ID('dbo.Sys_Notify') IS NULL
+CREATE TABLE dbo.Sys_Notify (
+    NotifyID  BIGINT IDENTITY PRIMARY KEY,
+    LoginName NVARCHAR(128) NOT NULL,
+    Kind      VARCHAR(20)   NOT NULL,
+    Title     NVARCHAR(200) NOT NULL,
+    Body      NVARCHAR(500) NULL,
+    Href      NVARCHAR(300) NULL,
+    DocRef    NVARCHAR(80)  NULL,
+    DueDate   DATE          NULL,
+    Source    VARCHAR(10)   NOT NULL CONSTRAINT DF_Sys_Notify_Src DEFAULT 'JOB',
+    CreatedAt DATETIME2(0)  NOT NULL CONSTRAINT DF_Sys_Notify_At DEFAULT SYSDATETIME(),
+    ReadAt    DATETIME2(0)  NULL,
+    MailedAt  DATETIME2(0)  NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Sys_Notify_User' AND object_id = OBJECT_ID('dbo.Sys_Notify'))
+    CREATE INDEX IX_Sys_Notify_User ON dbo.Sys_Notify (LoginName, ReadAt, NotifyID DESC);
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Sys_RefreshNotify
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @key TABLE (LoginName NVARCHAR(128) PRIMARY KEY, SaleKey NVARCHAR(100) NULL);
+    INSERT @key
+    SELECT u.LoginName, REPLACE(REPLACE(LOWER(u.SaleName), N' ', N''), N'.', N'')
+    FROM dbo.Sys_User u WHERE u.IsActive = 1;
+
+    IF OBJECT_ID('tempdb..#n') IS NOT NULL DROP TABLE #n;
+    CREATE TABLE #n (
+        LoginName NVARCHAR(128) NOT NULL,
+        Kind VARCHAR(20) NOT NULL,
+        Title NVARCHAR(200) NOT NULL,
+        Body NVARCHAR(500) NULL,
+        Href NVARCHAR(300) NULL,
+        DocRef NVARCHAR(80) NULL,
+        DueDate DATE NULL
+    );
+
+    /* อนุมัติใบเสนอราคาที่ยังค้าง  ตามระดับที่บทบาทนั้นตัดสินได้ และไม่ใช่คนขอเอง */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
+    SELECT DISTINCT u.LoginName, 'APPROVAL',
+           N'รออนุมัติ ' + a.QNNo,
+           N'ระดับ ' + CONVERT(NVARCHAR(10), s.CurrentLevel) + N' · ' + ISNULL(q.CustomerName, N''),
+           N'/quotation/approve.html',
+           a.QNNo
+    FROM dbo.Qt_QuoteApproval a
+    JOIN dbo.v_Qt_ApprovalState s ON s.ApprovalId = a.ApprovalId AND s.State = 'PENDING'
+    JOIN dbo.Qt_Quotation q ON q.QNNo = a.QNNo
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1
+    WHERE a.Status = 'PENDING'
+      AND ISNULL(a.RequestedBy, N'') <> u.DisplayName
+      AND (
+            (s.CurrentLevel <= 1 AND r.RoleCode IN ('SALES_MGR', 'GM', 'MD'))
+         OR (s.CurrentLevel = 2 AND r.RoleCode IN ('GM', 'MD'))
+         OR (s.CurrentLevel >= 3 AND r.RoleCode = 'MD'));
+
+    /* ใบรอ PO ที่วันยืนราคาอยู่ใน 7 วันข้างหน้า ของ Sale ที่เป็น Control By */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+    SELECT k.LoginName, 'QUOTE_EXPIRE',
+           N'ใบใกล้หมดอายุ ' + q.QNNo,
+           ISNULL(q.CustomerName, N''),
+           N'/quotation/',
+           q.QNNo,
+           COALESCE(q.DueDate, DATEADD(DAY, 30, q.SubmitDate))
+    FROM dbo.Qt_Quotation q
+    JOIN @key k ON k.SaleKey IS NOT NULL
+     AND k.SaleKey = REPLACE(REPLACE(LOWER(q.ControlBy), N' ', N''), N'.', N'')
+    WHERE q.QStatus = 'WAIT_PO'
+      AND COALESCE(q.DueDate, DATEADD(DAY, 30, q.SubmitDate)) >= @today
+      AND COALESCE(q.DueDate, DATEADD(DAY, 30, q.SubmitDate)) < DATEADD(DAY, 8, @today);
+
+    /* นัดจ่ายแล้วเลยวัน ใบนั้นยังค้าง แจ้ง Sale ผู้ดูแลลูกค้า */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+    SELECT k.LoginName, 'PAY_LATE',
+           N'เลยวันนัดจ่าย ' + l.InvoiceNo,
+           ISNULL(p.AccountName, l.CustomerID),
+           N'/my-work/',
+           l.InvoiceNo,
+           l.PromiseDate
+    FROM dbo.Ac_CollectLog l
+    JOIN dbo.v_Ac_OpenInvoice o ON o.InvoiceNo = l.InvoiceNo AND o.CustomerID = l.CustomerID
+    JOIN dbo.Cus_Party p ON p.CustomerNo = l.CustomerID
+    JOIN dbo.Kpi_SalesPerson s ON s.SaleID = p.SaleID
+    JOIN @key k ON k.SaleKey = REPLACE(REPLACE(LOWER(s.SaleName), N' ', N''), N'.', N'')
+    WHERE l.Result = 'PROMISE' AND l.PromiseDate < @today
+      AND l.LogID = (
+          SELECT MAX(x.LogID) FROM dbo.Ac_CollectLog x
+          WHERE x.InvoiceNo = l.InvoiceNo AND x.CustomerID = l.CustomerID);
+
+    DELETE n
+    FROM dbo.Sys_Notify n
+    WHERE n.Source = 'JOB' AND n.ReadAt IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM #n x
+          WHERE x.LoginName = n.LoginName AND x.Kind = n.Kind AND x.DocRef = n.DocRef);
+
+    INSERT dbo.Sys_Notify (LoginName, Kind, Title, Body, Href, DocRef, DueDate, Source)
+    SELECT x.LoginName, x.Kind, x.Title, x.Body, x.Href, x.DocRef, x.DueDate, 'JOB'
+    FROM #n x
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.Sys_Notify n
+        WHERE n.Source = 'JOB' AND n.LoginName = x.LoginName AND n.Kind = x.Kind AND n.DocRef = x.DocRef
+          AND (n.ReadAt IS NULL OR n.ReadAt >= DATEADD(DAY, -7, SYSDATETIME())));
+
+    SELECT Added = @@ROWCOUNT;
+END;
+GO

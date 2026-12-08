@@ -700,6 +700,12 @@ $("bExport").onclick = ()=>{
   const csv = "﻿"+[H].concat(rows).map(r=>r.map(v=>{ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(",")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download = `Quotation_List_${ASOF}.csv`; a.click();
 };
+$("bPdf").onclick = () => {
+  const w = window.open("", "_blank"); if (!w) return;
+  const rows = cur.map(q => `<tr><td>${esc(q.no)}</td><td>${esc(q.cid || "")}</td><td>${esc(q.cust || "")}</td><td>${esc((ST[q.st] || {}).t || q.st)}</td><td class="r">${esc(fmtM(q.amount))}</td><td>${esc(q.sale || "")}</td></tr>`).join("");
+  w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบเสนอราคา</title><link rel="stylesheet" href="/shared/sales.css"><style>@media print{.noprint{display:none}}</style></head><body><main><h1>ใบเสนอราคา</h1><p class="noprint"><button class="btn primary" onclick="print()">พิมพ์หรือบันทึกเป็น PDF</button></p><table class="grid"><thead><tr><th>เลขที่</th><th>ลูกค้า</th><th>ชื่อ</th><th>สถานะ</th><th class="r">ยอด</th><th>Sale</th></tr></thead><tbody>${rows}</tbody></table></main></body></html>`);
+  w.document.close();
+};
 
 /* ---------- deep link: #cid= / #qn= / #calid= / #rn= / #f= (ตัวกรองด่วน จากหน้าแดชบอร์ด) / #sale= ---------- */
 const HASH_F = {

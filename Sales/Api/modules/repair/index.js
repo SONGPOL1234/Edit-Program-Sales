@@ -1,10 +1,12 @@
 /* โมดูล repair : ใบซ่อม สถานะงาน และเส้นทางอ่านตาม /api/scheduling/repair */
 const express = require('express');
 const { wrap } = require('../../routes/util');
+const { deprecate } = require('../../routes/deprecate');
 const { need, MANAGERS } = require('../../routes/auth');
 const { snapshot, setStage } = require('./data');
 
 const legacy = express.Router();
+legacy.use(deprecate('/api/repair'));   /* เลิกใช้ 30 มิ.ย. 2027 */
 legacy.get('/repair', wrap(async (req, res) => {
   const rows = await snapshot(req);
   res.json({

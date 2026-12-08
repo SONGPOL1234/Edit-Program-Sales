@@ -4,6 +4,8 @@
      1) Sales - Nightly Sync      ทุกวัน 02:00  EXEC dbo.sp_CL_SyncAll        (ข้อมูล CalLAB + ทะเบียนเซลล์ + เป้าปีหน้าในเดือน ธ.ค.)
      2) Calibration Recall - Daily ทุกวัน 07:30 อัปเดตงาน Recall, แจ้งเตือน 90/60/30, อีเมลสรุปให้ Sale (แทนตัวอย่างใน Recall_System.sql 3.4)
      3) Sales KPI - Close Month   วันที่ 1 03:00 EXEC dbo.sp_Kpi_CloseLastMonth
+     4) Sales - Notify            ทุกวัน 08:00  EXEC dbo.sp_Sys_RefreshNotify   (รายการในระบบ  การส่งอีเมล/LINE อยู่ที่ Register-SalesJobs.ps1)
+     5) Sales - Nightly Backup    ทุกวัน 01:30  EXEC dbo.sp_Sys_BackupDatabase  (เฉพาะฐาน  โฟลเดอร์ไฟล์แนบสำรองคู่กันด้วย Api/tools/backup-sales.ps1)
    บัญชีที่ SQL Agent ใช้ต้องมีใน Sys_UserRole เป็น SALES_MGR / GM / MD (sp_Kpi_Scorecard ตรวจสิทธิ์)
    SQL Express ไม่มี SQL Server Agent : ใช้ Register-SalesJobs.ps1 สร้างงานชุดเดียวกันใน Windows Task Scheduler
    ผลการทำงานดูได้ที่ msdb (Job History) และ dbo.Kpi_JobLog  งานของ Task Scheduler ดูที่ Kpi_JobLog กับประวัติงานใน Task Scheduler
@@ -16,7 +18,9 @@ DECLARE @jobs TABLE (JobName SYSNAME, Cmd NVARCHAR(400), FreqType INT, FreqInter
 INSERT @jobs VALUES
  (N'Sales - Nightly Sync',      N'EXEC dbo.sp_CL_SyncAll;',            4, 1, 020000, N'dbo.sp_CL_SyncAll'),
  (N'Calibration Recall - Daily', N'EXEC dbo.sp_Rc_RunDaily; EXEC dbo.sp_Rc_SendNotifications @SendToCustomer = 0; EXEC dbo.sp_Rc_DailySaleSummary;', 4, 1, 073000, N'dbo.sp_Rc_RunDaily'),
- (N'Sales KPI - Close Month',   N'EXEC dbo.sp_Kpi_CloseLastMonth;',   16, 1, 030000, N'dbo.sp_Kpi_CloseLastMonth');   -- 16 = รายเดือน วันที่ FreqInterval
+ (N'Sales KPI - Close Month',   N'EXEC dbo.sp_Kpi_CloseLastMonth;',   16, 1, 030000, N'dbo.sp_Kpi_CloseLastMonth'),   -- 16 = รายเดือน วันที่ FreqInterval
+ (N'Sales - Notify',           N'EXEC dbo.sp_Sys_RefreshNotify;',     4, 1, 080000, N'dbo.sp_Sys_RefreshNotify'),
+ (N'Sales - Nightly Backup',   N'EXEC dbo.sp_Sys_BackupDatabase;',    4, 1, 013000, N'dbo.sp_Sys_BackupDatabase');
 
 DECLARE @n SYSNAME, @c NVARCHAR(400), @ft INT, @fi INT, @st INT, @o SYSNAME, @jid UNIQUEIDENTIFIER;
 DECLARE cur CURSOR LOCAL FAST_FORWARD FOR SELECT JobName, Cmd, FreqType, FreqInterval, StartTime, NeedObj FROM @jobs;
