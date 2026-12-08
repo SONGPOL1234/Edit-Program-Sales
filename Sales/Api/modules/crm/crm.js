@@ -421,7 +421,11 @@ router.get('/customer', wrap(async (req, res) => {
            OpenAr = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE CustomerID = @Cid),
            OverAr = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE CustomerID = @Cid AND IsOver = 1),
            LateRecall = (SELECT COUNT(*) FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
-                         WHERE e.CustomerID = @Cid AND t.RecallStatus IN ('OPEN','OVERDUE') AND t.DueDate < CAST(GETDATE() AS DATE))
+                         WHERE e.CustomerID = @Cid AND t.RecallStatus IN ('OPEN','OVERDUE') AND t.DueDate < CAST(GETDATE() AS DATE)),
+           /* หนี้ของรหัสเดิมที่ "คงไว้" ตอนเปลี่ยนนิติบุคคล (ทวงในชื่อเดิม แต่นับความเสี่ยงของรหัสนี้) */
+           PrevAr = (SELECT ISNULL(SUM(o.Amount), 0) FROM dbo.v_Ac_OpenInvoice o
+                     WHERE o.CustomerID IN (SELECT FromNo FROM dbo.Cus_Succession WHERE IntoNo = @Cid AND DebtMode = 'KEEP')),
+           SucceededBy = (SELECT IntoNo FROM dbo.Cus_Succession WHERE FromNo = @Cid)
     FROM dbo.Cus_Party p
     LEFT JOIN dbo.Kpi_SalesPerson g1 ON g1.SaleID = p.SaleID
     LEFT JOIN dbo.Cus_GroupSale gs ON gs.PartyID = p.PartyID AND gs.GroupCode = 'G2'
@@ -481,6 +485,16 @@ router.get('/customer', wrap(async (req, res) => {
     FROM dbo.v_Qt_RepairJob j
     WHERE j.CustomerID = @Cid
     ORDER BY j.InquiryDate DESC, j.QNNo DESC;
+    SELECT s.FromNo, FromName = f.AccountName, s.IntoNo, IntoName = i.AccountName, Eff = CONVERT(CHAR(10), s.EffectiveDate, 23), s.Reason, s.DebtMode,
+           Dir = CASE WHEN s.FromNo = @Cid THEN 'OUT' ELSE 'IN' END
+    FROM dbo.Cus_Succession s
+    LEFT JOIN dbo.Cus_Party f ON f.CustomerNo = s.FromNo LEFT JOIN dbo.Cus_Party i ON i.CustomerNo = s.IntoNo
+    WHERE s.FromNo = @Cid OR s.IntoNo = @Cid ORDER BY s.SuccID;
+    SELECT TOP (30) o.InvoiceNo, o.Biz, InvoiceDate = CONVERT(CHAR(10), o.InvoiceDate, 23), o.CustomerID, o.OrigCustomerID, o.CustomerName, o.Amount, o.IsOver
+    FROM dbo.v_Ac_OpenInvoice o
+    WHERE o.CustomerID IN (SELECT FromNo FROM dbo.Cus_Succession WHERE IntoNo = @Cid AND DebtMode = 'KEEP')
+       OR (o.CustomerID = @Cid AND o.OrigCustomerID <> @Cid)
+    ORDER BY o.InvoiceDate;
   `);
   const p = q.recordsets[0][0];
   res.json({
@@ -491,6 +505,7 @@ router.get('/customer', wrap(async (req, res) => {
       saleG2: t(p.SaleG2), saleG2Id: p.SaleG2Id == null ? null : n(p.SaleG2Id),
       status: t(p.CustomerStatus), reason: t(p.StatusReasonCode),
       openAr: Math.round(n(p.OpenAr) * 100) / 100, overAr: Math.round(n(p.OverAr) * 100) / 100, late: n(p.LateRecall),
+      prevAr: Math.round(n(p.PrevAr) * 100) / 100, succeededBy: t(p.SucceededBy),
       ...scoreOf({ quotes: q.recordsets[1].length, openAr: n(p.OpenAr), overAr: n(p.OverAr), late: n(p.LateRecall), limit: p.CreditLimit == null ? null : n(p.CreditLimit) }),
     } : { cid, name: cid },
     quotes: q.recordsets[1].map(r => ({ no: t(r.QNNo), type: t(r.QuotationType), st: t(r.QStatus), amount: n(r.QuoPrice), due: d(r.Due), sale: t(r.ControlBy), refer: t(r.ReferSaleName) })),
@@ -511,6 +526,11 @@ router.get('/customer', wrap(async (req, res) => {
       tech: t(r.Tech), amount: n(r.QuoPrice), received: d(r.Received), back: d(r.Back), tat: r.TatDays == null ? null : n(r.TatDays),
       repeatOf: t(r.RepeatOf), late: !!r.IsLate, open: !!r.IsOpen,
     })),
+    succession: (q.recordsets[12] || []).map(r => ({ dir: t(r.Dir), from: t(r.FromNo), fromName: t(r.FromName), into: t(r.IntoNo), intoName: t(r.IntoName),
+      eff: d(r.Eff), reason: t(r.Reason), debt: t(r.DebtMode) })),
+    /* ใบค้างของรหัสเดิม : คงไว้ที่รหัสเดิม (KEEP) หรือโอนมาที่รหัสนี้ (TRANSFER) */
+    prevInvoices: (q.recordsets[13] || []).map(r => ({ no: t(r.InvoiceNo), biz: t(r.Biz), date: d(r.InvoiceDate), cid: t(r.OrigCustomerID),
+      name: t(r.CustomerName), amount: Math.round(n(r.Amount) * 100) / 100, over: !!r.IsOver, transferred: t(r.CustomerID) === cid })),
   });
 }));
 
@@ -542,18 +562,24 @@ router.get('/scorecard', wrap(async (req, res) => {
   const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : `${year}-01-01`;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : new Date().toISOString().slice(0, 10);
   try {
-    const r = await (await pool()).request()
+    const db = await pool();
+    const r = await db.request()
       .input('From', sql.Date, from)
       .input('To', sql.Date, to)
       .execute('dbo.sp_Kpi_Scorecard');
+    const def = await db.request().query(`SELECT KpiCode, Formula FROM dbo.Kpi_Definition WHERE IsActive = 1`);
     const sc = scopeOf(req);
     const own = x => sc.seeAll || saleKey(x.SaleName) === sc.me;
     res.json({
       allowed: true, from, to,
-      seeAll: sc.seeAll, lines: (r.recordsets[0] || []).filter(own).map(x => ({
+      seeAll: sc.seeAll,
+      defs: def.recordset.map(x => ({ code: t(x.KpiCode), formula: t(x.Formula) })),
+      lines: (r.recordsets[0] || []).filter(own).map(x => ({
         sale: t(x.SaleName), group: t(x.GroupCode), code: t(x.KpiCode), name: t(x.KpiName),
+        cat: t(x.Category), unit: t(x.Unit), dir: t(x.Direction), sort: n(x.SortNo),
         target: x.TargetValue == null ? null : n(x.TargetValue), weight: x.Weight == null ? null : n(x.Weight),
         actual: x.ActualValue == null ? null : n(x.ActualValue), score: x.Score == null ? null : n(x.Score),
+        num: x.Numerator == null ? null : n(x.Numerator), den: x.Denominator == null ? null : n(x.Denominator),
       })),
       people: (r.recordsets[1] || []).filter(own).map(x => ({
         sale: t(x.SaleName), group: t(x.GroupCode), score: x.TotalScore == null ? null : n(x.TotalScore),
@@ -702,7 +728,7 @@ const CSAT_CH = ['EMAIL', 'PHONE', 'PAPER', 'QR', 'VISIT'];
    อ่านจากตารางที่มีอยู่ : ติดตามใบเสนอราคา สถานะใบ ทบทวนสัญญา อนุมัติ ความไม่ตรงกับสัญญา ติดตาม Recall
    ส่งใบรับรอง ความพึงพอใจ ข้อร้องเรียน โอกาสขาย และการทวงหนี้
    --------------------------------------------------------------------- */
-const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL', 'COLLECT'];
+const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL', 'COLLECT', 'PROFILE'];
 router.get('/timeline', wrap(async (req, res) => {
   const cid = str(req.query.cid, 20) || bad('ไม่ระบุลูกค้า');
   await assertMine(req, cid);
@@ -762,6 +788,16 @@ router.get('/timeline', wrap(async (req, res) => {
                                WHEN 'DISPUTE' THEN N'ลูกค้าโต้แย้ง' WHEN 'PAIDCLAIM' THEN N'ลูกค้าแจ้งว่าจ่ายแล้ว' ELSE N'อื่น ๆ' END,
              l.Note, l.CreatedBy
       FROM dbo.Ac_CollectLog l WHERE l.CustomerID = @Cid
+      UNION ALL
+      /* ชื่อ เลขภาษี ที่อยู่ที่เปลี่ยน และการเปลี่ยนนิติบุคคล (Customer_Change.sql) */
+      SELECT h.ChangedAt, 'PROFILE', CASE WHEN h.Kind IN ('SUCCEED','SUCCESSOR') THEN h.NewValue END,
+             CASE h.Kind WHEN 'NAME' THEN N'เปลี่ยนชื่อออกบิล' WHEN 'CERTNAME' THEN N'เปลี่ยนชื่อบนใบรับรอง' WHEN 'NAMETH' THEN N'เปลี่ยนชื่อภาษาไทย'
+                         WHEN 'TAX' THEN N'เปลี่ยนเลขผู้เสียภาษี' WHEN 'BRANCH' THEN N'เปลี่ยนสาขา' WHEN 'ADDRESS' THEN N'เปลี่ยนที่อยู่ ' + ISNULL(h.Field, N'')
+                         WHEN 'SUCCEED' THEN N'เปลี่ยนเป็นนิติบุคคลใหม่' ELSE N'รับช่วงจากนิติบุคคลเดิม' END,
+             CONCAT(N'เดิม: ', h.OldValue, N' → ใหม่: ', ISNULL(h.NewValue, N'(ลบ)'), CASE WHEN h.Reason IS NOT NULL THEN N' · ' + h.Reason END,
+                    CASE WHEN h.EffectiveDate IS NOT NULL THEN N' · มีผล ' + CONVERT(NVARCHAR(10), h.EffectiveDate, 103) END),
+             h.ChangedBy
+      FROM dbo.Cus_PartyHist h JOIN dbo.Cus_Party p ON p.PartyID = h.PartyID WHERE p.CustomerNo = @Cid
     ) x
     WHERE @Kind IS NULL OR x.Kind = @Kind
     ORDER BY x.At DESC`);

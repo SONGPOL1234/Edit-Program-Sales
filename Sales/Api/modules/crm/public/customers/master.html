@@ -53,8 +53,10 @@
   <div class="mback" id="dlg"><div class="mbox" style="max-width:1080px">
     <div class="mhead"><h3 id="eTitle">ลูกค้าใหม่</h3><span id="eBadges"></span><button class="btn x" data-close>✕</button></div>
     <div class="mcont">
-        <div class="hint info" id="eLock" style="display:none">ลูกค้านี้มาจากโปรแกรม CalLAB : ชื่อ ที่อยู่ เบอร์ อีเมล แก้ในโปรแกรม CalLAB (ระบบดึงมาทุกคืน)
-          ที่นี่แก้ได้ ประเภท เลขผู้เสียภาษี เครดิตวัน วงเงิน หมายเหตุ ผู้ติดต่อที่เพิ่มเอง และที่อยู่จัดส่ง</div>
+        <div class="hint info" id="eLock" style="display:none">ลูกค้านี้มาจากโปรแกรม CalLAB : ชื่อ ที่อยู่ เบอร์ อีเมล แก้ในโปรแกรม CalLAB (ระบบดึงมาทุกคืน และเก็บชื่อ / ที่อยู่เดิมไว้ในประวัติให้อัตโนมัติ)
+          ที่นี่แก้ได้ ประเภท เลขผู้เสียภาษี เครดิตวัน วงเงิน หมายเหตุ ผู้ติดต่อที่เพิ่มเอง และที่อยู่จัดส่ง
+          <br><b>เปลี่ยนเป็นนิติบุคคลใหม่</b> (เลขผู้เสียภาษีใหม่) : สร้างรหัสลูกค้าใหม่ใน CalLAB รอ sync แล้วใช้ "เปลี่ยนนิติบุคคล" ด้านล่าง ส่วนเครื่องมือของลูกค้าให้ย้ายใน CalLAB</div>
+        <div class="hint" id="eSucc" style="display:none"></div>
         <div class="hint" id="eMerged" style="display:none"></div>
         <div class="hint" id="eOpp" style="display:none"></div>
         <div class="form" id="form">
@@ -76,6 +78,7 @@
           <div><label>วงเงินเครดิต (บาท)</label><input type="number" min="0" step="1000" id="f_creditLimit" data-k="creditLimit" data-credit></div>
           <div><label>ส่วนลด %</label><input type="number" min="0" max="100" step="0.5" id="f_discount" data-k="discount" data-credit></div>
           <div class="w4"><label>หมายเหตุ</label><input id="f_note" data-k="note"></div>
+          <div class="w4" id="reasonBox"><label>เหตุผลที่แก้ชื่อ / เลขผู้เสียภาษี / ที่อยู่ (เก็บในประวัติ)</label><input id="f_reason" maxlength="300" placeholder="เช่น จดทะเบียนเปลี่ยนชื่อบริษัท ย้ายสำนักงาน"></div>
           <div class="w4" id="firstContact"><label>ผู้ติดต่อคนแรก (ไม่บังคับ)</label>
             <div class="grid"><input id="n_name" placeholder="ชื่อ"><input id="n_position" placeholder="ตำแหน่ง"><input id="n_phone" placeholder="โทร"><input id="n_email" type="email" placeholder="อีเมล"></div></div>
           <div class="w4" id="activeBox"><label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:var(--fs-sm)"><input type="checkbox" id="f_active" data-k="active" checked> ใช้งานอยู่</label></div>
@@ -99,6 +102,27 @@
         <div class="sec" id="secAddr" style="display:none">
           <h3>ที่อยู่</h3>
           <div id="addrs"></div>
+        </div>
+
+        <div class="sec" id="secHist" style="display:none">
+          <h3>ประวัติชื่อ / ที่อยู่ / นิติบุคคล</h3>
+          <table class="sub"><thead><tr><th>วันที่</th><th>เรื่อง</th><th>เดิม</th><th>ใหม่</th><th>เหตุผล</th><th>โดย</th></tr></thead><tbody id="hist"></tbody></table>
+        </div>
+
+        <div class="sec" id="secSucc" style="display:none">
+          <h3>เปลี่ยนนิติบุคคล</h3>
+          <p class="note" style="margin-top:0">ใช้เมื่อลูกค้าจดทะเบียนเป็นนิติบุคคลใหม่ (เลขผู้เสียภาษีใหม่ เช่น หจก. แปลงเป็นบริษัท ควบรวม ขายกิจการ) ต่างจาก "รวมลูกค้า" ที่ใช้กับรหัสซ้ำ :
+            ใบกำกับและประวัติงานเดิมอยู่ที่รหัสนี้ตามกฎหมาย ย้ายเฉพาะงานที่ยังเปิดอยู่ (ใบเสนอราคาร่าง / รอ PO ดีล สัญญาที่ยังมีผล ผู้ติดต่อ เครื่องมือที่ระบบขายดูแล) แล้วปิดรหัสนี้
+            ต้องสร้างรหัสใหม่ก่อน (ลูกค้า CalLAB สร้างใน CalLAB) วงเงินเครดิตของรหัสใหม่ต้องอนุมัติใหม่</p>
+          <div class="form">
+            <div><label>รหัสนิติบุคคลใหม่ *</label><input id="sInto" list="custList" placeholder="เช่น C00260"></div>
+            <div><label>วันที่มีผล *</label><input type="date" id="sEff"></div>
+            <div class="w2"><label>เหตุผล *</label><input id="sReason" maxlength="300" placeholder="เช่น แปลงสภาพจาก หจก. เป็นบริษัทจำกัด"></div>
+            <div class="w4"><label>หนี้ค้างของรหัสนี้ <b id="sAr"></b></label>
+              <div class="chk"><label><input type="radio" name="sDebt" value="KEEP" checked> คงไว้ที่รหัสเดิมตามใบกำกับ (แสดงและนับวงเงินที่รหัสใหม่)</label>
+                <label><input type="radio" name="sDebt" value="TRANSFER"> โอนไปรหัสใหม่ (มีหนังสือรับภาระหนี้)</label></div></div>
+            <div class="acts"><span class="err" id="sMsg"></span><button class="btn danger" id="bSucceed">เปลี่ยนนิติบุคคล</button></div>
+          </div>
         </div>
 
         <div class="sec" id="secMerge" style="display:none">

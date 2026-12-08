@@ -1,5 +1,6 @@
 /* หน้าแรกโมดูล sales : ภาพรวมใบเสนอราคา  /api/quotation/dashboard
-   การ์ดงานค้างลิงก์ไปหน้ารายการพร้อมตัวกรอง (../quotation/#f=…)  Sale เห็นเฉพาะใบของตัวเอง */
+   การ์ดงานค้างลิงก์ไปหน้ารายการพร้อมตัวกรอง (../quotation/#f=…)  Sale เห็นเฉพาะใบของตัวเอง
+   แดชบอร์ดของผู้จัดการอยู่ที่ /kpi/dashboard.html */
 (async function () {
 "use strict";
 const $ = id => document.getElementById(id);

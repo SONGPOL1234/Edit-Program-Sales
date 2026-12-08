@@ -58,9 +58,14 @@ async function open(cid) {
   const tbl = (head, rowsHtml, empty) => `<div class="subwrap"><table class="sub"><thead><tr>${head.map(h => `<th${h[0] === ">" ? ' class="r"' : ""}>${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${head.length}" class="note">${esc(empty || "ไม่มี")}</td></tr>`}</tbody></table></div>`;
   const openQ = j.quotes.filter(x => ["DRAFT", "WAIT_PO", "PARTIAL_PO"].includes(x.st));
   const unpaid = j.invoices.filter(x => x.paid !== x.items);
+  const prev = j.prevInvoices || [], link = (no, nm) => `<a href="#cid=${encodeURIComponent(no)}"><span class="cid">${esc(no)}</span></a> ${esc(nm)}`;
+  const succ = (j.succession || []).map(s => s.dir === "OUT"
+    ? `<b>เปลี่ยนเป็นนิติบุคคลใหม่</b> ${link(s.into, s.intoName)} มีผล ${esc(ListView.date(s.eff))} · ออกใบใหม่ที่รหัสใหม่`
+    : `<b>รับช่วงจาก</b> ${link(s.from, s.fromName)} มีผล ${esc(ListView.date(s.eff))} · ${s.debt === "KEEP" ? "หนี้ค้างคงไว้ที่รหัสเดิม นับรวมวงเงินรหัสนี้" : "หนี้ค้างโอนมาที่รหัสนี้"}`).join("<br>");
   const TABS = [["sum", "ภาพรวม"], ["qn", `ใบเสนอราคา (${j.quotes.length})`], ["inv", `ใบแจ้งหนี้ (${j.invoices.length})`], ["buy", `สินค้า / อบรม / ซ่อม${(j.repairs || []).some(x => x.repeatOf) ? " ⚠" : ""}`],
     ["ins", `เครื่องเลยกำหนด (${(j.instruments || []).length})`], ["tl", "ไทม์ไลน์"]];
   $("detail").innerHTML = `
+    ${succ ? `<div class="hint">${succ}</div>` : ""}
     <div id="dk"></div>
     <p class="note" style="margin-top:0">${esc(c.phone || "")} ${esc(c.email || "")} ${c.days != null ? "· เทอม " + c.days + " วัน" : ""} ${c.limit != null ? "· วงเงิน " + money(c.limit) : ""}
       · กลุ่ม 1 <b>${esc(c.saleG1 || "ยังไม่กำหนด")}</b> · กลุ่ม 2 <b>${esc(c.saleG2 || "ยังไม่กำหนด")}</b> · สถานะ <b>${esc(ST[c.status] || c.status || "ยังไม่ทราบ")}</b>
@@ -79,7 +84,8 @@ async function open(cid) {
       </div></div>
     </section>
     <section data-p="qn" hidden>${tbl(["QN", "ประเภท", "สถานะ", ">มูลค่า", "ผู้แนะนำ"], j.quotes.map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${esc(x.type)}</td><td>${qb(x.st)}</td><td class="r">${money(x.amount)}</td><td>${esc(x.refer || "")}</td></tr>`).join(""))}</section>
-    <section data-p="inv" hidden>${tbl(["ใบแจ้งหนี้", ">ยอด", "สถานะ"], j.invoices.map(x => `<tr><td><a href="../account/#inv=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td class="r">${money(x.amount)}</td><td>${x.paid === x.items ? `<span class="badge t-success">รับแล้ว</span>` : `<span class="badge t-warning">ค้างชำระ</span>`}</td></tr>`).join(""))}</section>
+    <section data-p="inv" hidden>${tbl(["ใบแจ้งหนี้", ">ยอด", "สถานะ"], j.invoices.map(x => `<tr><td><a href="../account/#inv=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td class="r">${money(x.amount)}</td><td>${x.paid === x.items ? `<span class="badge t-success">รับแล้ว</span>` : `<span class="badge t-warning">ค้างชำระ</span>`}</td></tr>`).join(""))}
+      ${prev.length ? `<h3>หนี้ค้างของนิติบุคคลเดิม</h3>${tbl(["ใบแจ้งหนี้", "รหัสเดิม", "วันที่", ">ยอด", "สถานะ"], prev.map(x => `<tr><td><a href="../account/#inv=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${link(x.cid, x.name)}</td><td>${esc(ListView.date(x.date))}</td><td class="r">${money(x.amount)}</td><td>${x.transferred ? `<span class="badge t-info">โอนมาแล้ว</span>` : `<span class="badge t-neutral">คงไว้ที่รหัสเดิม</span>`}${x.over ? ` <span class="badge t-danger">เกินกำหนด</span>` : ""}</td></tr>`).join(""))}` : ""}</section>
     <section data-p="buy" hidden><h3>สินค้าที่ซื้อ</h3>${tbl(["SKU", "สินค้า", ">ยอด"], (j.products || []).map(x => `<tr><td><b>${esc(x.sku)}</b></td><td>${esc(x.name)}</td><td class="r">${money(x.amount)}</td></tr>`).join(""))}
       <h3>อบรม <a class="btn sm" href="../training/?cid=${encodeURIComponent(cid)}#hist">ประวัติเต็ม</a></h3>${tbl(["ชื่อ", "หลักสูตร", "ใบประกาศ", "สถานะ"], (j.training || []).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.course)}</td><td>${esc(x.cert || "")}</td><td>${x.certStatus === "VALID" ? `<span class="badge t-success">ใช้ได้</span>` : x.certStatus === "SOON" ? `<span class="badge t-warning">ใกล้หมด</span>` : x.certStatus === "EXPIRED" ? `<span class="badge t-danger">หมดอายุ</span>` : `<span class="badge t-neutral">${esc(x.certStatus === "ABSENT" ? "ขาด" : x.certStatus === "FAIL" ? "ไม่ผ่าน" : "ยังไม่ได้รับ")}</span>`}</td></tr>`).join(""))}
       <h3>งานซ่อม <a class="btn sm" href="../repair/?cid=${encodeURIComponent(cid)}#req">เปิดหน้างานซ่อม</a></h3>${tbl(["QN", "เครื่อง", "สถานะงาน", "รับ / ส่งคืน", ">วัน"], (j.repairs || []).map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${esc([x.model, x.serial && "S/N " + x.serial, x.calid].filter(Boolean).join(" · ") || x.subject || "")}${x.repeatOf ? ` <span class="badge t-danger">ซ่อมซ้ำในประกัน (${esc(x.repeatOf)})</span>` : ""}</td><td>${repairBadge(x)}</td><td>${esc(ListView.date(x.received) || "-")} → ${esc(ListView.date(x.back) || "-")}</td><td class="r">${x.tat == null ? "" : x.tat}</td></tr>`).join(""))}</section>
@@ -90,6 +96,7 @@ async function open(cid) {
     { l: "ใบที่เปิดอยู่", v: openQ.reduce((a, x) => a + (+x.amount || 0), 0), money: true, s: openQ.length + " ใบ", tone: "info" },
     { l: "หนี้คงค้าง", v: +c.openAr || 0, money: true, s: unpaid.length + " ใบแจ้งหนี้", tone: "warning" },
     { l: "หนี้เกินกำหนด", v: +c.overAr || 0, money: true, tone: "danger" },
+    ...(c.prevAr ? [{ l: "หนี้รหัสเดิม (คงไว้)", v: c.prevAr, money: true, s: "นับรวมวงเงิน", tone: "warning" }] : []),
     { l: "เครื่องเลยกำหนด", v: c.late || 0, s: "เครื่อง", tone: "amber" },
   ]);
   $("dTabs").onclick = e => {
@@ -134,7 +141,7 @@ async function open(cid) {
 }
 /* ไทม์ไลน์ : ทุกเหตุการณ์ของลูกค้าจาก /api/crm/timeline (ใหม่ไปเก่า) */
 const TL = { FOLLOWUP: "ติดตามใบเสนอราคา", QUOTE: "สถานะใบ", REVIEW: "ทบทวนสัญญา", APPROVAL: "อนุมัติ", DISCREPANCY: "ไม่ตรงกับสัญญา",
-  RECALL: "Recall", CERT: "ส่งใบรับรอง", CSAT: "ความพึงพอใจ", COMPLAINT: "ข้อร้องเรียน", DEAL: "โอกาสขาย", COLLECT: "ทวงหนี้" };
+  RECALL: "Recall", CERT: "ส่งใบรับรอง", CSAT: "ความพึงพอใจ", COMPLAINT: "ข้อร้องเรียน", DEAL: "โอกาสขาย", COLLECT: "ทวงหนี้", PROFILE: "ชื่อ / ที่อยู่ / นิติบุคคล" };
 async function timeline(cid) {
   const box = $("tl");
   if (!box) return;

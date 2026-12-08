@@ -5,7 +5,8 @@
      2) Calibration Recall - Daily ทุกวัน 07:30 อัปเดตงาน Recall, แจ้งเตือน 90/60/30, อีเมลสรุปให้ Sale (แทนตัวอย่างใน Recall_System.sql 3.4)
      3) Sales KPI - Close Month   วันที่ 1 03:00 EXEC dbo.sp_Kpi_CloseLastMonth
    บัญชีที่ SQL Agent ใช้ต้องมีใน Sys_UserRole เป็น SALES_MGR / GM / MD (sp_Kpi_Scorecard ตรวจสิทธิ์)
-   ผลการทำงานดูได้ที่ msdb (Job History) และ dbo.Kpi_JobLog
+   SQL Express ไม่มี SQL Server Agent : ใช้ Register-SalesJobs.ps1 สร้างงานชุดเดียวกันใน Windows Task Scheduler
+   ผลการทำงานดูได้ที่ msdb (Job History) และ dbo.Kpi_JobLog  งานของ Task Scheduler ดูที่ Kpi_JobLog กับประวัติงานใน Task Scheduler
    ===================================================================== */
 SET NOCOUNT ON;
 DECLARE @db SYSNAME = DB_NAME();

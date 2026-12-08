@@ -9,6 +9,8 @@
                                 สินค้า PRD ที่ไม่ซ้ำกับ CAL และค่าอบรม TRN ที่วางบิลแล้วยังไม่รับเงิน)
                                 @Action = ข้อความว่าทำอะไรไม่ได้ (ไม่ส่ง = เปิดใบเสนอราคาใหม่ไม่ได้)
                                 Node เรียกตอนเปิดใบใหม่ เพิ่มยอดใบเดิม ได้รับ PO และรับงานที่ยังไม่มี PO
+                                เปลี่ยนนิติบุคคล (Cus_Succession) : หนี้ที่โอนมานับอยู่แล้วใน v_Ac_OpenInvoice  หนี้ที่ "คงไว้" ที่รหัสเดิมนับรวมด้วย
+                                รหัสเดิมที่เปลี่ยนเป็นนิติบุคคลใหม่แล้ว เปิดใบเสนอราคาใหม่ไม่ได้ (ไม่ส่ง @Action)
    รัน CrmAccount_Rules.sql ซ้ำภายหลัง ต้องรันไฟล์นี้ตามอีกครั้ง
    ===================================================================== */
 SET NOCOUNT ON;
@@ -27,9 +29,17 @@ AS
 BEGIN
     SET NOCOUNT ON;
     IF NULLIF(@CustomerNo, '') IS NULL RETURN;
+    DECLARE @succ VARCHAR(20) = (SELECT IntoNo FROM dbo.Cus_Succession WHERE FromNo = @CustomerNo);
+    IF @succ IS NOT NULL AND @Action IS NULL
+    BEGIN
+        DECLARE @ms NVARCHAR(300) = N'ลูกค้ารหัสนี้เปลี่ยนเป็นนิติบุคคลใหม่ รหัส ' + @succ + N' แล้ว ออกใบใหม่ที่รหัส ' + @succ;
+        THROW 50412, @ms, 1;
+    END
     DECLARE @limit DECIMAL(18,2) = (SELECT CreditLimit FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo AND IsActive = 1);
     IF @limit IS NULL RETURN;
-    DECLARE @open DECIMAL(18,2) = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_OpenInvoice WHERE CustomerID = @CustomerNo), 0);
+    DECLARE @open DECIMAL(18,2) = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_OpenInvoice
+        WHERE CustomerID = @CustomerNo
+           OR CustomerID IN (SELECT FromNo FROM dbo.Cus_Succession WHERE IntoNo = @CustomerNo AND DebtMode = 'KEEP')), 0);
     IF @open + ISNULL(@Extra, 0) > @limit
     BEGIN
         DECLARE @m NVARCHAR(400) = N'หนี้คงค้างเกินวงเงินเครดิต ' + ISNULL(@Action, N'เปิดใบเสนอราคาใหม่ไม่ได้')

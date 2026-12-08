@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales Dashboard · ใบเสนอราคา</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.chartwrap{position:relative}
+.tip{position:absolute;display:none;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;font-size:var(--fs-xs);box-shadow:var(--sh-2);z-index:5;min-width:180px}
+.tip b{display:block;margin-bottom:4px}
+.tip .row{display:flex;justify-content:space-between;gap:14px}
+.stack{display:flex;height:12px;border-radius:var(--r);overflow:hidden;gap:2px;background:var(--sunken)}
+.stack i{display:block;height:100%;background:var(--c,var(--brand))}
+.hb{display:grid;grid-template-columns:200px 1fr 140px;gap:8px;align-items:center;margin:5px 0;font-size:var(--fs-xs)}
+.hb .n{text-align:right;color:var(--text-2)}
+.lostbar{display:block;height:12px;border-radius:var(--r);background:var(--danger);width:var(--w,0)}
+.prog{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.prog .track{position:relative;width:90px;height:8px;background:var(--sunken);border-radius:var(--r);overflow:hidden}
+.prog .fill{display:block;height:100%;background:var(--c,var(--brand))}
+.prog .mark{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--text)}
+.warn{color:var(--danger);font-weight:600}
+.up{color:var(--success);font-weight:600}
+.dn{color:var(--danger);font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c,var(--brand));margin-right:4px;vertical-align:middle}
+.rin{width:58px;min-width:0;text-align:right}
+.entry-in{width:8rem;text-align:right}
+.bz{font-size:var(--fs-xs);color:var(--text-2);white-space:nowrap}
+.dash-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.dash-filters label{display:block;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:3px}
+.kpis .kpi .v{white-space:nowrap}
+button.kpi{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.kpi .up{color:var(--success)}
+.kpi .dn{color:var(--danger)}
+.kpi .flat{color:var(--muted)}
+.kpis .kpi .l{display:flex;align-items:center;gap:6px}
+h2 .note{font-weight:500;margin-left:6px}
+#rTbl{max-height:520px}
+@media print{
+  .noprint{display:none !important}
+  .panel,.gridwrap,.kpi{box-shadow:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>แดชบอร์ดขาย</h1>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="menu.html">kpi</a> · <a href="../ops/">เฝ้าระบบ</a></span>
+  <a class="btn" id="btnQn" href="../quotation/">เปิด Quotation List</a>
+  <button type="button" class="btn" id="btnPdf">Export PDF</button>
+  <button type="button" class="btn" id="btnCsv">Export CSV</button>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="vDash">
+    <div class="panel noprint">
+      <div class="kpis" id="feeStrip"></div>
+      <div class="lv-quick" id="gDash" style="margin-bottom:10px">
+        <button type="button" class="btn on" data-g="">รวม</button>
+        <button type="button" class="btn" data-g="G1">Sales กลุ่ม 1 · Calibration Fee</button>
+        <button type="button" class="btn" data-g="G2">Sales กลุ่ม 2 · Product Sale, Repair Fee, Training Fee</button>
+        <button type="button" class="btn" data-g="R">Rental</button>
+      </div>
+      <div class="dash-filters">
+        <div><label>ช่วงวันที่ส่ง QN</label><div class="lv-quick" id="presets" style="margin-top:0"></div></div>
+        <div><label>ตั้งแต่</label><input type="date" id="fFrom"></div>
+        <div><label>ถึง</label><input type="date" id="fTo"></div>
+        <div><label>Sale</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+        <div><label>ที่มา</label><select id="fSrc"><option value="">ทั้งหมด</option><option value="R">จาก Recall</option><option value="M">สร้างเอง</option></select></div>
+      </div>
+    </div>
+
+    <div class="kpis" id="tiles"></div>
+
+    <section class="panel">
+      <h2>สรุปแยกตาม Sale <span class="note">คลิกแถวเพื่อดูเฉพาะคนนั้น · คลิกหัวคอลัมน์เพื่อเรียง</span></h2>
+      <div class="gridwrap"><table class="grid" id="tSale"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>มูลค่า QN ที่ส่งรายเดือน และอัตราได้ PO</h2>
+      <div class="legend" style="display:flex;flex-wrap:wrap;gap:14px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:8px">
+        <span><i class="dot" style="--c:var(--success)"></i>ได้ PO / รับงานแล้ว</span>
+        <span><i class="dot" style="--c:var(--warning)"></i>รอ PO</span>
+        <span><i class="dot" style="--c:var(--danger)"></i>ไม่ได้งาน</span>
+        <span><i class="dot" style="--c:var(--brand);border-radius:50%"></i>อัตราได้ PO</span>
+      </div>
+      <div class="chartwrap"><svg id="chart" width="100%" height="280"></svg><div class="tip" id="tip"></div></div>
+    </section>
+
+    <div class="cols2">
+      <section class="panel">
+        <h2>QN รอ PO แยกตามอายุ</h2>
+        <p class="note">นับจากวันที่ส่ง QN ถึงวันนี้ · แจ้งเตือน Sale ที่ 7 / 14 / 30 วัน</p>
+        <div class="legend" style="display:flex;flex-wrap:wrap;gap:14px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:8px">
+          <span><i class="dot" style="--c:var(--info)"></i>0–7 วัน</span>
+          <span><i class="dot" style="--c:var(--warning)"></i>8–14 วัน</span>
+          <span><i class="dot" style="--c:var(--amber)"></i>15–30 วัน</span>
+          <span><i class="dot" style="--c:var(--danger)"></i>เกิน 30 วัน</span>
+        </div>
+        <div id="aging"></div>
+      </section>
+      <section class="panel">
+        <h2>เหตุผลที่ไม่ได้งาน</h2>
+        <p class="note">ชุดเหตุผลเดียวกับหน้า Recall</p>
+        <div id="lost"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>QN รอ PO มูลค่าสูงสุด 15 อันดับ</h2>
+      <div class="gridwrap"><table class="grid" id="tTop"><thead><tr><th>Quo. No.</th><th>ลูกค้า</th><th>Sale</th><th>ส่งเมื่อ</th><th class="r">รอมา (วัน)</th><th>ติดตามล่าสุด</th><th class="r">มูลค่า (฿)</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="panel" id="tgt">
+      <h2>เป้าหมาย Sale ปีนี้ <span class="note" id="tgtHead">เป้า = ยอดปีก่อน × (1 + อัตราเติบโต) · นับยอดตามวันที่ได้ PO</span></h2>
+      <div class="lv-quick noprint" id="tgtRates"></div>
+      <div class="gridwrap" id="tgtTbl"></div>
+      <p class="note" id="tgtNote"></p>
+    </section>
+
+    <section class="panel" id="rep">
+      <h2>รายงานยอดขาย <span class="note">แทนรายงาน PO, Sale, Calibration Section และ Date Summary · ใช้ช่วงวันที่และ Sale ด้านบน</span></h2>
+      <div class="lv-quick" id="rTabs"></div>
+      <div class="lv-f noprint">
+        <div class="filters">
+          <div><label>นับยอดตาม</label><select id="rBasis"><option value="po">วันที่ได้ PO</option><option value="inv">วันที่ออก Invoice</option></select></div>
+          <div id="rOrdW"><label>เรียงตาม</label><select id="rOrd"><option value="total">Grand Total (มากไปน้อย)</option><option value="name">ชื่อ</option></select></div>
+        </div>
+        <div class="lv-quick"><button type="button" class="btn" id="rCsv">Export CSV รายงานนี้</button><span class="note" id="rInfo"></span></div>
+      </div>
+      <div class="gridwrap" id="rTbl"></div>
+    </section>
+
+    <p class="note" id="foot"></p>
+  </div>
+
+  <div id="vKpi" hidden>
+    <div class="panel noprint">
+      <div class="dash-filters">
+        <div><label>กลุ่มเซลล์</label>
+          <div class="lv-quick" id="gTabs" style="margin-top:0">
+            <button type="button" class="btn on" data-g="G1">Sales กลุ่ม 1 · Calibration Fee</button>
+            <button type="button" class="btn" data-g="G2">Sales กลุ่ม 2 · Product Sale, Repair Fee, Training Fee</button>
+            <button type="button" class="btn" data-g="AD">Admin · กลุ่ม 1</button>
+            <button type="button" class="btn" data-g="A2">Admin · กลุ่ม 2</button>
+          </div>
+        </div>
+        <div><label>ปี</label><select id="kYear"></select></div>
+        <div><label>ตั้งแต่เดือน</label><select id="kM1"></select></div>
+        <div><label>ถึงเดือน</label><select id="kM2"></select></div>
+        <div><label>ผลของ</label><select id="kSale"><option value="">แผนก</option></select></div>
+        <div><label>ย้ายชื่อ</label><select id="mvSale"><option value="">เลือกชื่อ</option></select></div>
+        <div><label>ไปกลุ่ม</label>
+          <select id="mvGroup">
+            <option value="G1">Sales กลุ่ม 1</option>
+            <option value="G2">Sales กลุ่ม 2</option>
+            <option value="AD">Admin กลุ่ม 1</option>
+            <option value="A2">Admin กลุ่ม 2</option>
+          </select>
+        </div>
+        <div><label>มีผลตั้งแต่</label><input id="mvFrom" type="date"></div>
+        <div><label>&nbsp;</label><button type="button" class="btn" id="mvSave">ย้ายกลุ่ม</button></div>
+      </div>
+    </div>
+    <div class="lv-quick" id="kPeople"></div>
+    <div class="kpis" id="kTiles"></div>
+    <section class="panel">
+      <h2 id="kScoreTitle">สกอร์การ์ดแผนก</h2>
+      <p class="note" id="scSub"></p>
+      <p class="note">ยอดสินค้า ซ่อม และอบรมใช้ใบแจ้งหนี้ของคนนั้นเมื่อธุรกิจนั้นมีใบในช่วง ถ้ายังไม่มีใบจะใช้ยอดได้ PO หัวข้อที่ต้องจดเหตุการณ์อยู่ที่ <a href="events.html">บันทึกเหตุการณ์ KPI</a> ย้ายกลุ่มมีผลตั้งแต่วันที่เลือก คะแนนก่อนวันนั้นยังอยู่กลุ่มเดิม</p>
+      <div class="gridwrap"><table class="grid" id="tSc"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+      <p class="note"><span class="badge t-success">✓</span> ถึงเป้า · <span class="badge t-warning">!</span> 80–99% ของเป้า · <span class="badge t-danger">✕</span> ต่ำกว่า 80% · – ไม่มีข้อมูล ไม่นำมาคิดคะแนน · คลิกแถวเพื่อดูรายละเอียด</p>
+    </section>
+    <div class="cols2">
+      <section class="panel">
+        <h2>อันดับคะแนนรวม</h2>
+        <p class="note">เส้น = 100 คะแนน คะแนนต่อ KPI สูงสุด 120% ของน้ำหนัก</p>
+        <div id="kRank"></div>
+      </section>
+      <section class="panel">
+        <h2 id="dTitle">รายละเอียด KPI</h2>
+        <p class="note">แถบ = ค่าจริงเทียบเป้า · คะแนน = ได้ / น้ำหนัก</p>
+        <div id="kDetail"></div>
+      </section>
+    </div>
+    <section class="panel">
+      <h2>นิยาม KPI และแหล่งข้อมูล</h2>
+      <div class="gridwrap"><table class="grid" id="tDef"><thead><tr><th>KPI</th><th>สูตร</th><th class="r">เป้า</th><th class="r">น้ำหนักกลุ่ม 1</th><th class="r">น้ำหนักกลุ่ม 2</th><th class="r">น้ำหนัก Admin กลุ่ม 1</th><th class="r">น้ำหนัก Admin กลุ่ม 2</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <p class="err" id="kErr"></p>
+  </div>
+
+  <div id="vAcc" hidden>
+    <div class="panel noprint">
+      <div class="dash-filters">
+        <div><label>ปี</label><select id="aYear"></select></div>
+        <div><label>ผลของ</label><select id="aWho"><option value="0">แผนก</option></select></div>
+        <div><label>ชื่อคน</label><input id="pName" maxlength="80" placeholder="ชื่อผู้ถูกประเมิน"></div>
+        <div><label>ตำแหน่ง</label><input id="pPos" maxlength="80" placeholder="เช่น Accounting Supervisor"></div>
+        <div><label>เพิ่มคน</label><button type="button" class="btn" id="pAdd">เพิ่มคน</button></div>
+      </div>
+    </div>
+    <section class="panel">
+      <h2 id="aScoreTitle">สกอร์การ์ดแผนก</h2>
+      <div class="lv-quick" id="aPeople"></div>
+      <p class="note" id="aScoreNote"></p>
+      <div class="kpis" id="aScoreTiles"></div>
+      <div class="gridwrap"><table class="grid" id="aKpi"><thead><tr><th>KPI</th><th>สูตร</th><th class="r">ผล</th><th>เป้าเกรด A</th><th>เกรด</th><th class="r">คะแนน</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    </section>
+    <section class="panel noprint">
+      <h2>บันทึกค่ารายเดือน</h2>
+      <p class="note" id="vEntryNote">หัวข้อมาตรฐานคิดจากระบบทั้งแผนกและรายคน ตารางนี้ใช้กับหัวข้อที่เพิ่มเอง เว้นว่างทั้งตัวตั้งและตัวหารคือลบค่าของเดือนนั้น</p>
+      <div class="dash-filters">
+        <div><label>เดือน</label><select id="vMonth"></select></div>
+        <div><label>เดือนที่บันทึกแล้ว</label><div class="lv-quick" id="aMonths" style="margin-top:0"></div></div>
+      </div>
+      <div class="gridwrap"><table class="grid" id="vEntry"><thead><tr><th>KPI</th><th class="r">ตัวตั้ง</th><th class="r">ตัวหาร</th><th>หมายเหตุ</th></tr></thead><tbody></tbody></table></div>
+      <div class="lv-quick"><button type="button" class="btn primary" id="vSave">บันทึกค่าเดือนนี้</button><span class="err" id="vErr"></span></div>
+      <div id="pStd" hidden>
+        <h2>หัวข้อมาตรฐานของคนนี้</h2>
+        <p class="note">ตัวเลขเป็นของคนนี้ คนละชุดกับแผนก ข้อเก็บเงินภายในเครดิตใช้ผลทั้งแผนกจากระบบ</p>
+        <div class="lv-quick" id="pStdList"></div>
+      </div>
+      <h2>เพิ่มหัวข้อประเมิน</h2>
+      <p class="note">หัวข้อที่เพิ่มจะขึ้นในตารางบันทึกและในสกอร์การ์ด เกรด B C D ของหัวข้อใหม่คือ 90% 80% 70% ของเป้าเกรด A เมื่อยิ่งสูงยิ่งดี และ 2 เท่า 3 เท่า 4 เท่าของเป้าเมื่อยิ่งต่ำยิ่งดี</p>
+      <div class="form">
+        <div class="w4"><label>ชื่อหัวข้อ</label><input id="tName" maxlength="80"></div>
+        <div><label>ตัวตั้ง</label><input id="tNum" maxlength="40" placeholder="เช่น จำนวนครั้งที่ส่งช้า"></div>
+        <div><label>ตัวหาร</label><input id="tDen" maxlength="40" placeholder="เช่น จำนวนใบที่ออก"></div>
+        <div><label>ทิศทาง</label><select id="tDir"><option value="L">ยิ่งต่ำยิ่งดี</option><option value="H">ยิ่งสูงยิ่งดี</option></select></div>
+        <div><label>เป้าเกรด A (%)</label><input id="tTarget" class="entry-in" inputmode="decimal"></div>
+        <div><label>น้ำหนัก</label><input id="tWeight" class="entry-in" inputmode="decimal" value="5"></div>
+      </div>
+      <div class="lv-quick"><button type="button" class="btn" id="tAdd">เพิ่มหัวข้อ</button><span class="err" id="tErr"></span></div>
+      <div id="tList"></div>
+    </section>
+    <section class="panel noprint">
+      <h2>บันทึกใบที่ออกผิด</h2>
+      <p class="note">แต่ละใบที่บันทึกที่นี่ถูกนับเข้าความผิดพลาดภายใน ภายนอก หรือใบกำกับของทั้งแผนก ใบที่ลูกค้าหรือเซลเปลี่ยนทีหลังให้เลือกสาเหตุอื่น ๆ</p>
+      <div class="form">
+        <div><label>เอกสาร</label><select id="eKind"><option value="INV">ใบแจ้งหนี้</option><option value="TAX">ใบกำกับภาษี</option></select></div>
+        <div><label>พบเมื่อ</label><select id="eFound"><option value="INTERNAL">ก่อนส่งลูกค้า</option><option value="EXTERNAL">หลังส่งลูกค้า</option></select></div>
+        <div><label>สาเหตุ</label><select id="eCause"><option value="ACCOUNT">บัญชี</option><option value="OTHER">อื่น ๆ</option></select></div>
+        <div><label>เลขที่</label><input id="eDoc" maxlength="30"></div>
+        <div><label>วันที่</label><input id="eDate" type="date"></div>
+        <div class="w4"><label>หมายเหตุ</label><input id="eNote" maxlength="400"></div>
+      </div>
+      <div class="lv-quick"><button type="button" class="btn primary" id="eSave">บันทึกใบผิด</button><span class="err" id="eErr"></span></div>
+      <div class="gridwrap"><table class="grid" id="aErrLog"><thead><tr><th>วันที่</th><th>เอกสาร</th><th>เลขที่</th><th>พบ</th><th>สาเหตุ</th><th>หมายเหตุ</th><th></th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <p class="err" id="aErr"></p>
+  </div>
+  <p class="err" id="err"></p>
+</main>
+<script src="dash.js"></script>
+<script src="kpi.js"></script>
+<script src="acc.js"></script>
+</body>
+</html>

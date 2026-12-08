@@ -23,7 +23,9 @@
 | 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้ · ใบสินค้า PRD ที่เลขเดียวกับใบใน `St_ItemTrack` นับที่ CAL ไม่นับซ้ำ) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` · ข้อมูลวางบิลอบรม (คอลัมน์ใหม่ใน `Tr_Registration`, `sp_Tr_SetBilling`) ใบอบรมที่วางบิลเข้าวิวเป็น Biz TRN (ต้องติดตั้งระบบอบรมก่อน) | 14 |
 | 16 | `Database/Repair_Workflow.sql` | ขั้นงานซ่อมใหม่ (ตรวจเช็ค รออนุมัติ กำลังซ่อม) และกติกา `sp_Qt_SetRepairStage` · วิว `v_Qt_RepairJob` (ค้างกี่วัน เกินเกณฑ์ เวลาซ่อม ต้นทุนจริง ซ่อมซ้ำ) · `Qt_RepairPart`, `Qt_RepairSetting` · ค่าซ่อมผู้รับเหมา | 3, 15 |
 | 17 | `Database/Procurement_Workflow.sql` | ใบสั่งซื้อ ร่าง → อนุมัติตามวงเงิน (`Pd_PurchaseSetting` 50,000 / 200,000) → ส่ง → รับ / ยกเลิก · รับของตรวจวันที่ เลขเอกสารไม่ซ้ำ รับเกินไม่ได้ (`Pd_PoReceiptLine`) · เจ้าหนี้ผู้ขาย `v_Pd_Payable` · ผลงานผู้ขายรวมผู้รับเหมาซ่อม `v_Pd_SupplierScore` · ลูกค้ารอของ `v_Pd_SalesDemand` · ทะเบียนผู้ขายเต็ม (เครดิต `PaymentDays`) · ทับ `sp_Pd_SyncSalesFromCalLAB` ให้ Invoice สินค้าจาก CalLAB ตัดสต็อกด้วย (เฉพาะใบตั้งแต่ `Pd_PurchaseSetting.StockFrom` = วันที่ติดตั้ง ใบเก่ากว่านั้นบันทึกขายอย่างเดียว) | Product_Stock.sql, CalLAB_Bridge_Part2.sql, 16 |
-| 18 | `Database/Quotation_Guard.sql` | เหตุผลไม่ได้งาน `EXPIRED` (หมดอายุยืนราคา ใช้กับปุ่มปิดใบหมดอายุ) · ทับ `sp_Cus_AssertCredit` ให้หนี้คงค้างมาจาก `v_Ac_OpenInvoice` และบอกว่าทำอะไรไม่ได้ (`@Action`) | 12, 15 |
+| 18 | `Database/Quotation_Guard.sql` | เหตุผลไม่ได้งาน `EXPIRED` (หมดอายุยืนราคา ใช้กับปุ่มปิดใบหมดอายุ) · ทับ `sp_Cus_AssertCredit` ให้หนี้คงค้างมาจาก `v_Ac_OpenInvoice` และบอกว่าทำอะไรไม่ได้ (`@Action`) · รหัสที่เปลี่ยนเป็นนิติบุคคลใหม่แล้วเปิดใบใหม่ไม่ได้ วงเงินรหัสใหม่นับหนี้ที่คงไว้ที่รหัสเดิม | 12, 15 |
+| 19 | `Database/Customer_Change.sql` | ลูกค้าเปลี่ยนชื่อ ที่อยู่ นิติบุคคล : ประวัติ `Cus_PartyHist` (trigger บน `Cus_Party` / `Cus_Address` เก็บชื่อ ชื่อบนใบรับรอง เลขผู้เสียภาษี สาขา ที่อยู่เดิม + เหตุผล ทั้งที่แก้ในระบบขายและที่ sync จาก CalLAB · ใบเสนอราคาร่างเปลี่ยนชื่อตาม) · เปลี่ยนนิติบุคคล `sp_Cus_Succeed` (ย้ายงานที่ยังเปิด ปิดรหัสเดิม หนี้คงไว้ / โอน ตาม `Cus_Succession` ซึ่งสร้างในข้อ 15) | 14, 15, 18 |
+| 20 | `Database/Account_Kpi.sql` | บันทึกใบที่ออกผิด `Ac_DocError` และการยืนยันเดือนของ KPI บัญชี `Ac_KpiClose` | 15 |
 
 **ทดสอบก่อนด้วยคำสั่งเดียว** : `Database/TestKit/Install_TestDB.ps1` สร้างฐานทดสอบ + ข้อมูลตัวอย่าง + รันลำดับ 0–10 + sync + ตรวจผล ดู [TestKit/README.md](TestKit/README.md)
 
@@ -36,6 +38,7 @@
 - รัน `Training_Management.sql` ซ้ำภายหลัง ไม่กระทบข้อมูลวางบิลอบรม (ตารางสร้างเฉพาะเมื่อยังไม่มี และ `sp_Tr_SetBilling` อยู่ในข้อ 15)
 - รัน `CrmAccount_Rules.sql` ซ้ำภายหลัง จะทับ `sp_Cus_AssertCredit` กลับเป็นแบบเดิม (ไม่รับ `@Action` ทำให้ตรวจวงเงินตอนได้ PO error) ให้รัน `Quotation_Guard.sql` ตามอีกครั้ง
 - รัน `CalLAB_Bridge_Part2.sql` ซ้ำภายหลัง จะทับ `sp_Pd_SyncSalesFromCalLAB` กลับเป็นแบบไม่ตัดสต็อก ให้รัน `Procurement_Workflow.sql` ตามอีกครั้ง
+- ไฟล์ที่แก้พร้อมข้อ 19 (ฐานที่ติดตั้งไว้แล้วต้องรันซ้ำ) : `CalLAB_Bridge_Part2.sql` (sync ที่อยู่ที่ CalLAB แก้) แล้ว `Procurement_Workflow.sql` ตาม · `Auth_Customer.sql` (รวมลูกค้าย้ายใบขายสินค้า บันทึกการทวงหนี้ เครื่องมือ Recall และประวัติ · ตรวจเลขผู้เสียภาษีเฉพาะที่ใส่ / แก้) · `Finance_Collect.sql` · `Quotation_Guard.sql` · แล้ว `Customer_Change.sql`
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 
 ## หลังติดตั้งครั้งแรก

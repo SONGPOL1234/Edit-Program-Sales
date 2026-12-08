@@ -1,10 +1,56 @@
 (async function () {
 "use strict";
 const $ = id => document.getElementById(id);
-const money = ListView.money;
+const money = ListView.money, esc = ListView.esc;
 const s = k => rs => rs.reduce((a, x) => a + (+x[k] || 0), 0);
+function tile(href, label, value, sub, tone) {
+  return `<a class="kpi" href="${href}" style="--k:var(--${tone})"><div class="l">${esc(label)}</div><div class="v">${value}</div><div class="s">${esc(sub)}</div></a>`;
+}
+async function opt(url) {
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    return r.ok ? j : null;
+  } catch (e) { return null; }
+}
+function paintBooks(ar, bank, wo, budget) {
+  const year = (ar.asof || "").slice(0, 4);
+  const month = Number((ar.asof || "").slice(5, 7)) || 0;
+  let bankTile = tile("bank.html", "ส่วนต่างเดินบัญชี", "–", "โหลดไม่ได้", "neutral");
+  if (bank) {
+    const gap = Math.round((bank.bankIn - bank.bankOut - (bank.systemIn - bank.systemOut)) * 100) / 100;
+    const n = (bank.rows || []).length;
+    const sys = Math.round((bank.systemIn - bank.systemOut) * 100) / 100;
+    if (!n) bankTile = tile("bank.html", "ส่วนต่างเดินบัญชีปี " + (bank.year || year), "ยังไม่บันทึก", "ระบบสุทธิ " + money(sys), "neutral");
+    else bankTile = tile("bank.html", "ส่วนต่างเดินบัญชีปี " + (bank.year || year), money(gap), n + " รายการเดินบัญชี · ระบบสุทธิ " + money(sys), gap === 0 ? "success" : "warning");
+  }
+  let woTile = tile("writeoff.html", "ตัดหนี้ที่อนุมัติ", "–", "โหลดไม่ได้", "neutral");
+  if (wo) {
+    const approved = (wo.rows || []).filter(x => x.status === "A");
+    const pending = (wo.rows || []).filter(x => x.status === "P");
+    const amt = approved.reduce((s0, x) => s0 + (x.amount || 0), 0);
+    const sub = approved.length + " คำขอ" + (pending.length ? " · รออนุมัติ " + pending.length : "");
+    woTile = tile("writeoff.html", "ตัดหนี้ที่อนุมัติ", money(amt), sub, amt ? "danger" : "success");
+  }
+  let budTile = tile("budget.html", "งบเดือนนี้", "–", "โหลดไม่ได้", "neutral");
+  if (budget) {
+    const row = (budget.months || []).find(x => x.month === month) || { income: 0, expense: 0, budgetIncome: null, budgetExpense: null };
+    const lowIn = row.budgetIncome != null && row.income < row.budgetIncome;
+    const highOut = row.budgetExpense != null && row.expense > row.budgetExpense;
+    const budIn = row.budgetIncome == null ? "ยังไม่ตั้งงบรับ" : "งบรับ " + money(row.budgetIncome);
+    const budOut = row.budgetExpense == null ? "ยังไม่ตั้งงบจ่าย" : "งบจ่าย " + money(row.budgetExpense);
+    const unset = row.budgetIncome == null && row.budgetExpense == null;
+    budTile = unset
+      ? tile("budget.html", "งบเดือน " + month, "ยังไม่ตั้งงบ", "รับจริง " + money(row.income) + " · จ่ายจริง " + money(row.expense), "warning")
+      : tile("budget.html", "งบเดือน " + month, money(row.income), "รับจริง · " + budIn + " · จ่ายจริง " + money(row.expense) + " · " + budOut, lowIn || highOut ? "warning" : "success");
+  }
+  $("books").innerHTML = bankTile + woTile + budTile;
+}
 try {
-  const [arRes, bRes] = await Promise.all([fetch("/api/account/data"), fetch("/api/account/board")]);
+  const [arRes, bRes, bank, wo, budget] = await Promise.all([
+    fetch("/api/account/data"), fetch("/api/account/board"),
+    opt("/api/account/bank"), opt("/api/account/writeoff"), opt("/api/account/budget"),
+  ]);
   const ar = await arRes.json();
   const b = await bRes.json();
   if (!arRes.ok) throw new Error(ar.error || arRes.status);
@@ -18,6 +64,7 @@ try {
   const paidMonth = paid.filter(x => x.tax.slice(0, 7) === month);
   const sum = list => list.reduce((a, x) => a + x.amount, 0);
   $("asof").textContent = "ลูกหนี้ ณ " + (ar.asof || "");
+  paintBooks(ar, bank, wo, budget);
   b.jobs.forEach(x => { x.band = x.gpPct == null ? "" : x.gpPct < 0 ? "LOSS" : x.gpPct < 30 ? "LOW" : "OK"; });
   const BAND = { OK: ["GP 30% ขึ้นไป", "success"], LOW: ["GP ต่ำกว่า 30%", "warning"], LOSS: ["ขาดทุน", "danger"] };
   ListView($("jobList"), {

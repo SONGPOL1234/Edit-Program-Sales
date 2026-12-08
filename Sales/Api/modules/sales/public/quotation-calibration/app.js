@@ -233,7 +233,7 @@ function renderCover(){
   <fieldset><legend>ไฟล์แนบ Customer Request / PO</legend><div class="f">
     <label>Cust. Req. File</label><div class="row"><input type="text" id="cCnFile" value="${esc(q.cnFile)}" disabled><input type="file" id="fCn" accept="${FILE_ACCEPT}" ${D()} style="flex:0 0 230px">${fileLink("CN", q.cnFile)}</div>
     <label>PO File</label><div class="row"><input type="text" id="cPoFile" value="${esc(q.poFile)}" disabled><input type="file" id="fPo" accept="${FILE_ACCEPT}" ${D()} style="flex:0 0 230px">${fileLink("PO", q.poFile)}</div>
-    <div></div><div class="note" style="margin:0">เก็บเฉพาะชื่อไฟล์ (ยังไม่มีที่เก็บไฟล์แนบบน server)</div>
+    <div></div><div class="note" style="margin:0">ไฟล์เก็บที่เซิร์ฟเวอร์ รับ PDF, PNG, JPG ไม่เกิน 10 MB</div>
   </div></fieldset>
   <div class="grid2"><fieldset><legend>Remark (Report)</legend><textarea id="cRemark" ${D()}>${esc(q.remark)}</textarea></fieldset>
    <fieldset><legend>Note (In Item)</legend><textarea id="cNote" ${D()}>${esc(q.noteItem)}</textarea>

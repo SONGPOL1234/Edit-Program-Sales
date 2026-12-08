@@ -35,6 +35,7 @@ async function cleanup(p) {
     DELETE dbo.Cus_AgentProfile WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Contact WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Address WHERE PartyID IN (SELECT PartyID FROM @p);
+    IF OBJECT_ID('dbo.Cus_PartyHist') IS NOT NULL DELETE dbo.Cus_PartyHist WHERE PartyID IN (SELECT PartyID FROM @p) OR OldValue LIKE @T OR NewValue LIKE @T;
     DELETE dbo.Cus_StatusHist WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_MergeLog WHERE FromNo IN (SELECT No FROM @p) OR IntoNo IN (SELECT No FROM @p);
     DELETE dbo.Cus_Party WHERE PartyID IN (SELECT PartyID FROM @p);`);

@@ -352,7 +352,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Cus_PartyType WHERE PartyType = @type) THROW 50512, N'ประเภทลูกค้าไม่ถูกต้อง', 1;
     SET @legal = CASE WHEN @type = 'FREELANCE' THEN 'P' ELSE ISNULL(@legal, 'C') END;
     IF @legal NOT IN ('C', 'P') THROW 50513, N'รูปแบบลูกค้าไม่ถูกต้อง (นิติบุคคล / บุคคลธรรมดา)', 1;
-    IF @tax IS NOT NULL AND dbo.fn_Cus_TaxOk(@tax) = 0
+    /* ตรวจเฉพาะเลขที่ใส่ / แก้ : เลขเดิมจาก CalLAB ที่ผิดรูปแบบไม่กันการแก้ช่องอื่น */
+    IF @tax IS NOT NULL AND dbo.fn_Cus_TaxOk(@tax) = 0 AND NOT EXISTS (SELECT 1 FROM @cur WHERE TaxID = @tax)
         THROW 50514, N'เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ต้องเป็นตัวเลข 13 หลักที่ถูกต้อง', 1;
     IF @legal = 'C' AND @tax IS NOT NULL SET @branch = ISNULL(@branch, '00000');
     IF @legal = 'P' SET @branch = NULL;
@@ -535,7 +536,9 @@ BEGIN
             ('Qt_Quotation','CustomerID'), ('Crm_Opportunity','CustomerID'), ('Cus_ServiceContract','CustomerNo'),
             ('Kpi_Complaint','CustomerID'), ('Kpi_CsatSurvey','CustomerID'), ('Pd_ReorderFollow','CustomerId'),
             ('Pd_StockMove','CustomerId'), ('Tr_Class','CustomerId'), ('Tr_LeadFollow','CustomerId'), ('Tr_Registration','CustomerId'),
-            ('Rc_CustomerContact','CustomerID'), ('St_CertDelivery','CustomerID')
+            ('Rc_CustomerContact','CustomerID'), ('St_CertDelivery','CustomerID'),
+            /* รายเดียวกัน : หนี้สินค้า บันทึกทวงหนี้ และเครื่องใน Recall ย้ายตามด้วย */
+            ('Pd_SaleLine','CustomerId'), ('Ac_CollectLog','CustomerID'), ('Rc_Equipment','CustomerID')
         ) v (T, C)
         WHERE COL_LENGTH('dbo.' + v.T, v.C) IS NOT NULL;
     OPEN r; FETCH NEXT FROM r INTO @t, @c;
@@ -592,6 +595,14 @@ BEGIN
                  Note = LEFT(ISNULL(i.Note + N' · ', N'') + N'รวมจาก ' + @FromNo + ISNULL(N' : ' + @fNote, N''), 500),
                  UpdatedAt = SYSDATETIME(), UpdatedBy = @UserName
     FROM dbo.Cus_Party i WHERE i.PartyID = @i;
+
+    /* ประวัติชื่อ / ที่อยู่ และการเปลี่ยนนิติบุคคล (Customer_Change.sql ลำดับ 19) ตามไปรหัสปลายทาง */
+    IF OBJECT_ID('dbo.Cus_PartyHist') IS NOT NULL
+        EXEC sp_executesql N'UPDATE dbo.Cus_PartyHist SET PartyID = @i WHERE PartyID = @f', N'@i INT, @f INT', @i, @f;
+    IF OBJECT_ID('dbo.Cus_Succession') IS NOT NULL
+        EXEC sp_executesql N'UPDATE dbo.Cus_Succession SET IntoNo = @Into WHERE IntoNo = @From;
+                             UPDATE dbo.Cus_Succession SET DebtorNo = @Into WHERE DebtorNo = @From;',
+             N'@Into VARCHAR(20), @From VARCHAR(20)', @IntoNo, @FromNo;
 
     DECLARE @json NVARCHAR(MAX) = (SELECT T AS t, N AS n FROM @moved FOR JSON PATH);
     INSERT dbo.Cus_MergeLog (FromNo, IntoNo, Moved, MergedBy) VALUES (@FromNo, @IntoNo, @json, @UserName);

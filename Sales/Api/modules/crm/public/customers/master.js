@@ -25,7 +25,7 @@ const isAgent = r => r.type === "BROKER" || r.type === "FREELANCE";
 const LV = window.ListView, dlg = LV.dialog("dlg");
 const lv = LV($("list"), {
   head: `<div><label>แสดง</label><select id="fAll"><option value="">ใช้งานอยู่</option><option value="1">รวมที่ปิด / รวมแล้ว</option></select></div>`,
-  search: { ph: "รหัส ชื่อ เลขผู้เสียภาษี เบอร์ อีเมล", keys: ["cid", "name", "nameTH", "tax", "phone", "email"] },
+  search: { ph: "รหัส ชื่อ (รวมชื่อเดิม) เลขผู้เสียภาษี เบอร์ อีเมล", keys: ["cid", "name", "nameTH", "tax", "phone", "email", "former"] },
   selects: [
     { k: "source", label: "ที่มา", all: "ทั้งหมด", options: [["NEW", "สร้างในระบบขาย"], ["CALLAB", "จาก CalLAB"]] },
     { k: "type", label: "ประเภท", all: "ทุกประเภท", options: L.types.map(t => [t.code, t.text]) },
@@ -46,7 +46,7 @@ const lv = LV($("list"), {
   ],
   cols: [
     { k: "cid", t: "รหัส", type: "key", html: r => `<span class="cid">${esc(r.cid)}</span>` },
-    { k: "name", t: "ชื่อ (ออกบิล)", wrap: true, html: r => `<b>${esc(r.name)}</b>${r.mergedInto ? ` <span class="badge t-neutral">รวมเข้า ${esc(r.mergedInto)}</span>` : !r.active ? ` <span class="badge t-neutral">ปิด</span>` : ""}${r.nameTH && r.nameTH !== r.name ? `<span class="age">${esc(r.nameTH)}</span>` : ""}` },
+    { k: "name", t: "ชื่อ (ออกบิล)", wrap: true, html: r => `<b>${esc(r.name)}</b>${r.succeededBy ? ` <span class="badge t-warning">เปลี่ยนเป็น ${esc(r.succeededBy)}</span>` : r.mergedInto ? ` <span class="badge t-neutral">รวมเข้า ${esc(r.mergedInto)}</span>` : !r.active ? ` <span class="badge t-neutral">ปิด</span>` : ""}${r.nameTH && r.nameTH !== r.name ? `<span class="age">${esc(r.nameTH)}</span>` : ""}${r.former ? `<span class="age">ชื่อเดิม ${esc(r.former)}</span>` : ""}` },
     { k: "type", t: "ประเภท", html: r => esc(TYPE[r.type] || r.type), csv: r => TYPE[r.type] || r.type },
     { k: "tax", t: "เลขผู้เสียภาษี", html: r => `${esc(r.tax)}${r.branch && r.branch !== "00000" ? `<span class="age">สาขา ${esc(r.branch)}</span>` : ""}` },
     { k: "via", t: "มาผ่าน / ดูแลลูกค้า", wrap: true, sortBy: r => isAgent(r) ? -r.clients : r.agents.length ? 0 : 1,
@@ -65,7 +65,7 @@ const lv = LV($("list"), {
 async function loadList() {
   ROWS = (await api("list" + ($("fAll").value ? "?inactive=1" : ""))).rows;
   $("asof").textContent = `ลูกค้า ${ROWS.filter(r => r.active).length.toLocaleString()} ราย · สร้างในระบบขาย ${ROWS.filter(r => r.source === "NEW" && r.active).length}`;
-  $("custList").innerHTML = ROWS.filter(r => r.active && !r.mergedInto).slice(0, 5000).map(r => `<option value="${esc(r.cid)}">${esc(r.name)}</option>`).join("");
+  $("custList").innerHTML = ROWS.filter(r => r.active && !r.mergedInto && !r.succeededBy).slice(0, 5000).map(r => `<option value="${esc(r.cid)}">${esc(r.name)}</option>`).join("");
   NAME = Object.fromEntries(ROWS.map(r => [r.cid, r.name]));
   lv.set(ROWS);
 }
@@ -181,7 +181,7 @@ function blank(pre) {
   $("eOpp").style.display = opp ? "" : "none";
   $("eOpp").textContent = opp ? `แปลงผู้สนใจจากไปป์ไลน์ (ดีล #${opp}) : บันทึกแล้วดีลจะผูกกับรหัสลูกค้าใหม่` : "";
   $("firstContact").style.display = ""; $("activeBox").style.display = "none";
-  ["secContact", "secAddr", "secMerge", "eLock", "eMerged", "dup"].forEach(id => { $(id).style.display = "none"; });
+  ["secContact", "secAddr", "secMerge", "secHist", "secSucc", "eLock", "eSucc", "eMerged", "dup", "reasonBox"].forEach(id => { $(id).style.display = "none"; });
   $("eAudit").textContent = "";
   lockFields([]);
   msg("eMsg", "");
@@ -213,6 +213,8 @@ async function open(cid) {
   $("eMerged").innerHTML = cur.mergedInto ? `รหัสนี้ถูกรวมเข้ากับ <a href="#cid=${esc(cur.mergedInto)}">${esc(cur.mergedInto)}</a> แล้ว แก้ไขไม่ได้` : "";
   $("eOpp").style.display = "none"; $("firstContact").style.display = "none"; $("activeBox").style.display = "";
   $("dup").style.display = "none";
+  $("reasonBox").style.display = cur.mergedInto ? "none" : ""; $("f_reason").value = "";
+  drawSucc(g);
   $("eAudit").textContent = [cur.createdBy && `สร้างโดย ${cur.createdBy}`, cur.updatedBy && `แก้ล่าสุดโดย ${cur.updatedBy} ${String(cur.updated || "").slice(0, 16).replace("T", " ")}`,
     g.merges.length && "ประวัติรวม : " + g.merges.map(m => `${m.from} → ${m.into} (${m.by} ${m.at})`).join(", "),
     g.deals.length && "ดีล : " + g.deals.map(d => `#${d.id} ${d.title}`).join(", ")].filter(Boolean).join(" · ");
@@ -253,7 +255,7 @@ async function save(confirmDup) {
   const b = {};
   FIELDS.forEach(k => { if (!field(k).disabled) b[k] = getVal(k); });
   if (b.saleId === "") b.saleId = null;
-  if (cur) b.cid = cur.cid;
+  if (cur) { b.cid = cur.cid; b.reason = $("f_reason").value.trim(); }
   else {
     if ($("n_name").value.trim()) b.contact = { name: $("n_name").value.trim(), position: $("n_position").value.trim(), phone: $("n_phone").value.trim(), email: $("n_email").value.trim() };
     if (opp) b.fromOpp = opp;
@@ -271,6 +273,44 @@ async function save(confirmDup) {
   } finally { $("bSave").disabled = !!(cur && cur.mergedInto); }
 }
 $("bSave").onclick = () => save(false);
+
+/* ---------- ประวัติ / เปลี่ยนนิติบุคคล ---------- */
+const DEBT = { KEEP: "หนี้ค้างคงไว้ที่รหัสเดิม", TRANSFER: "หนี้ค้างโอนไปรหัสใหม่" };
+const money = v => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+function drawSucc(g) {
+  const out = g.succession.find(s => s.dir === "OUT"), ins = g.succession.filter(s => s.dir === "IN");
+  const link = (c, nm) => `<a href="#cid=${esc(c)}">${esc(c)}</a> ${esc(nm)}`;
+  $("eSucc").style.display = out || ins.length ? "" : "none";
+  $("eSucc").innerHTML = (out ? `<b>เปลี่ยนเป็นนิติบุคคลใหม่</b> ${link(out.into, out.intoName)} มีผล ${esc(out.eff)} · ${DEBT[out.debt]}`
+      + (out.debt === "KEEP" && g.openAr ? ` (ค้าง ${money(g.openAr)} บาท ${g.openInv} ใบ)` : "") + ` · ออกใบเสนอราคาใหม่ที่รหัส ${esc(out.into)}` : "")
+    + ins.map(s => `${out ? "<br>" : ""}<b>รับช่วงจาก</b> ${link(s.from, s.fromName)} มีผล ${esc(s.eff)} · ${DEBT[s.debt]}`
+      + (s.debt === "KEEP" && s.openAr ? ` (ค้าง ${money(s.openAr)} บาท นับรวมวงเงินรหัสนี้)` : "")).join("<br>");
+  $("secHist").style.display = g.history.length ? "" : "none";
+  $("hist").innerHTML = g.history.map(h => `<tr><td>${esc(String(h.at).slice(0, 16).replace("T", " "))}${h.eff ? `<span class="age">มีผล ${esc(h.eff)}</span>` : ""}</td>
+    <td>${esc(h.what)}</td><td>${esc(h.old)}</td><td>${esc(h.now)}</td><td>${esc(h.reason)}</td><td>${esc(h.by)}</td></tr>`).join("");
+  $("secSucc").style.display = L.canSucceed && cur.active && !cur.mergedInto && !out ? "" : "none";
+  $("sInto").value = ""; $("sReason").value = ""; $("sEff").value = new Date().toISOString().slice(0, 10);
+  document.querySelector('input[name="sDebt"][value="KEEP"]').checked = true;
+  $("sAr").textContent = g.openAr ? `: ค้าง ${money(g.openAr)} บาท ${g.openInv} ใบ` : ": ไม่มี";
+  msg("sMsg", "");
+}
+$("bSucceed").onclick = async () => {
+  const into = $("sInto").value.trim().toUpperCase(), debt = document.querySelector('input[name="sDebt"]:checked').value;
+  msg("sMsg", "");
+  const target = ROWS.find(r => r.cid === into);
+  if (!target) { msg("sMsg", "ไม่พบรหัสนิติบุคคลใหม่ (สร้างรหัสก่อน)"); return; }
+  if (!$("sReason").value.trim()) { msg("sMsg", "กรุณาระบุเหตุผล"); return; }
+  if (!confirm(`เปลี่ยน ${cur.cid} ${cur.name}
+เป็นนิติบุคคลใหม่ ${target.cid} ${target.name}
+มีผล ${$("sEff").value} · ${DEBT[debt]}
+
+งานที่ยังเปิดอยู่จะย้ายไปรหัส ${target.cid} และปิดรหัส ${cur.cid} (ย้อนกลับไม่ได้)`)) return;
+  try {
+    const r = await api("succeed", { from: cur.cid, into, eff: $("sEff").value, reason: $("sReason").value.trim(), debt });
+    await loadList(); await open(into);
+    msg("eMsg", "เปลี่ยนนิติบุคคลแล้ว : " + (r.moved.map(m => `${m.t} ${m.n}`).join(", ") || "ไม่มีงานต้องย้าย"), true);
+  } catch (e) { msg("sMsg", e.message); }
+};
 
 /* ---------- ผู้ติดต่อ ---------- */
 let CONTACTS = [], cSel = null;
@@ -320,7 +360,7 @@ function drawAddr(list) {
 $("addrs").onclick = async e => {
   const b = e.target.closest("button[data-save]"); if (!b) return;
   const row = b.closest(".addr"), v = f => row.querySelector(`[data-f="${f}"]`).value.trim();
-  try { await api("address", { cid: cur.cid, type: row.dataset.t, text: v("text"), province: v("province"), postCode: v("postCode") }); msg("eMsg", "บันทึกที่อยู่แล้ว", true); }
+  try { await api("address", { cid: cur.cid, type: row.dataset.t, text: v("text"), province: v("province"), postCode: v("postCode"), reason: $("f_reason").value.trim() }); await open(cur.cid); msg("eMsg", "บันทึกที่อยู่แล้ว", true); }
   catch (err) { msg("eMsg", err.message); }
 };
 

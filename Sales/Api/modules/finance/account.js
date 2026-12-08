@@ -21,7 +21,8 @@ router.get('/data', wrap(async (req, res) => {
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
            PayFollowDays = (SELECT PayFollowDays FROM dbo.St_Setting);
 
-    SELECT x.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), x.InvoiceDate, 23), x.CustomerID, x.CustomerName, x.SaleName,
+    /* ใบค้างที่โอนหนี้ไปรหัสใหม่ (เปลี่ยนนิติบุคคล) : ลูกหนี้ = รหัสใหม่ตาม v_Ac_OpenInvoice */
+    SELECT x.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), x.InvoiceDate, 23), CustomerID = COALESCE(o.CustomerID, x.CustomerID), x.CustomerName, x.SaleName,
            x.Biz, x.Items, x.Amount, x.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), x.TaxInvoiceDate, 23), x.Days,
            Status = CASE WHEN x.PaidItems = 0 THEN 'OPEN' WHEN x.PaidItems < x.Items THEN 'PARTIAL' ELSE 'PAID' END,
            /* เกินกำหนดตามเครดิตเทอมของลูกค้า : นิยามเดียวกับหน้าทวงหนี้ (v_Ac_OpenInvoice) */
@@ -301,15 +302,17 @@ router.get('/writeoff', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
     SELECT WriteOffId, InvoiceNo, CustomerID, CustomerName, Amount, Reason, Status,
-           RequestedAt = CONVERT(CHAR(10), RequestedAt, 23), RequestedBy
+           RequestedAt = CONVERT(CHAR(10), RequestedAt, 23), RequestedBy,
+           ApprovedAt = CONVERT(CHAR(10), ApprovedAt, 23), ApprovedBy
     FROM dbo.St_WriteOff
-    ORDER BY CASE WHEN Status = 'P' THEN 0 ELSE 1 END, WriteOffId DESC;
+    ORDER BY CASE Status WHEN 'P' THEN 0 WHEN 'A' THEN 1 ELSE 2 END, WriteOffId DESC;
   `);
   res.json({
     rows: q.recordset.map(r => ({
       id: num(r.WriteOffId), invoice: text(r.InvoiceNo), cid: text(r.CustomerID), name: text(r.CustomerName),
       amount: Math.round(num(r.Amount) * 100) / 100, reason: text(r.Reason), status: text(r.Status),
       date: text(r.RequestedAt), by: text(r.RequestedBy),
+      approved: text(r.ApprovedAt), approvedBy: text(r.ApprovedBy),
     })),
   });
 }));
@@ -384,6 +387,82 @@ router.post('/writeoff-cancel', wrap(async (req, res) => {
   if (id == null) bad('กรุณาระบุคำขอ');
   await (await pool()).request().input('WriteOffId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_St_CancelWriteOff');
+  res.json({ ok: true });
+}));
+
+router.post('/writeoff-approve', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'คำขอ', 1);
+  if (id == null) bad('กรุณาระบุคำขอ');
+  await (await pool()).request().input('WriteOffId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_St_ApproveWriteOff');
+  res.json({ ok: true });
+}));
+
+/* รายการเดินบัญชีที่บันทึกเอง เทียบยอดรวมกับเงินเข้า (เลข RV และค่าอบรมที่รับแล้ว) และเงินออก (รายจ่ายกับการจ่ายเจ้าหนี้) */
+router.get('/bank', wrap(async (req, res) => {
+  const year = Number(req.query.year) || new Date().getFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) bad('ปีไม่ถูกต้อง');
+  const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
+    SET NOCOUNT ON;
+    DECLARE @from DATE = DATEFROMPARTS(@Y, 1, 1), @to DATE = DATEFROMPARTS(@Y, 12, 31);
+    SELECT LineId, TxnDate = CONVERT(CHAR(10), TxnDate, 23), Detail, Amount, RefNo, Note
+    FROM dbo.Ac_BankLine
+    WHERE IsActive = 1 AND TxnDate BETWEEN @from AND @to
+    ORDER BY TxnDate DESC, LineId DESC;
+    SELECT InAmt = (
+      SELECT ISNULL(SUM(ISNULL(t.UnitPrice, 0)), 0) FROM dbo.St_ItemTrack t
+      WHERE NULLIF(LTRIM(RTRIM(t.TaxInvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceDate BETWEEN @from AND @to
+    ) + (
+      SELECT ISNULL(SUM(ISNULL(g.Amount, 0)), 0)
+      FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+      WHERE g.PayStatus = 'PAID' AND g.PaidDate BETWEEN @from AND @to AND c.Status <> 'CANCEL'
+    );
+    IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
+    CREATE TABLE #out (Amt DECIMAL(18,2));
+    INSERT #out SELECT Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND ExpenseDate BETWEEN @from AND @to;
+    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
+      EXEC sys.sp_executesql
+        N'INSERT #out SELECT ISNULL(GoodsThb, 0) FROM dbo.Pd_PoReceipt WHERE PaidDate BETWEEN @from AND @to',
+        N'@from DATE, @to DATE', @from = @from, @to = @to;
+    SELECT OutAmt = ISNULL(SUM(Amt), 0) FROM #out;
+    DROP TABLE #out;
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const rows = q.recordsets[0].map(r => ({
+    id: num(r.LineId), date: text(r.TxnDate), detail: text(r.Detail),
+    amount: round(r.Amount), ref: text(r.RefNo), note: text(r.Note),
+  }));
+  const bankIn = round(rows.filter(x => x.amount > 0).reduce((s, x) => s + x.amount, 0));
+  const bankOut = round(rows.filter(x => x.amount < 0).reduce((s, x) => s + -x.amount, 0));
+  const systemIn = round((q.recordsets[1][0] || {}).InAmt);
+  const systemOut = round((q.recordsets[2][0] || {}).OutAmt);
+  res.json({ ok: true, year, rows, bankIn, bankOut, systemIn, systemOut });
+}));
+
+router.post('/bank', wrap(async (req, res) => {
+  const when = date(req.body && req.body.date, 'วันที่') || bad('กรุณาระบุวันที่');
+  const detail = str(req.body.detail, 200) || bad('กรุณาระบุรายการ');
+  const amount = reqNum(req.body.amount, 'ยอด');
+  if (amount == null || amount === 0) bad('ยอดต้องไม่เป็นศูนย์ เงินเข้าเป็นบวก เงินออกเป็นลบ');
+  await (await pool()).request()
+    .input('D', sql.Date, when)
+    .input('Detail', sql.NVarChar(200), detail)
+    .input('Amt', sql.Decimal(18, 2), amount)
+    .input('Ref', sql.NVarChar(60), str(req.body.ref, 60))
+    .input('Note', sql.NVarChar(400), str(req.body.note, 400))
+    .input('By', sql.NVarChar(100), userOf(req))
+    .query(`INSERT dbo.Ac_BankLine (TxnDate, Detail, Amount, RefNo, Note, UpdatedBy)
+            VALUES (@D, @Detail, @Amt, @Ref, @Note, @By)`);
+  res.json({ ok: true });
+}));
+
+router.post('/bank-void', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'รายการ', 1);
+  if (id == null) bad('กรุณาระบุรายการ');
+  const q = await (await pool()).request().input('Id', sql.Int, id).input('By', sql.NVarChar(100), userOf(req))
+    .query(`UPDATE dbo.Ac_BankLine SET IsActive = 0, UpdatedBy = @By, UpdatedAt = SYSDATETIME()
+            OUTPUT INSERTED.LineId WHERE LineId = @Id AND IsActive = 1`);
+  if (!q.recordset.length) bad('ไม่พบรายการ');
   res.json({ ok: true });
 }));
 

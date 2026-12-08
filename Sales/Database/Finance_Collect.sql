@@ -10,6 +10,9 @@
                                "เกินกำหนด" = วันครบกำหนดผ่านไปแล้ว  ทุกหน้าจอใช้นิยามนี้ (crm, finance, งานของฉัน)
                                พร้อมการติดต่อล่าสุดและวันนัดจ่ายจาก Ac_CollectLog
    C. sp_Ac_SaveCollectLog     บันทึกการทวง 1 ครั้ง (THROW 50601–50606)
+   E. Cus_Succession           ลูกค้าเปลี่ยนนิติบุคคล (บันทึกโดย sp_Cus_Succeed ใน Customer_Change.sql)
+                               หนี้ "โอน" (DebtMode = TRANSFER) : v_Ac_OpenInvoice แสดงใบของรหัสเดิมเป็นหนี้ของรหัสใหม่ (DebtorNo)
+                               OrigCustomerID = รหัสบนใบจริง  หนี้ "คงไว้" (KEEP) อยู่ที่รหัสเดิม
    D. ค่าอบรมเป็นลูกหนี้       Tr_Registration เพิ่มวันที่ใบแจ้งหนี้ วันรับเงิน เลขใบเสร็จ
                                sp_Tr_SetBilling วางบิล / รับเงิน / ล้าง (THROW 50611–50617)
                                การลงทะเบียนที่วางบิลแล้วยังไม่รับเงิน อยู่ใน v_Ac_OpenInvoice เป็นธุรกิจ TRN
@@ -49,6 +52,22 @@ IF COL_LENGTH('dbo.Tr_Registration', 'ReceiptNo') IS NULL ALTER TABLE dbo.Tr_Reg
 IF COL_LENGTH('dbo.Tr_Registration', 'BilledBy') IS NULL ALTER TABLE dbo.Tr_Registration ADD BilledBy NVARCHAR(100) NULL;
 GO
 
+/* ---------- E. ลูกค้าเปลี่ยนนิติบุคคล (ใช้ใน v_Ac_OpenInvoice จึงสร้างที่นี่) ---------- */
+IF OBJECT_ID('dbo.Cus_Succession') IS NULL
+CREATE TABLE dbo.Cus_Succession (
+    SuccID        INT IDENTITY PRIMARY KEY,
+    FromNo        VARCHAR(20)   NOT NULL CONSTRAINT UQ_Cus_Succession_From UNIQUE,
+    IntoNo        VARCHAR(20)   NOT NULL,
+    EffectiveDate DATE          NOT NULL,
+    Reason        NVARCHAR(300) NOT NULL,
+    DebtMode      VARCHAR(10)   NOT NULL CHECK (DebtMode IN ('KEEP','TRANSFER')),
+    DebtorNo      VARCHAR(20)   NULL,          /* TRANSFER : รหัสที่รับหนี้ (ต่อทอดได้ A → B → C) */
+    Moved         NVARCHAR(MAX) NULL,
+    CreatedBy     NVARCHAR(100) NOT NULL,
+    CreatedAt     DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+
 /* ---------- B. ใบแจ้งหนี้ค้างชำระ ----------
    สอบเทียบ : St_ItemTrack รายการที่มีเลข IV แต่ยังไม่มีเลข RV (TaxInvoiceNo) ยอด = รายการที่ยังไม่รับชำระ
    สินค้า : Pd_SaleLine (ยังไม่มีการรับชำระในระบบ นับค้างทั้งใบ เหมือนหน้าลูกหนี้เดิม)
@@ -85,7 +104,9 @@ WITH cfg AS (
     WHERE g.PayStatus = 'INV' AND c.Status <> 'CANCEL'
     GROUP BY k.InvoiceNo
 )
-SELECT iv.InvoiceNo, iv.Biz, iv.InvoiceDate, iv.CustomerID, iv.CustomerName,
+SELECT iv.InvoiceNo, iv.Biz, iv.InvoiceDate,
+       /* หนี้ที่โอนให้รหัสใหม่ตามการเปลี่ยนนิติบุคคล : ลูกหนี้ = รหัสใหม่  OrigCustomerID = รหัสบนใบ */
+       CustomerID = CONVERT(NVARCHAR(20), COALESCE(sc.DebtorNo, iv.CustomerID)), iv.CustomerName, OrigCustomerID = iv.CustomerID,
        SaleName = COALESCE(NULLIF(LTRIM(RTRIM(iv.SaleName)), N''), sp.SaleName), OwnerSale = sp.SaleName,
        iv.Items, Amount = CAST(iv.Amount AS DECIMAL(18,2)),
        CreditDays = p.CreditDays, CreditLimit = p.CreditLimit,
@@ -99,13 +120,78 @@ SELECT iv.InvoiceNo, iv.Biz, iv.InvoiceDate, iv.CustomerID, iv.CustomerName,
        ExpectDate = COALESCE(c.PromiseDate, d.Due)
 FROM iv
 CROSS JOIN cfg
-LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = iv.CustomerID
+LEFT JOIN dbo.Cus_Succession sc ON sc.FromNo = iv.CustomerID AND sc.DebtMode = 'TRANSFER'
+LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = COALESCE(sc.DebtorNo, iv.CustomerID)
 LEFT JOIN dbo.Kpi_SalesPerson sp ON sp.SaleID = p.SaleID
 CROSS APPLY (SELECT Due = DATEADD(DAY, ISNULL(p.CreditDays, cfg.PayDays), iv.InvoiceDate)) d
 OUTER APPLY (SELECT TOP (1) l.ContactDate, l.Channel, l.Result, l.Note, l.CreatedBy, l.PromiseDate, l.PromiseAmt
              FROM dbo.Ac_CollectLog l WHERE l.InvoiceNo = iv.InvoiceNo
              ORDER BY l.ContactDate DESC, l.LogID DESC) c
 OUTER APPLY (SELECT Contacts = COUNT(*) FROM dbo.Ac_CollectLog l WHERE l.InvoiceNo = iv.InvoiceNo) n;
+GO
+/* ยอดค้าง ณ วันที่ : วันนี้ใช้เงื่อนไขเดียวกับวิว วันก่อนหน้านับใบที่ตอนนั้นยังไม่มีเลข RV หรือยังไม่รับเงิน */
+IF OBJECT_ID('dbo.Ac_ArDay') IS NULL
+CREATE TABLE dbo.Ac_ArDay (
+    AsOf    DATE           NOT NULL PRIMARY KEY,
+    OpenN   INT            NOT NULL,
+    OpenAmt DECIMAL(18, 2) NOT NULL,
+    OverN   INT            NOT NULL,
+    OverAmt DECIMAL(18, 2) NOT NULL,
+    SavedAt DATETIME2(0)   NOT NULL CONSTRAINT DF_Ac_ArDay_Saved DEFAULT SYSDATETIME()
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Ac_ArAsOf
+    @At DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @At IS NULL THROW 50620, N'ระบุวันที่', 1;
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @PayDays INT = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30);
+    ;WITH cal AS (
+        SELECT InvoiceNo = t.InvoiceNo, InvoiceDate = MIN(t.InvoiceDate), CustomerID = MIN(t.CustomerID),
+               Amount = SUM(ISNULL(t.UnitPrice, 0))
+        FROM dbo.St_ItemTrack t
+        WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
+          AND (
+            (@At >= @Today AND NULLIF(LTRIM(RTRIM(t.TaxInvoiceNo)), N'') IS NULL)
+            OR (@At < @Today AND (t.InvoiceDate IS NULL OR t.InvoiceDate <= @At)
+                AND (NULLIF(LTRIM(RTRIM(t.TaxInvoiceNo)), N'') IS NULL OR t.TaxInvoiceDate > @At))
+          )
+        GROUP BY t.InvoiceNo
+    ), prd AS (
+        SELECT InvoiceNo = CONVERT(NVARCHAR(30), s.InvoiceNo), InvoiceDate = MIN(s.InvoiceDate),
+               CustomerID = CONVERT(NVARCHAR(20), MIN(s.CustomerId)), Amount = SUM(s.Qty * s.UnitPrice)
+        FROM dbo.Pd_SaleLine s
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
+          AND (@At >= @Today OR s.InvoiceDate IS NULL OR s.InvoiceDate <= @At)
+        GROUP BY s.InvoiceNo
+    ), trn AS (
+        SELECT k.InvoiceNo, InvoiceDate = MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)),
+               CustomerID = CONVERT(NVARCHAR(20), MIN(g.CustomerId)), Amount = SUM(ISNULL(g.Amount, 0))
+        FROM dbo.Tr_Registration g
+        JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+        CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
+        WHERE c.Status <> 'CANCEL'
+          AND (
+            (@At >= @Today AND g.PayStatus = 'INV')
+            OR (@At < @Today AND COALESCE(g.InvoiceDate, c.EndDate, c.StartDate) <= @At
+                AND (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.PaidDate > @At)))
+          )
+        GROUP BY k.InvoiceNo
+    ), iv AS (
+        SELECT InvoiceNo, InvoiceDate, CustomerID, Amount FROM cal
+        UNION ALL SELECT InvoiceNo, InvoiceDate, CustomerID, Amount FROM prd
+        UNION ALL SELECT InvoiceNo, InvoiceDate, CustomerID, Amount FROM trn
+    )
+    SELECT OpenN = COUNT(*),
+           OpenAmt = CAST(ISNULL(SUM(iv.Amount), 0) AS DECIMAL(18, 2)),
+           OverN = ISNULL(SUM(CASE WHEN DATEADD(DAY, ISNULL(p.CreditDays, @PayDays), iv.InvoiceDate) < @At THEN 1 ELSE 0 END), 0),
+           OverAmt = CAST(ISNULL(SUM(CASE WHEN DATEADD(DAY, ISNULL(p.CreditDays, @PayDays), iv.InvoiceDate) < @At THEN iv.Amount ELSE 0 END), 0) AS DECIMAL(18, 2))
+    FROM iv
+    LEFT JOIN dbo.Cus_Succession sc ON sc.FromNo = iv.CustomerID AND sc.DebtMode = 'TRANSFER'
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = COALESCE(sc.DebtorNo, iv.CustomerID);
+END;
 GO
 
 /* ---------- C. บันทึกการทวง ---------- */

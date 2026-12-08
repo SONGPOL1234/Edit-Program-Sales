@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>บันทึกเหตุการณ์ KPI</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>บันทึกเหตุการณ์ KPI</h1>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="menu.html">kpi</a> · <a href="../ops/">เฝ้าระบบ</a> · <a href="dashboard.html?v=kpi">KPI sales</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel"><div class="form">
+    <div><label>ปี</label><select id="year"></select></div>
+  </div></div>
+  <div id="list"></div>
+  <p class="note">หัวข้อเหล่านี้คิดคะแนนเมื่อมีรายการที่บันทึก ไม่มีรายการจะยังไม่นำมาคิด คืนสินค้าคิดเมื่อคนนั้นมีใบแจ้งหนี้สินค้า และยังไม่มีใบจึงยังไม่มีคะแนน Walk-in บันทึกได้หนึ่งครั้งต่อคนต่อวัน</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3>บันทึกเหตุการณ์</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>หัวข้อ</label><select id="code"></select></div>
+      <div><label>วันที่</label><input id="date" type="date"></div>
+      <div><label>ชื่อ</label><select id="sale"></select></div>
+      <div id="passBox"><label>ผล</label><select id="passed"></select></div>
+      <div><label>อ้างอิง</label><input id="ref" placeholder="เลขงาน เลขใบ หรือหัวข้ออบรม"></div>
+      <div><label>หมายเหตุ</label><input id="note"></div>
+    </div>
+    <p class="note" id="hint"></p>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="events.js"></script>
+</body>
+</html>

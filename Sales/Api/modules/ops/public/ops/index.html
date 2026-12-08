@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สรุปผู้บริหาร</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.lead{font-size:var(--fs-md);color:var(--text);margin:0 0 12px}
+.kpi .up{color:var(--success)}
+.kpi .dn{color:var(--danger)}
+.kpi .flat{color:var(--muted)}
+.watch{display:grid;gap:8px;margin-bottom:14px}
+.watch a,.watch .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--k,var(--warning));border-radius:var(--r-lg);text-decoration:none;color:inherit}
+.watch .t{font-weight:600}
+.watch .d{color:var(--text-2);font-size:var(--fs-sm);text-align:right}
+body.present #detail,body.present .doors{display:none}
+body.present .kpi .v{font-size:calc(var(--fs-xl) * 1.6)}
+@media (max-width:800px){
+  .watch a,.watch .row{flex-direction:column;align-items:flex-start}
+  .watch .d{text-align:left}
+}
+@media print{
+  .noprint,#detail,.doors{display:none !important}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>สรุปผู้บริหาร</h1>
+  <span class="nav"><a href="../home/">เมนู</a></span>
+  <button type="button" class="btn noprint" id="btnShow">นำเสนอ</button>
+  <button type="button" class="btn primary noprint" id="btnRun">ตรวจตอนนี้</button>
+  <span class="asof" id="asof">กำลังจัดสรุป…</span>
+</header>
+<main>
+  <div class="lv-quick" id="period" style="margin-bottom:10px">
+    <button type="button" class="btn" data-p="month">เดือนนี้</button>
+    <button type="button" class="btn on" data-p="year">ปีนี้</button>
+  </div>
+  <p class="lead" id="lead">กำลังจัดสรุป…</p>
+  <div class="kpis" id="brief"></div>
+  <h2 id="scoreHead">คะแนนขาย</h2>
+  <div class="kpis" id="groups"></div>
+  <h2 id="feeHead">ยอดได้ PO</h2>
+  <div class="kpis" id="fees"></div>
+  <h2>เรื่องที่ต้องทำ</h2>
+  <div id="watch"></div>
+  <h2 class="doors">ทางไปรายละเอียด</h2>
+  <div class="cards doors">
+    <a class="card" href="../kpi/dashboard.html"><b>แดชบอร์ดขาย</b><span>ดูรวม หรือแยก Calibration Fee, Product Sale, Repair Fee, Training Fee และ Rental</span></a>
+    <a class="card" href="../kpi/dashboard.html?v=kpi"><b>KPI sales</b><span>สกอร์การ์ดรายแผนกและรายคน</span></a>
+    <a class="card" href="../kpi/dashboard.html?v=acc"><b>KPI account</b><span>สกอร์การ์ดลูกหนี้รายแผนกและรายคน</span></a>
+    <a class="card" href="../kpi/events.html"><b>บันทึกเหตุการณ์ KPI</b><span>Walk-in ประชุม ส่งข้อมูล อุปกรณ์ On-site การอบรม และคืนสินค้า</span></a>
+    <a class="card" href="../finance/menu.html"><b>finance</b><span>ลูกหนี้ รับเงิน เจ้าหนี้ งบประมาณ และกระทบยอดธนาคาร</span></a>
+    <a class="card" href="../repair/"><b>repair</b><span>งานซ่อม คิวช่าง และเครื่องที่รออะไหล่</span></a>
+    <a class="card" href="../procurement/"><b>procurement</b><span>ใบสั่งที่เลยกำหนด และลูกค้าที่ของยังไม่พอส่ง</span></a>
+    <a class="card" href="../training/menu.html"><b>training</b><span>รุ่นอบรมและรายการที่จบแล้วยังเก็บเงินไม่ครบ</span></a>
+  </div>
+  <div id="detail">
+    <h2>ผลการตรวจทั้งหมด</h2>
+    <div id="list"></div>
+    <p class="note">สำหรับผู้จัดการฝ่ายขาย ใบค้างมีได้ตามปกติ หนี้เกินกำหนดหรือลูกค้าที่หนี้เกินวงเงินจะขึ้นว่าต้องดู นิยามเดียวกับหน้ารับชำระ กดตรวจตอนนี้เพื่อบันทึกผลหนึ่งครั้ง เก็บประวัติ 90 วัน</p>
+    <h2>ประวัติการตรวจ</h2>
+    <div id="hist"></div>
+  </div>
+  <p class="err" id="err"></p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

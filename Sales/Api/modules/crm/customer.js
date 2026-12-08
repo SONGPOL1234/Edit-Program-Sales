@@ -1,7 +1,9 @@
 /* ทะเบียนลูกค้า (Customer Master) : /api/customer
    ลูกค้าจาก CalLAB : ชื่อ ที่อยู่ เบอร์ อีเมล แก้ในโปรแกรม CalLAB (sync ทุกคืน) ระบบนี้แก้ได้เฉพาะส่วนของระบบขาย
    ลูกค้าที่สร้างที่นี่ : รหัส N/B/F แก้ได้ทั้งหมด  เมื่อ CalLAB สร้างรายเดียวกันแล้ว ใช้ "รวมลูกค้า" (sp_Cus_Merge)
-   เงื่อนไขเครดิตแก้ได้เฉพาะ บัญชี / ผู้จัดการฝ่ายขาย / GM / MD */
+   เงื่อนไขเครดิตแก้ได้เฉพาะ บัญชี / ผู้จัดการฝ่ายขาย / GM / MD
+   ประวัติชื่อ / เลขภาษี / ที่อยู่ เก็บโดย trigger (Customer_Change.sql) เหตุผลส่งผ่าน SESSION_CONTEXT
+   เปลี่ยนนิติบุคคล (POST /succeed) : บัญชีและผู้จัดการ */
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, bad, wrap } = require('../../routes/util');
@@ -12,6 +14,19 @@ const t = v => (v == null ? '' : String(v).trim());
 const n = v => (v == null ? null : Number(v));
 const cidOf = v => { const s = str(v, 20); if (!s || !/^[A-Za-z0-9_-]+$/.test(s)) bad('รหัสลูกค้าไม่ถูกต้อง'); return s; };
 const canCredit = req => has(req.user, 'ACCOUNT', ...MANAGERS);
+/* เรียก proc โดยแนบเหตุผล / ผู้แก้ให้ trigger ประวัติ แล้วล้างค่าเสมอ (connection ใน pool ใช้ซ้ำ) */
+const withCtx = body => `
+  EXEC sys.sp_set_session_context @key = N'cus_reason', @value = @Reason;
+  EXEC sys.sp_set_session_context @key = N'cus_user', @value = @UserName;
+  BEGIN TRY ${body}
+    EXEC sys.sp_set_session_context @key = N'cus_reason', @value = NULL; EXEC sys.sp_set_session_context @key = N'cus_user', @value = NULL;
+  END TRY
+  BEGIN CATCH
+    EXEC sys.sp_set_session_context @key = N'cus_reason', @value = NULL; EXEC sys.sp_set_session_context @key = N'cus_user', @value = NULL;
+    THROW;
+  END CATCH`;
+const HIST = { NAME: 'ชื่อออกบิล', CERTNAME: 'ชื่อบนใบรับรอง', NAMETH: 'ชื่อภาษาไทย', TAX: 'เลขผู้เสียภาษี', BRANCH: 'สาขา',
+  ADDRESS: 'ที่อยู่', SUCCEED: 'เปลี่ยนเป็นนิติบุคคลใหม่', SUCCESSOR: 'รับช่วงจากนิติบุคคลเดิม' };
 const TERMS = { CASH: 'เงินสด', CREDIT: 'เครดิต', POSTCHEQUE: 'เช็คล่วงหน้า' };
 const ADDR = { BILL: 'ที่อยู่ออกบิล', CERT: 'ที่อยู่บนใบรับรอง', OFFICE: 'ที่อยู่สำนักงาน', DELIVERY: 'ที่อยู่จัดส่ง / รับเครื่อง' };
 
@@ -26,7 +41,7 @@ router.get('/lookups', wrap(async (req, res) => {
     types: q.recordsets[0].map(r => ({ code: t(r.PartyType), text: TYPE[t(r.PartyType)] || t(r.PartyType) })),
     sales: q.recordsets[1].map(r => ({ id: r.SaleID, name: t(r.SaleName) })),
     terms: TERMS, addrTypes: ADDR,
-    canCredit: canCredit(req), canMerge: has(req.user, 'ADMIN', ...MANAGERS),
+    canCredit: canCredit(req), canMerge: has(req.user, 'ADMIN', ...MANAGERS), canSucceed: has(req.user, 'ADMIN', 'ACCOUNT', ...MANAGERS),
     mySaleId: mySale ? mySale.SaleID : null,
   });
 }));
@@ -37,9 +52,14 @@ router.get('/list', wrap(async (req, res) => {
            m.IsActive, m.CustomerStatus, m.Source, m.SaleName, m.Contacts, m.MergedInto, Created = CONVERT(CHAR(10), m.CreatedAt, 23), m.CreatedBy,
            Agents = STUFF((SELECT ',' + a.CustomerNo FROM dbo.Cus_AgentLink l JOIN dbo.Cus_Party a ON a.PartyID = l.AgentID
                            WHERE l.EndUserID = m.PartyID AND l.EndDate IS NULL FOR XML PATH('')), 1, 1, ''),
-           Clients = (SELECT COUNT(*) FROM dbo.Cus_AgentLink l WHERE l.AgentID = m.PartyID AND l.EndDate IS NULL)
+           Clients = (SELECT COUNT(*) FROM dbo.Cus_AgentLink l WHERE l.AgentID = m.PartyID AND l.EndDate IS NULL),
+           SucceededBy = sc.IntoNo,
+           /* ชื่อเดิม : ค้นด้วยชื่อเก่าได้ */
+           Former = STUFF((SELECT N' · ' + h.OldValue FROM dbo.Cus_PartyHist h WHERE h.PartyID = m.PartyID AND h.Kind = 'NAME'
+                           ORDER BY h.HistID DESC FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 3, N'')
     FROM dbo.v_Cus_Master m
-    WHERE @All = 1 OR (m.IsActive = 1 AND m.MergedInto IS NULL)
+    LEFT JOIN dbo.Cus_Succession sc ON sc.FromNo = m.CustomerNo
+    WHERE @All = 1 OR (m.IsActive = 1 AND m.MergedInto IS NULL AND sc.IntoNo IS NULL)
     ORDER BY CASE WHEN m.Source = 'NEW' THEN 0 ELSE 1 END, m.AccountName;`);
   res.json({
     rows: q.recordset.map(r => ({
@@ -48,6 +68,7 @@ router.get('/list', wrap(async (req, res) => {
       days: n(r.CreditDays), limit: n(r.CreditLimit), active: !!r.IsActive, status: t(r.CustomerStatus), source: t(r.Source),
       sale: t(r.SaleName), contacts: r.Contacts, mergedInto: t(r.MergedInto), created: t(r.Created), createdBy: t(r.CreatedBy),
       agents: t(r.Agents) ? t(r.Agents).split(',') : [], clients: r.Clients,
+      succeededBy: t(r.SucceededBy), former: t(r.Former),
     })),
   });
 }));
@@ -64,7 +85,17 @@ router.get('/get', wrap(async (req, res) => {
     FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID WHERE p.CustomerNo = @C
     ORDER BY c.IsActive DESC, c.IsDefault DESC, c.ContactName;
     SELECT m.FromNo, m.IntoNo, m.MergedBy, At = CONVERT(VARCHAR(16), m.MergedAt, 120) FROM dbo.Cus_MergeLog m WHERE m.FromNo = @C OR m.IntoNo = @C ORDER BY m.MergeID DESC;
-    SELECT TOP (5) OppID, Title, Stage FROM dbo.Crm_Opportunity WHERE CustomerID = @C ORDER BY OppID DESC;`);
+    SELECT TOP (5) OppID, Title, Stage FROM dbo.Crm_Opportunity WHERE CustomerID = @C ORDER BY OppID DESC;
+    SELECT TOP (100) h.Kind, h.Field, h.OldValue, h.NewValue, h.Reason, Eff = CONVERT(CHAR(10), h.EffectiveDate, 23), h.ChangedBy,
+           At = CONVERT(VARCHAR(16), h.ChangedAt, 120)
+    FROM dbo.Cus_PartyHist h JOIN dbo.Cus_Party p ON p.PartyID = h.PartyID WHERE p.CustomerNo = @C ORDER BY h.HistID DESC;
+    SELECT s.FromNo, FromName = f.AccountName, s.IntoNo, IntoName = i.AccountName, Eff = CONVERT(CHAR(10), s.EffectiveDate, 23), s.Reason, s.DebtMode,
+           s.Moved, s.CreatedBy, Dir = CASE WHEN s.FromNo = @C THEN 'OUT' ELSE 'IN' END,
+           OpenAr = (SELECT ISNULL(SUM(o.Amount), 0) FROM dbo.v_Ac_OpenInvoice o WHERE o.OrigCustomerID = s.FromNo)
+    FROM dbo.Cus_Succession s
+    LEFT JOIN dbo.Cus_Party f ON f.CustomerNo = s.FromNo LEFT JOIN dbo.Cus_Party i ON i.CustomerNo = s.IntoNo
+    WHERE s.FromNo = @C OR s.IntoNo = @C ORDER BY s.SuccID;
+    SELECT OpenAr = ISNULL(SUM(Amount), 0), N = COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE OrigCustomerID = @C;`);
   const p = q.recordsets[0][0];
   if (!p) { res.status(404).json({ ok: false, error: 'ไม่พบลูกค้า' }); return; }
   const legacy = p.Source === 'CALLAB';
@@ -85,6 +116,11 @@ router.get('/get', wrap(async (req, res) => {
       email: t(c.Email), isDefault: !!c.IsDefault, isRecall: !!c.IsRecall, active: !!c.IsActive, legacy: !!c.Legacy })),
     merges: q.recordsets[3].map(m => ({ from: t(m.FromNo), into: t(m.IntoNo), by: t(m.MergedBy), at: t(m.At) })),
     deals: q.recordsets[4].map(o => ({ id: o.OppID, title: t(o.Title), stage: t(o.Stage) })),
+    history: q.recordsets[5].map(h => ({ kind: t(h.Kind), what: HIST[t(h.Kind)] + (h.Field ? ' (' + (ADDR[t(h.Field)] || t(h.Field)) + ')' : ''),
+      field: t(h.Field), old: t(h.OldValue), now: t(h.NewValue), reason: t(h.Reason), eff: t(h.Eff), by: t(h.ChangedBy), at: t(h.At) })),
+    succession: q.recordsets[6].map(x => ({ dir: t(x.Dir), from: t(x.FromNo), fromName: t(x.FromName), into: t(x.IntoNo), intoName: t(x.IntoName),
+      eff: t(x.Eff), reason: t(x.Reason), debt: t(x.DebtMode), by: t(x.CreatedBy), openAr: n(x.OpenAr), moved: JSON.parse(x.Moved || '[]') })),
+    openAr: n(q.recordsets[7][0].OpenAr), openInv: q.recordsets[7][0].N,
   });
 }));
 
@@ -143,7 +179,8 @@ router.post('/save', wrap(async (req, res) => {
     .input('CanCredit', sql.Bit, canCredit(req) ? 1 : 0)
     .input('UserName', sql.NVarChar(100), userOf(req))
     .input('FromOppID', sql.Int, b.fromOpp ? num(b.fromOpp, 'ดีล', 1, 1e9) : null)
-    .execute('dbo.sp_Cus_SaveParty');
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .query(withCtx(`EXEC dbo.sp_Cus_SaveParty @CustomerNo = @CustomerNo, @Json = @Json, @CanCredit = @CanCredit, @UserName = @UserName, @FromOppID = @FromOppID;`));
   const row = r.recordset[0];
   res.json({ ok: true, cid: row.CustomerNo, created: !!row.Created });
 }));
@@ -171,7 +208,8 @@ router.post('/address', wrap(async (req, res) => {
     .input('Province', sql.NVarChar(100), str(b.province, 100))
     .input('PostCode', sql.VarChar(5), str(b.postCode, 5))
     .input('UserName', sql.NVarChar(100), userOf(req))
-    .execute('dbo.sp_Cus_SaveAddress');
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .query(withCtx(`EXEC dbo.sp_Cus_SaveAddress @CustomerNo = @CustomerNo, @AddrType = @AddrType, @Text = @Text, @Province = @Province, @PostCode = @PostCode, @UserName = @UserName;`));
   res.json({ ok: true });
 }));
 
@@ -183,6 +221,21 @@ router.post('/merge', wrap(async (req, res) => {
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Cus_Merge');
   res.json({ ok: true, moved: JSON.parse(r.recordset[0].Moved || '[]') });
+}));
+
+/* ---------- เปลี่ยนนิติบุคคล : { from, into, eff, reason, debt: KEEP|TRANSFER }  สิทธิ์ใน server.js (บัญชี / ผู้จัดการ) ---------- */
+router.post('/succeed', wrap(async (req, res) => {
+  const b = req.body || {};
+  const debt = b.debt === 'TRANSFER' ? 'TRANSFER' : b.debt === 'KEEP' ? 'KEEP' : bad('เลือกวิธีจัดการหนี้ค้าง (คงไว้ที่รหัสเดิม / โอนไปรหัสใหม่)');
+  const eff = str(b.eff, 10);
+  if (!eff || !/^\d{4}-\d{2}-\d{2}$/.test(eff)) bad('กรุณาระบุวันที่มีผล');
+  const r = await (await pool()).request()
+    .input('FromNo', sql.VarChar(20), cidOf(b.from)).input('IntoNo', sql.VarChar(20), cidOf(b.into))
+    .input('EffectiveDate', sql.Date, eff).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('DebtMode', sql.VarChar(10), debt).input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Cus_Succeed');
+  const row = r.recordset[0];
+  res.json({ ok: true, moved: JSON.parse(row.Moved || '[]'), openAr: n(row.OpenAr) });
 }));
 
 /* ---------- ตรวจข้อมูลก่อนย้าย : ลูกค้าจาก CalLAB ที่ Type เดิม = Broker / "-" หรือ Contact เดิมขึ้นต้นด้วย "ลูกค้า…" ---------- */

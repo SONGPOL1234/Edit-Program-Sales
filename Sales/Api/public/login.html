@@ -20,7 +20,7 @@ body{min-height:100vh;display:flex;flex-direction:column}
 <body>
 <header>
   <h1>ระบบขาย</h1>
-  <span class="nav">sales · crm · finance · training · repair · procurement</span>
+  <span class="nav">sales · crm · finance · training · repair · procurement · ops</span>
 </header>
 <div class="auth">
   <form class="panel" id="fLogin" autocomplete="on">
@@ -51,7 +51,7 @@ body{min-height:100vh;display:flex;flex-direction:column}
   const $ = id => document.getElementById(id);
   const qs = new URLSearchParams(location.search);
   /* ไปต่อได้เฉพาะหน้าในเว็บนี้ */
-  const next = (n => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/login.html") ? n : "/home/"))(qs.get("next"));
+  const next = (n => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/login.html") ? n : "/"))(qs.get("next"));
   const post = (p, b) => fetch("/api/auth/" + p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
     .then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({ error: "HTTP " + r.status })) }));
   function showChange(u) {

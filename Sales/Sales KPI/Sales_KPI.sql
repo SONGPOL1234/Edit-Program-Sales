@@ -90,7 +90,21 @@ GO
  ('REORDER',  'CUSTOMER', N'ติดตามลูกค้าถึงรอบสั่งซ้ำ',        N'%',   'H',  90,  0, N'ลูกค้าที่ถึงรอบสั่งสินค้าซ้ำในช่วงและได้ติดตามแล้ว (Pd_ReorderFollow) ÷ ลูกค้าที่ถึงรอบ', 20),
  ('SEAT_FILL','CUSTOMER', N'ที่นั่งอบรม Public',               N'%',   'H',  70,  0, N'ผู้เข้าอบรม ÷ ที่นั่ง ของรอบ Public ที่เริ่มในช่วง (KPI ทีม เซลล์กลุ่ม 2 ทุกคนได้ค่าเดียวกัน)', 21),
  ('XREFER',   'CUSTOMER', N'ส่งต่องานให้กลุ่ม 2',              N'ราย', 'H',   0,  0, N'QN ซ่อม/อบรม/สินค้าที่ได้ PO และใบลงทะเบียนอบรม ที่ระบุ Sale คนนี้เป็นผู้แนะนำ (ReferSaleName) ใช้ติดตาม/คะแนนพิเศษ', 22),
- ('PIPE_COVER','PROCESS', N'Pipeline เทียบเป้า 3 เดือนข้างหน้า', N'%', 'H', 150, 0, N'มูลค่า QN รอ PO ที่ส่งไม่เกิน 90 วัน (ใช้ยอดคาดการณ์ถ้ามี) ÷ เป้ายอดขาย 3 เดือนถัดจากวันสิ้นช่วง ใช้ติดตาม', 23)
+ ('PIPE_COVER','PROCESS', N'Pipeline เทียบเป้า 3 เดือนข้างหน้า', N'%', 'H', 150, 0, N'มูลค่า QN รอ PO ที่ส่งไม่เกิน 90 วัน (ใช้ยอดคาดการณ์ถ้ามี) ÷ เป้ายอดขาย 3 เดือนถัดจากวันสิ้นช่วง ใช้ติดตาม', 23),
+ /* Admin ฝ่ายขาย : หัวข้อจากแบบประเมิน FORM 491 ชีต Admin  ยังไม่มีแหล่งข้อมูลในระบบ จึงยังไม่คิดคะแนนจนกว่าจะมีตัวเลข */
+ ('AD_ORDER', 'RESULT',   N'การจัดการคำสั่งซื้อ',             N'%',   'H',  20,  0, N'ยอดได้ PO ทั้งฝ่ายในช่วงนี้เทียบช่วงเดียวกันปีก่อน เป้าโตตั้งแต่ 20% ยังใช้ยอด PO เพราะใบแจ้งหนี้ปีก่อนในฐานไม่ครบช่วงเดียวกัน', 30),
+ ('AD_WALK',  'PROCESS',  N'แจ้งงาน Walk-in',                 N'%',   'H', 100,  0, N'วันที่บันทึกว่าตรวจครบ 2 ครั้ง ÷ วันที่บันทึกในช่วง เป้า 100%', 31),
+ ('AD_MEET',  'ACTIVITY', N'เอกสารสำหรับประชุม',              N'%',   'H', 100,  0, N'ครั้งที่บันทึกว่าเอกสารครบ ÷ ครั้งที่บันทึกประชุม เป้า 100%', 32),
+ ('AD_INFO',  'PROCESS',  N'ส่งข้อมูลภายใน 1 วัน',            N'%',   'H', 100,  0, N'ฉบับที่บันทึกว่าส่งภายใน 1 วัน ÷ ฉบับที่บันทึก เป้า 100%', 33),
+ ('AD_CERT',  'QUALITY',  N'ส่ง Certificate ผิด',             N'%',   'L',   1,  0, N'ครั้งที่บันทึกส่งใบรับรองแล้วทำเป็นโมฆะ ÷ ครั้งที่ส่งในช่วง เป้าไม่เกิน 1% คิดจากระบบ', 34),
+ ('AD_GEAR',  'PROCESS',  N'ตรวจอุปกรณ์ Walk-in',             N'%',   'H', 100,  0, N'งานที่บันทึกว่าตรวจอุปกรณ์และแจ้งครบ ÷ งานที่บันทึก เป้า 100%', 35),
+ ('AD_OSR',   'PROCESS',  N'ติดตาม On-site Report',           N'%',   'H',  95,  0, N'รายงานที่บันทึกว่าติดตามครบ ÷ รายงานที่บันทึก เป้าตั้งแต่ 95%', 36),
+ ('AD_TRAIN', 'ACTIVITY', N'การอบรมตาม Road Map',            N'%',   'H', 100,  0, N'หัวข้อที่บันทึกว่าอบรมแล้ว ÷ หัวข้อที่บันทึก เป้า 100%', 37),
+ /* กลุ่ม 2 ตามแบบ KPI-PRODUCT 2026 : แยกสินค้า ซ่อม อบรม  เป้าโตอยู่ใน Kpi_SalesTarget แล้ว (สินค้า 20% ซ่อม 10% อบรม 10%) */
+ ('RV_PROD',  'RESULT',   N'ยอดสินค้าเทียบเป้า',             N'%',   'H', 100,  0, N'ยอดใบแจ้งหนี้สินค้าของคนนั้นในช่วง ÷ เป้า × 100 เมื่อมีใบสินค้า ถ้ายังไม่มีใบใช้ยอดได้ PO เป้าตั้งจากยอดปีก่อนบวก 20%', 38),
+ ('RV_REP',   'RESULT',   N'ยอดซ่อมเทียบเป้า',               N'%',   'H', 100,  0, N'ยอดใบแจ้งหนี้งานซ่อมของคนนั้นในช่วง ÷ เป้า × 100 เมื่อมีใบซ่อม ถ้ายังไม่มีใบใช้ยอดได้ PO เป้าตั้งจากยอดปีก่อนบวก 10%', 39),
+ ('RV_TRN',   'RESULT',   N'ยอดอบรมเทียบเป้า',               N'%',   'H', 100,  0, N'ยอดใบแจ้งหนี้งานอบรมของคนนั้นในช่วง ÷ เป้า × 100 เมื่อมีใบอบรม ถ้ายังไม่มีใบใช้ยอดได้ PO เป้าตั้งจากยอดปีก่อนบวก 10%', 40),
+ ('RTN_RATE', 'QUALITY',  N'อัตราคืนสินค้า',                 N'%',   'L',   0,  0, N'จำนวนครั้งที่บันทึกคืนสินค้า ÷ จำนวนใบแจ้งหนี้สินค้าของคนนั้น × 100 เป้า 0% ยังไม่มีใบสินค้าจึงยังไม่คิดคะแนน', 41)
   ) v (KpiCode, Category, KpiName, Unit, Direction, DefaultTarget, DefaultWeight, Formula, SortNo))
 MERGE dbo.Kpi_Definition AS d
 USING src ON d.KpiCode = src.KpiCode
@@ -262,13 +276,47 @@ SELECT v.GroupCode, v.KpiCode, v.Weight FROM (VALUES
  ('G1','RV_ACH',30),('G1','WIN_RATE',5),('G1','NEW_CUST',10),('G1','RECALL',15),('G1','RETAIN',10),('G1','CSAT',5),
  ('G1','DAYS_PO',5),('G1','FOLLOWUP',5),('G1','DATA_OK',5),('G1','COMPLAINT',5),('G1','REVIEW_OK',5),
  ('G1','XREFER',0),('G1','GP_PCT',0),('G1','PIPE_COVER',0),('G1','AGING30',0),('G1','NPS',0),('G1','RESP_DAY',0),('G1','ACTIVITY',0),('G1','COLLECT',0),
- ('G2','RV_ACH',30),('G2','GP_PCT',15),('G2','WIN_RATE',5),('G2','REPAIR_WIN',10),('G2','XSELL',10),('G2','REORDER',10),
- ('G2','SEAT_FILL',10),('G2','CSAT',5),('G2','COMPLAINT',5),
+ ('G2','RV_PROD',36),('G2','RV_REP',18),('G2','RV_TRN',18),('G2','CSAT',7),('G2','REVIEW_OK',7),('G2','COMPLAINT',7),
+ ('G2','RTN_RATE',4),('G2','AD_TRAIN',3),
+ ('G2','RV_ACH',0),('G2','GP_PCT',0),('G2','WIN_RATE',0),('G2','REPAIR_WIN',0),('G2','XSELL',0),('G2','REORDER',0),
+ ('G2','SEAT_FILL',0),
  ('G2','NEW_CUST',0),('G2','PIPE_COVER',0),('G2','AGING30',0),('G2','FOLLOWUP',0),('G2','DATA_OK',0),('G2','NPS',0),('G2','ACTIVITY',0),('G2','COLLECT',0)
 ) v (GroupCode, KpiCode, Weight)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.Kpi_GroupKpi g WHERE g.GroupCode = v.GroupCode AND g.KpiCode = v.KpiCode);
 /* เป้ากำไร : กลุ่ม 1 (งานสอบเทียบ) 30% ตาม Quotation Calibration  กลุ่ม 2 ใช้ค่าเริ่มต้น 25% */
 UPDATE dbo.Kpi_GroupKpi SET TargetValue = 30 WHERE GroupCode = 'G1' AND KpiCode = 'GP_PCT' AND TargetValue IS NULL;
+/* กลุ่ม 2 ตาม KPI-PRODUCT 2026 : สินค้า 36 ซ่อม 18 อบรม 18 ที่เหลือเป็นคุณภาพและการอบรม รวม 100 */
+UPDATE g SET Weight = v.Weight
+FROM dbo.Kpi_GroupKpi g
+JOIN (VALUES
+ ('RV_ACH',0),('GP_PCT',0),('WIN_RATE',0),('REPAIR_WIN',0),('XSELL',0),('REORDER',0),('SEAT_FILL',0),
+ ('RV_PROD',36),('RV_REP',18),('RV_TRN',18),('CSAT',7),('REVIEW_OK',7),('COMPLAINT',7),('RTN_RATE',4),('AD_TRAIN',3)
+) v (KpiCode, Weight) ON g.GroupCode = 'G2' AND g.KpiCode = v.KpiCode;
+UPDATE dbo.Kpi_GroupKpi SET TargetValue = 95 WHERE GroupCode = 'G2' AND KpiCode = 'CSAT' AND TargetValue IS NULL;
+UPDATE dbo.Kpi_GroupKpi SET TargetValue = 99.80 WHERE GroupCode = 'G2' AND KpiCode = 'REVIEW_OK' AND TargetValue IS NULL;
+UPDATE dbo.Kpi_GroupKpi SET TargetValue = 0.20 WHERE GroupCode = 'G2' AND KpiCode = 'COMPLAINT' AND TargetValue IS NULL;
+GO
+/* Admin : น้ำหนักคิดจากแบบประเมิน (รวม 14) แล้วขยายให้รวม 100  ความถูกต้องของใบใช้ REVIEW_OK เป้า 99% ตามเกณฑ์ผิดไม่เกิน 1% */
+IF OBJECT_ID('dbo.Kpi_SalesGroup') IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesGroup WHERE GroupCode = 'AD')
+    INSERT dbo.Kpi_SalesGroup (GroupCode, GroupName, BizList) VALUES ('AD', N'Admin ฝ่ายขาย', '');
+INSERT dbo.Kpi_GroupKpi (GroupCode, KpiCode, Weight, TargetValue)
+SELECT v.GroupCode, v.KpiCode, v.Weight, v.TargetValue FROM (VALUES
+ ('AD','AD_ORDER',29, 20),('AD','AD_WALK',7, 100),('AD','AD_MEET',11, 100),('AD','AD_INFO',7, 100),
+ ('AD','REVIEW_OK',11, 99),('AD','AD_CERT',7, 1),('AD','AD_GEAR',14, 100),('AD','AD_OSR',7, 95),('AD','AD_TRAIN',7, 100)
+) v (GroupCode, KpiCode, Weight, TargetValue)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Kpi_GroupKpi g WHERE g.GroupCode = v.GroupCode AND g.KpiCode = v.KpiCode);
+GO
+/* Admin กลุ่ม 2 : Ms. Kanyarat Wiangsmoot จาก KPI SALES ADMIN 2026 ชีต Admin Mind  น้ำหนักรวม 14 ขยายเป็น 100 */
+IF OBJECT_ID('dbo.Kpi_SalesGroup') IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesGroup WHERE GroupCode = 'A2')
+    INSERT dbo.Kpi_SalesGroup (GroupCode, GroupName, BizList) VALUES ('A2', N'Admin กลุ่ม 2', '');
+INSERT dbo.Kpi_GroupKpi (GroupCode, KpiCode, Weight, TargetValue)
+SELECT v.GroupCode, v.KpiCode, v.Weight, v.TargetValue FROM (VALUES
+ ('A2','AD_ORDER',28, 20),('A2','AD_WALK',11, 100),('A2','AD_MEET',11, 100),('A2','AD_INFO',7, 100),
+ ('A2','REVIEW_OK',7, 99.90),('A2','AD_CERT',7, 1),('A2','AD_GEAR',14, 100),('A2','AD_OSR',11, 95),('A2','AD_TRAIN',4, 100)
+) v (GroupCode, KpiCode, Weight, TargetValue)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Kpi_GroupKpi g WHERE g.GroupCode = v.GroupCode AND g.KpiCode = v.KpiCode);
 GO
 
 /* =====================================================================
@@ -299,6 +347,11 @@ CREATE TABLE dbo.Kpi_SalesGroup (
 );
 INSERT dbo.Kpi_SalesGroup VALUES ('G1', N'เซลล์กลุ่ม 1 : งานสอบเทียบ', '1'), ('G2', N'เซลล์กลุ่ม 2 : งานซ่อม อบรม สินค้า', '2,3,4');
 END;
+GO
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesGroup WHERE GroupCode = 'AD')
+    INSERT dbo.Kpi_SalesGroup (GroupCode, GroupName, BizList) VALUES ('AD', N'Admin ฝ่ายขาย', '');
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesGroup WHERE GroupCode = 'A2')
+    INSERT dbo.Kpi_SalesGroup (GroupCode, GroupName, BizList) VALUES ('A2', N'Admin กลุ่ม 2', '');
 GO
 IF OBJECT_ID('dbo.FK_Kpi_GroupKpi_Group') IS NULL
     ALTER TABLE dbo.Kpi_GroupKpi ADD CONSTRAINT FK_Kpi_GroupKpi_Group FOREIGN KEY (GroupCode) REFERENCES dbo.Kpi_SalesGroup(GroupCode);
@@ -372,6 +425,46 @@ SELECT TOP 1 g.GroupCode
 FROM dbo.Kpi_SalesPersonGroup g
 WHERE g.SaleName = @SaleName AND g.ValidFrom <= @At AND (g.ValidTo IS NULL OR g.ValidTo >= @At)
 ORDER BY g.ValidFrom DESC;
+GO
+/* ย้ายกลุ่มมีผลตั้งแต่วันที่กำหนด แถวเดิมปิดวันก่อนหน้า คะแนนก่อนวันนั้นยังใช้กลุ่มเดิม */
+CREATE OR ALTER PROCEDURE dbo.sp_Kpi_MoveSaleGroup
+    @SaleName  NVARCHAR(100),
+    @GroupCode CHAR(2),
+    @From      DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName = @SaleName AND IsActive = 1)
+        THROW 50120, N'ไม่พบชื่อนี้ในทะเบียนเซลล์', 1;
+    IF @GroupCode NOT IN ('G1', 'G2', 'AD', 'A2')
+        THROW 50121, N'กลุ่มไม่ถูกต้อง', 1;
+    IF @From IS NULL OR @From < '2000-01-01'
+        THROW 50122, N'ระบุวันที่มีผล', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Kpi_SalesPersonGroup WHERE SaleName = @SaleName AND ValidFrom > @From)
+        THROW 50123, N'มีกลุ่มที่มีผลหลังวันนี้แล้ว', 1;
+
+    DECLARE @cur CHAR(2), @curFrom DATE;
+    SELECT TOP (1) @cur = GroupCode, @curFrom = ValidFrom
+    FROM dbo.Kpi_SalesPersonGroup
+    WHERE SaleName = @SaleName AND ValidFrom <= @From AND (ValidTo IS NULL OR ValidTo >= @From)
+    ORDER BY ValidFrom DESC;
+    IF @cur = @GroupCode
+        THROW 50124, N'ชื่อนี้อยู่กลุ่มนี้อยู่แล้ว', 1;
+
+    BEGIN TRAN;
+    IF @curFrom = @From
+        UPDATE dbo.Kpi_SalesPersonGroup SET GroupCode = @GroupCode
+        WHERE SaleName = @SaleName AND ValidFrom = @From;
+    ELSE BEGIN
+        IF @curFrom IS NOT NULL
+            UPDATE dbo.Kpi_SalesPersonGroup SET ValidTo = DATEADD(DAY, -1, @From)
+            WHERE SaleName = @SaleName AND ValidFrom = @curFrom AND (ValidTo IS NULL OR ValidTo >= @From);
+        INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom)
+        VALUES (@SaleName, @GroupCode, @From);
+    END
+    COMMIT;
+END;
 GO
 
 /* ---------- 7.2 ใบเสนอราคาสำหรับ KPI : ชื่อเซลล์มาตรฐาน + ธุรกิจ + กลุ่มของธุรกิจ ---------- */
@@ -475,6 +568,37 @@ BEGIN
     SELECT p.SaleName, 'G1', '2000-01-01' FROM dbo.Kpi_SalesPerson p
     WHERE NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPersonGroup g WHERE g.SaleName = p.SaleName);
 END;
+GO
+/* แบบประเมิน FORM 491 ชีต Admin คือ Ms. Laorrat Changtongkorn  ไม่นับรวมในสกอร์การ์ดเซลล์กลุ่ม 1 ตั้งแต่ปี 2025 */
+IF OBJECT_ID('dbo.Kpi_SalesPersonGroup') IS NOT NULL
+AND EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName = N'Ms. Laorrat Changtongkorn')
+BEGIN
+    UPDATE dbo.Kpi_SalesPersonGroup
+    SET ValidTo = '2024-12-31'
+    WHERE SaleName = N'Ms. Laorrat Changtongkorn' AND GroupCode = 'G1' AND ValidTo IS NULL AND ValidFrom < '2025-01-01';
+    IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPersonGroup WHERE SaleName = N'Ms. Laorrat Changtongkorn' AND ValidFrom = '2025-01-01')
+        INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom)
+        VALUES (N'Ms. Laorrat Changtongkorn', 'AD', '2025-01-01');
+END;
+GO
+/* KPI-PRODUCT 2026 : Ms. Chanida Wautach และ Mr. Jenrop Meksoongnern เป็นกลุ่ม 2 ตั้งแต่ปี 2026 */
+UPDATE dbo.Kpi_SalesPersonGroup
+SET ValidTo = '2025-12-31'
+WHERE SaleName IN (N'Ms. Chanida Wautach', N'Mr. Jenrop Meksoongnern')
+  AND GroupCode = 'G1' AND ValidTo IS NULL AND ValidFrom < '2026-01-01';
+INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom)
+SELECT p.SaleName, 'G2', '2026-01-01'
+FROM dbo.Kpi_SalesPerson p
+WHERE p.SaleName IN (N'Ms. Chanida Wautach', N'Mr. Jenrop Meksoongnern')
+  AND NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPersonGroup g WHERE g.SaleName = p.SaleName AND g.ValidFrom = '2026-01-01');
+GO
+/* Admin กลุ่ม 2 ตามรายชื่อใน KPI SALES ADMIN 2026 : ยังไม่อยู่ในทะเบียนเซลล์เพราะไม่มีใบเสนอราคาในชื่อนี้ */
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName = N'Ms. Kanyarat Wiangsmoot')
+    INSERT dbo.Kpi_SalesPerson (SaleName, Position, IsActive, UpdatedAt)
+    VALUES (N'Ms. Kanyarat Wiangsmoot', N'Sales & Marketing Admin', 1, SYSDATETIME());
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPersonGroup WHERE SaleName = N'Ms. Kanyarat Wiangsmoot' AND ValidFrom = '2026-01-01')
+    INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom)
+    VALUES (N'Ms. Kanyarat Wiangsmoot', 'A2', '2026-01-01');
 GO
 
 /* ---------- 7.3 ผู้ดูแลลูกค้าแยกตามกลุ่ม ----------
@@ -802,6 +926,25 @@ BEGIN
 END;
 GO
 
+/* เหตุการณ์ที่แบบประเมินต้องการ แต่ไม่มีตารางงานรองรับ : บันทึกจากหน้าเฝ้าระบบ แล้ว sp_Kpi_Actual นับเข้าคะแนน */
+IF OBJECT_ID('dbo.Kpi_ProcessLog') IS NULL
+CREATE TABLE dbo.Kpi_ProcessLog (
+    LogId     INT IDENTITY PRIMARY KEY,
+    KpiCode   VARCHAR(20)   NOT NULL,
+    EventDate DATE          NOT NULL,
+    SaleName  NVARCHAR(100) NOT NULL,
+    Passed    BIT           NOT NULL,
+    RefNo     NVARCHAR(80)  NULL,
+    Note      NVARCHAR(400) NULL,
+    CreatedBy NVARCHAR(100) NULL,
+    CreatedAt DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT CK_Kpi_ProcessLog_Code CHECK (KpiCode IN ('AD_WALK','AD_MEET','AD_INFO','AD_GEAR','AD_OSR','AD_TRAIN','RTN_RATE'))
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Kpi_ProcessLog_Walk' AND object_id = OBJECT_ID('dbo.Kpi_ProcessLog'))
+    CREATE UNIQUE INDEX UX_Kpi_ProcessLog_Walk ON dbo.Kpi_ProcessLog (SaleName, EventDate) WHERE KpiCode = 'AD_WALK';
+GO
+
 /* ---------------------------------------------------------------------
    4) คำนวณค่าจริง : 1 แถวต่อ Sale ต่อ KPI  (คำนวณทุก KPI ให้ทุกคน Scorecard เลือกตามชุดของกลุ่ม)
    --------------------------------------------------------------------- */
@@ -827,6 +970,38 @@ BEGIN
     INTO #w FROM dbo.v_Kpi_Won;
     CREATE CLUSTERED INDEX IX_w ON #w (CustomerID, WonDate);
 
+    /* ใบแจ้งหนี้แยกธุรกิจ : สอบเทียบและซ่อมจาก St_ItemTrack (ซ่อมเมื่อใบเสนอราคาเป็น Repair)
+       สินค้าจาก Pd_SaleLine ที่ไม่ได้ซ้ำกับใบสอบเทียบ  อบรมจากใบที่วางบิลแล้ว */
+    CREATE TABLE #bill (
+        SaleName NVARCHAR(100) NOT NULL,
+        BizNo    TINYINT       NOT NULL,
+        InvDate  DATE          NULL,
+        Amount   DECIMAL(18,2) NOT NULL,
+        InvKey   NVARCHAR(80)  NOT NULL
+    );
+    INSERT #bill
+    SELECT cs.SaleName,
+           CASE WHEN q.QuotationType = N'Repair' THEN 2 ELSE 1 END,
+           t.InvoiceDate, ISNULL(t.UnitPrice, 0), CONVERT(NVARCHAR(80), t.InvoiceNo)
+    FROM dbo.St_ItemTrack t
+    LEFT JOIN dbo.Qt_Quotation q ON q.QNNo = t.QNNo
+    CROSS APPLY dbo.fn_Kpi_CleanSale(t.ControlBy) cs
+    WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL;
+    IF OBJECT_ID('dbo.Pd_SaleLine') IS NOT NULL
+        INSERT #bill
+        SELECT cs.SaleName, 4, l.InvoiceDate, ISNULL(l.Qty, 0) * ISNULL(l.UnitPrice, 0), CONVERT(NVARCHAR(80), l.InvoiceNo)
+        FROM dbo.Pd_SaleLine l
+        CROSS APPLY dbo.fn_Kpi_CleanSale(l.SaleName) cs
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = l.InvoiceNo);
+    IF OBJECT_ID('dbo.Tr_Registration') IS NOT NULL AND OBJECT_ID('dbo.Tr_Class') IS NOT NULL
+        INSERT #bill
+        SELECT cs.SaleName, 3, COALESCE(g.InvoiceDate, c.EndDate, c.StartDate), ISNULL(g.Amount, 0),
+               CONVERT(NVARCHAR(80), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), N''), N'TR' + CONVERT(NVARCHAR(20), g.RegId)))
+        FROM dbo.Tr_Registration g
+        JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+        CROSS APPLY dbo.fn_Kpi_CleanSale(g.ReferSaleName) cs
+        WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL';
+
     /* RV_ACH : ยอดได้งาน ÷ เป้าของเดือนที่อยู่ในช่วง (เดือนไม่เต็มคิดตามสัดส่วนวัน)  รวมทุกธุรกิจของคนนั้น */
     ;WITH act AS (
         SELECT SaleName, Amt = SUM(WonAmount) FROM #w
@@ -845,6 +1020,36 @@ BEGIN
     INSERT #a SELECT COALESCE(a.SaleName, t.SaleName), 'RV_ACH',
                      CASE WHEN t.Amt > 0 THEN 100.0 * ISNULL(a.Amt, 0) / t.Amt END, ISNULL(a.Amt, 0), t.Amt
               FROM act a FULL JOIN tgt t ON t.SaleName = a.SaleName;
+
+    /* กลุ่ม 2 : แยกสินค้า (BizNo 4) ซ่อม (2) อบรม (3)
+       ธุรกิจที่มีใบแจ้งหนี้ในช่วง ใช้ยอดใบของคนนั้น ไม่เอาไปเฉลี่ยให้คนที่ใบไม่ได้ระบุชื่อ
+       ธุรกิจที่ยังไม่มีใบเลย ใช้ยอดได้ PO เพื่อไม่ให้สกอร์ว่างทั้งที่งานยังอยู่บนใบเสนอราคา */
+    ;WITH inv AS (
+        SELECT SaleName, BizNo, Amt = SUM(Amount) FROM #bill
+        WHERE InvDate BETWEEN @From AND @To AND BizNo IN (2, 3, 4) GROUP BY SaleName, BizNo),
+    po AS (
+        SELECT SaleName, BizNo, Amt = SUM(WonAmount) FROM #w
+        WHERE WonDate BETWEEN @From AND @To AND BizNo IN (2, 3, 4) GROUP BY SaleName, BizNo),
+    act AS (
+        SELECT SaleName, BizNo, Amt FROM inv
+        UNION ALL
+        SELECT p.SaleName, p.BizNo, p.Amt FROM po p
+        WHERE NOT EXISTS (SELECT 1 FROM inv i WHERE i.BizNo = p.BizNo)),
+    tgt AS (
+        SELECT t.SaleName, t.BizNo,
+               Amt = SUM(t.TargetAmount *
+                     (DATEDIFF(DAY, CASE WHEN m.MStart > @From THEN m.MStart ELSE @From END,
+                                    CASE WHEN m.MEnd   < @To   THEN m.MEnd   ELSE @To   END) + 1.0)
+                     / DAY(m.MEnd))
+        FROM dbo.Kpi_SalesTarget t
+        CROSS APPLY (SELECT MStart = DATEFROMPARTS(t.KpiYear, t.KpiMonth, 1),
+                            MEnd   = EOMONTH(DATEFROMPARTS(t.KpiYear, t.KpiMonth, 1))) m
+        WHERE t.BizNo IN (2, 3, 4) AND m.MEnd >= @From AND m.MStart <= @To
+        GROUP BY t.SaleName, t.BizNo)
+    INSERT #a SELECT COALESCE(a.SaleName, t.SaleName),
+                     CASE COALESCE(a.BizNo, t.BizNo) WHEN 2 THEN 'RV_REP' WHEN 3 THEN 'RV_TRN' ELSE 'RV_PROD' END,
+                     CASE WHEN t.Amt > 0 THEN 100.0 * ISNULL(a.Amt, 0) / t.Amt END, ISNULL(a.Amt, 0), t.Amt
+              FROM act a FULL JOIN tgt t ON t.SaleName = a.SaleName AND t.BizNo = a.BizNo;
 
     /* WIN_RATE (ทุกธุรกิจ) และ REPAIR_WIN (งานซ่อม) : ตามวันที่ส่ง QN */
     INSERT #a
@@ -1093,6 +1298,53 @@ BEGIN
         GROUP BY cs.SaleName;',
         N'@From DATE, @AsOf DATE', @From = @From, @AsOf = @AsOf;
 
+    /* Admin : ยอดทั้งฝ่ายเทียบปีก่อน และใบรับรองที่ส่งแล้วถูกทำเป็นโมฆะ ให้ทุกคนในกลุ่ม Admin */
+    DECLARE @curAmt DECIMAL(18,2) = (SELECT SUM(WonAmount) FROM #w WHERE WonDate BETWEEN @From AND @To);
+    DECLARE @prevAmt DECIMAL(18,2) = (SELECT SUM(WonAmount) FROM #w WHERE WonDate BETWEEN DATEADD(YEAR, -1, @From) AND DATEADD(YEAR, -1, @To));
+    IF @prevAmt > 0
+        INSERT #a
+        SELECT p.SaleName, 'AD_ORDER', 100.0 * (ISNULL(@curAmt, 0) - @prevAmt) / @prevAmt, ISNULL(@curAmt, 0), @prevAmt
+        FROM dbo.Kpi_SalesPerson p
+        CROSS APPLY dbo.fn_Kpi_SaleGroupAt(p.SaleName, @To) g
+        WHERE p.IsActive = 1 AND g.GroupCode IN ('AD', 'A2');
+    IF OBJECT_ID('dbo.St_CertDelivery') IS NOT NULL
+        INSERT #a
+        SELECT p.SaleName, 'AD_CERT', 100.0 * v.Bad / v.AllN, v.Bad, v.AllN
+        FROM dbo.Kpi_SalesPerson p
+        CROSS APPLY dbo.fn_Kpi_SaleGroupAt(p.SaleName, @To) g
+        CROSS JOIN (
+            SELECT AllN = COUNT(*), Bad = SUM(CASE WHEN IsVoid = 1 THEN 1 ELSE 0 END)
+            FROM dbo.St_CertDelivery WHERE SentDate BETWEEN @From AND @To
+        ) v
+        WHERE p.IsActive = 1 AND g.GroupCode IN ('AD', 'A2') AND v.AllN > 0;
+
+    /* เหตุการณ์ที่บันทึกเอง : ไม่มีแถว = ยังไม่คิดคะแนน  อัตราคืนคิดเมื่อคนนั้นมีใบแจ้งหนี้สินค้า */
+    IF OBJECT_ID('dbo.Kpi_ProcessLog') IS NOT NULL
+    BEGIN
+        INSERT #a
+        SELECT l.SaleName, l.KpiCode,
+               100.0 * SUM(CASE WHEN l.Passed = 1 THEN 1 ELSE 0 END) / COUNT(*),
+               SUM(CASE WHEN l.Passed = 1 THEN 1 ELSE 0 END), COUNT(*)
+        FROM dbo.Kpi_ProcessLog l
+        WHERE l.EventDate BETWEEN @From AND @To
+          AND l.KpiCode IN ('AD_WALK','AD_MEET','AD_INFO','AD_GEAR','AD_OSR','AD_TRAIN')
+        GROUP BY l.SaleName, l.KpiCode;
+
+        INSERT #a
+        SELECT s.SaleName, 'RTN_RATE', 100.0 * ISNULL(r.N, 0) / s.InvN, ISNULL(r.N, 0), s.InvN
+        FROM (
+            SELECT SaleName, InvN = COUNT(DISTINCT InvKey) FROM #bill
+            WHERE BizNo = 4 AND InvDate BETWEEN @From AND @To
+            GROUP BY SaleName
+        ) s
+        LEFT JOIN (
+            SELECT SaleName, N = COUNT(*) FROM dbo.Kpi_ProcessLog
+            WHERE KpiCode = 'RTN_RATE' AND EventDate BETWEEN @From AND @To
+            GROUP BY SaleName
+        ) r ON r.SaleName = s.SaleName
+        WHERE s.InvN > 0;
+    END
+
     IF @SaleName IS NOT NULL DELETE #a WHERE SaleName <> @SaleName;
     /* ถ้าผู้เรียกสร้าง #KpiActual ไว้ (sp_Kpi_Scorecard) ให้ส่งผลลงตารางนั้น เพราะ INSERT ... EXEC ซ้อนกันไม่ได้ */
     IF OBJECT_ID('tempdb..#KpiActual') IS NOT NULL
@@ -1130,11 +1382,18 @@ BEGIN
 
     ;WITH s AS (
         SELECT x.SaleName, GroupCode = ISNULL(g.GroupCode, 'G1')
-        FROM (SELECT DISTINCT SaleName FROM #KpiActual WHERE SaleName <> N'(ไม่ระบุ)') x
+        FROM (SELECT DISTINCT SaleName FROM #KpiActual WHERE SaleName <> N'(ไม่ระบุ)'
+              UNION
+              SELECT p.SaleName FROM dbo.Kpi_SalesPerson p
+              CROSS APPLY dbo.fn_Kpi_SaleGroupAt(p.SaleName, @To) ag
+              WHERE p.IsActive = 1 AND ag.GroupCode IN ('AD', 'A2')) x
         OUTER APPLY dbo.fn_Kpi_SaleGroupAt(x.SaleName, @To) g),
     k AS (
         SELECT s.SaleName, s.GroupCode, d.KpiCode, d.Category, d.KpiName, d.Unit, d.Direction, d.SortNo,
-               TargetValue = NULLIF(COALESCE(t1.TargetValue, t2.TargetValue, gk.TargetValue, d.DefaultTarget), 0)
+               /* เป้า 0 ของอัตราคืนสินค้าต้องคิดคะแนนได้ : ไม่คืนได้ 120% ของน้ำหนัก มีคืนแล้วคะแนนข้อนี้เป็น 0 */
+               TargetValue = CASE WHEN d.KpiCode = 'RTN_RATE'
+                                  THEN COALESCE(t1.TargetValue, t2.TargetValue, gk.TargetValue, d.DefaultTarget)
+                                  ELSE NULLIF(COALESCE(t1.TargetValue, t2.TargetValue, gk.TargetValue, d.DefaultTarget), 0) END
                              * CASE WHEN d.KpiCode IN ('NEW_CUST','XSELL') THEN @Months / 12
                                     WHEN d.KpiCode = 'ACTIVITY' THEN @Months ELSE 1 END,
                Weight      = COALESCE(t1.Weight, gk.Weight),

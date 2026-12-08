@@ -253,9 +253,11 @@ CREATE TABLE dbo.St_WriteOff (
     CustomerName NVARCHAR(255) NULL,
     Amount       DECIMAL(18,2) NOT NULL,
     Reason       NVARCHAR(400) NOT NULL,
-    Status       CHAR(1)       NOT NULL DEFAULT 'P' CHECK (Status IN ('P','X')),
+    Status       CHAR(1)       NOT NULL DEFAULT 'P' CHECK (Status IN ('P','A','X')),
     RequestedBy  NVARCHAR(100) NULL,
-    RequestedAt  DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+    RequestedAt  DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME(),
+    ApprovedBy   NVARCHAR(100) NULL,
+    ApprovedAt   DATETIME2(0)  NULL
 );
 GO
 CREATE OR ALTER PROCEDURE dbo.sp_St_ProposeWriteOff
@@ -275,20 +277,64 @@ BEGIN
         FROM dbo.Pd_SaleLine WHERE InvoiceNo = @InvoiceNo;
     IF ISNULL(@items, 0) = 0 THROW 50441, N'ไม่พบใบแจ้งหนี้', 1;
     IF @paid > 0 THROW 50442, N'เสนอตัดได้เฉพาะใบที่ยังไม่ได้รับชำระ', 1;
-    IF EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE InvoiceNo = @InvoiceNo AND Status = 'P')
+    IF EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE InvoiceNo = @InvoiceNo AND Status IN ('P','A'))
         THROW 50443, N'ใบนี้มีคำขอตัดหนี้ที่ยังไม่ยกเลิก', 1;
     INSERT dbo.St_WriteOff (InvoiceNo, CustomerID, CustomerName, Amount, Reason, RequestedBy)
     VALUES (@InvoiceNo, @cid, @name, @amt, LTRIM(@Reason), @UserName);
 END;
 GO
+IF COL_LENGTH('dbo.St_WriteOff', 'ApprovedAt') IS NULL
+    ALTER TABLE dbo.St_WriteOff ADD ApprovedBy NVARCHAR(100) NULL, ApprovedAt DATETIME2(0) NULL;
+GO
+DECLARE @woCk SYSNAME;
+SELECT @woCk = cc.name
+FROM sys.check_constraints cc
+WHERE cc.parent_object_id = OBJECT_ID('dbo.St_WriteOff')
+  AND cc.definition LIKE '%Status%'
+  AND cc.definition NOT LIKE '%''A''%';
+IF @woCk IS NOT NULL
+BEGIN
+    EXEC('ALTER TABLE dbo.St_WriteOff DROP CONSTRAINT ' + @woCk);
+    IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_St_WriteOff_Status')
+        ALTER TABLE dbo.St_WriteOff ADD CONSTRAINT CK_St_WriteOff_Status CHECK (Status IN ('P','A','X'));
+END
+GO
 CREATE OR ALTER PROCEDURE dbo.sp_St_CancelWriteOff @WriteOffId INT, @UserName NVARCHAR(100) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status = 'P')
+    IF NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status IN ('P','A'))
         THROW 50444, N'ไม่พบคำขอที่ยังยกเลิกได้', 1;
-    UPDATE dbo.St_WriteOff SET Status = 'X' WHERE WriteOffId = @WriteOffId;
+    UPDATE dbo.St_WriteOff SET Status = 'X', ApprovedAt = NULL, ApprovedBy = NULL WHERE WriteOffId = @WriteOffId;
 END;
+GO
+/* อนุมัติแล้ว KPI account จึงนับเป็นหนี้สูญ  คำขอที่ยังรอไม่นับ และไม่ล้างลูกหนี้ที่ซิงก์มา */
+CREATE OR ALTER PROCEDURE dbo.sp_St_ApproveWriteOff
+    @WriteOffId INT, @UserName NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status = 'P')
+        THROW 50445, N'อนุมัติได้เฉพาะคำขอที่ยังรออยู่', 1;
+    UPDATE dbo.St_WriteOff
+    SET Status = 'A', ApprovedAt = SYSDATETIME(), ApprovedBy = @UserName
+    WHERE WriteOffId = @WriteOffId;
+END;
+GO
+
+/* รายการเดินบัญชีที่ฝ่ายบัญชีบันทึกเอง เพื่อเทียบกับเลข RV และรายจ่าย ยังไม่จับคู่รายการให้อัตโนมัติ */
+IF OBJECT_ID('dbo.Ac_BankLine') IS NULL
+CREATE TABLE dbo.Ac_BankLine (
+    LineId    INT IDENTITY PRIMARY KEY,
+    TxnDate   DATE          NOT NULL,
+    Detail    NVARCHAR(200) NOT NULL,
+    Amount    DECIMAL(18,2) NOT NULL,
+    RefNo     NVARCHAR(60)  NULL,
+    Note      NVARCHAR(400) NULL,
+    IsActive  BIT           NOT NULL DEFAULT 1,
+    UpdatedBy NVARCHAR(100) NULL,
+    UpdatedAt DATETIME2(0)  NOT NULL DEFAULT SYSDATETIME()
+);
 GO
 
 /* สมุดรายจ่ายที่ฝ่ายบัญชีบันทึกเอง ไม่ดึงย้อนหลังจากโปรแกรมเดิม */

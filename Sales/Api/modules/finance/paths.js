@@ -424,8 +424,26 @@ module.exports = function mount(router) {
     res.json({ ok: true, ...row });
   }));
 
-  router.get('/bank-reconciliation', blank('ระบบขายไม่มีรายการเดินบัญชี'));
-  router.get('/bank-reconciliation/api/:id', wrap(async (req, res) => miss(res)));
+  router.get('/bank-reconciliation', wrap(async (req, res) => {
+    const q = await (await pool()).request().query(`
+      SELECT TOP (400) LineId, TxnDate = CONVERT(CHAR(10), TxnDate, 23), Detail, Amount, RefNo, Note
+      FROM dbo.Ac_BankLine WHERE IsActive = 1
+      ORDER BY TxnDate DESC, LineId DESC`);
+    res.json({
+      ok: true,
+      rows: q.recordset.map(r => ({
+        id: n(r.LineId), date: day(r.TxnDate), detail: t(r.Detail), amount: money(r.Amount), ref: t(r.RefNo), note: t(r.Note),
+      })),
+    });
+  }));
+  router.get('/bank-reconciliation/api/:id', wrap(async (req, res) => {
+    const q = await (await pool()).request().input('Id', sql.Int, Number(req.params.id) || 0).query(`
+      SELECT LineId, TxnDate = CONVERT(CHAR(10), TxnDate, 23), Detail, Amount, RefNo, Note
+      FROM dbo.Ac_BankLine WHERE LineId = @Id AND IsActive = 1`);
+    const r = q.recordset[0];
+    if (!r) return miss(res);
+    res.json({ ok: true, id: n(r.LineId), date: day(r.TxnDate), detail: t(r.Detail), amount: money(r.Amount), ref: t(r.RefNo), note: t(r.Note) });
+  }));
   router.get('/accounting-sync', blank('ระบบขายไม่มีรายการส่งออกไปโปรแกรมบัญชี'));
   router.get('/accounting-sync/api/:id', wrap(async (req, res) => miss(res)));
 };

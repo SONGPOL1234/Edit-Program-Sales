@@ -1,4 +1,4 @@
-/* Sales API : หกโมดูล sales, crm, finance, training, repair, procurement
+/* Sales API : แปดโมดูล sales, crm, finance, training, repair, procurement, kpi, ops
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const express = require('express');
@@ -9,9 +9,12 @@ const finance = require('./modules/finance');
 const training = require('./modules/training');
 const repair = require('./modules/repair');
 const procurement = require('./modules/procurement');
+const ops = require('./modules/ops');
+const kpi = require('./modules/kpi');
 const { BadRequest } = require('./routes/util');
 const { Forbidden } = require('./modules/crm/scope');
 const auth = require('./routes/auth');
+const { homeDesk } = require('./public/home/desk');
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';   // ตั้ง HOST=0.0.0.0 เมื่อให้เครื่องอื่นในวงแลนเข้าได้
@@ -45,6 +48,8 @@ app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
 app.post(['/api/product/product', '/api/product/receive', '/api/product/issue', '/api/product/adjust'], auth.need('STAFF', ...auth.MANAGERS));
 app.post('/api/product/category', auth.need(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
+/* เปลี่ยนนิติบุคคล (รวมถึงโอนหนี้ค้างไปรหัสใหม่) : บัญชีและผู้จัดการ */
+app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', sales.api);
@@ -65,6 +70,15 @@ app.use('/api/customer', crm.customer);
 app.use('/api/account', finance.api);
 app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
+app.use('/api/kpi', auth.need(...auth.MANAGERS), kpi.api);
+/* ที่อยู่เดิมของสกอร์การ์ดยังชี้มาที่โมดูล kpi */
+app.use('/api/ops', auth.need(...auth.MANAGERS), kpi.api);
+app.use('/api/ops', auth.need(...auth.MANAGERS), ops.api);
+app.get('/ops/dashboard.html', (req, res) => {
+  const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  res.redirect(302, '/kpi/dashboard.html' + q);
+});
+app.get('/ops/events.html', (req, res) => res.redirect(302, '/kpi/events.html'));
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales', 'public')));
@@ -73,7 +87,13 @@ app.use(express.static(path.join(__dirname, 'modules', 'finance', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'training', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'repair', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'procurement', 'public')));
-app.get('/', (req, res) => res.redirect('/home/'));
+app.use(express.static(path.join(__dirname, 'modules', 'ops', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'kpi', 'public')));
+/* เปิดเว็บ : ส่งไปคิวของบทบาท  เมนูทั้งแปดอยู่ที่ /home/ */
+app.get('/', (req, res) => {
+  const go = homeDesk(req.user && req.user.roles).go;
+  res.redirect(go || '/home/');
+});
 /* ชื่อโมดูลเดิม : ลิงก์ที่บันทึกไว้ไปหน้าใหม่ */
 app.get(/^\/sales-quotation(\/.*)?$/, (req, res) => res.redirect(301, '/sales' + (req.params[0] || '/')));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
@@ -89,6 +109,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html  ${base}/kpi/menu.html  ${base}/ops/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   pool().then(() => console.log('เชื่อมต่อฐานข้อมูลแล้ว'), e => console.error('เชื่อมต่อฐานข้อมูลไม่ได้:', e.message));
 });

@@ -3,6 +3,7 @@ require('./_auth');   // เข้าระบบแทนผู้ใช้ท�
    สร้างผู้ใช้ zz_t_* แล้วลบทิ้งตอนจบ  ใช้ได้เฉพาะฐานที่สร้างจาก TestKit (มี dbo.zz_TestKit)
    รัน : npm run test:auth        (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */
 const { sql, pool } = require('../db');
+const { homeDesk } = require('../public/home/desk');
 const { login: loginAs } = require('./_auth');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -71,6 +72,13 @@ const admin = (p, body) => fetch(BASE + p, body === undefined ? {} : { method: '
     ok(r.status === 200, 'เปลี่ยนรหัสผ่าน', r.body);
     r = await raw('/api/crm/customers', { cookie: sid });
     ok(r.status === 200, 'เปลี่ยนรหัสแล้ว ใช้งานได้ (session เดิมยังใช้ได้)', r.status);
+    r = await raw('/', { cookie: sid });
+    ok(r.status === 302 && r.location === '/my-work/', 'Sale เปิดหน้าแรกไปงานของฉัน', r.location);
+    const desk = (roles) => homeDesk(roles);
+    ok(desk(['ACCOUNT']).go === '/finance/', 'บัญชีเปิดหน้าแรกไปการเงิน');
+    ok(desk(['STAFF']).go === null && desk(['STAFF']).cards.map(c => c.href).join() === '/repair/#queue,/training/', 'เจ้าหน้าที่เลือกคิวซ่อมหรืออบรม');
+    ok(desk(['SALES_MGR']).go === '/ops/' && desk(['GM']).go === '/ops/' && desk(['MD']).go === '/ops/' && desk(['ADMIN']).go === '/ops/', 'ผู้จัดการและผู้ดูแลเปิดหน้าแรกไปเฝ้าระบบ');
+    ok(desk(['SALE', 'SALES_MGR']).go === '/ops/' && desk(['ACCOUNT', 'SALE']).go === '/finance/', 'มีหลายบทบาทใช้คิวที่สูงกว่า');
     r = await raw('/api/auth/me', { cookie: sid });
     ok(r.body.user && r.body.user.name === 'Sale ทดสอบ Login' && r.body.user.roles.join() === 'SALE' && r.body.user.canSeeAll === false && r.body.user.saleName === sale,
       '/me บอกชื่อ บทบาท และชื่อ Sale', r.body.user);

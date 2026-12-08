@@ -151,7 +151,14 @@ BEGIN
     WHERE s.rn = 1
       AND NOT EXISTS (SELECT 1 FROM dbo.Cus_Party x WHERE x.TaxID = s.TaxID AND ISNULL(x.BranchNo, '') = ISNULL(s.Br, '') AND x.PartyID <> p.PartyID);
 
-    /* 3) ที่อยู่ : เพิ่มถ้ายังไม่มีประเภทนั้น */
+    /* 3) ที่อยู่ : ที่อยู่ออกบิล สำนักงาน บนใบรับรอง เป็นของ CalLAB (แก้ที่นั่น) ข้อความเปลี่ยน = อัปเดต (ลูกค้าย้ายที่อยู่)
+          ประวัติที่อยู่เดิมเก็บโดย trigger ใน Customer_Change.sql  ที่อยู่จัดส่งแก้ในระบบขาย ไม่แตะ  ยังไม่มีประเภทนั้น = เพิ่ม */
+    UPDATE x SET AddressText = LEFT(a.Txt, 500)
+    FROM dbo.Cus_Address x
+    JOIN dbo.Cus_Party p ON p.PartyID = x.PartyID
+    JOIN dbo.v_CL_CustomerParty v ON v.CustomerID = p.LegacyCustomerID
+    CROSS APPLY (VALUES ('BILL', v.BillAddress), ('OFFICE', v.OfficeAddress), ('CERT', v.OfficeAddress)) a(AddrType, Txt)
+    WHERE x.AddrType = a.AddrType AND a.Txt IS NOT NULL AND x.AddressText <> LEFT(a.Txt, 500);
     INSERT dbo.Cus_Address (PartyID, AddrType, AddressText, IsDefault)
     SELECT p.PartyID, a.AddrType, LEFT(a.Txt, 500), 1
     FROM dbo.Cus_Party p

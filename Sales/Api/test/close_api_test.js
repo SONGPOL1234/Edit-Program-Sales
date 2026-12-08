@@ -39,8 +39,12 @@ async function call(path, body) {
     ok(row && row.amount > 0, 'คำขอใช้ยอดตามใบ', row);
     const again = await call('/api/account/writeoff', { invoice, reason: 'ซ้ำ' });
     ok(again.status === 400, 'เสนอซ้ำใบเดิมไม่ได้', again.body);
+    const approved = await call('/api/account/writeoff-approve', { id: row.id });
+    ok(approved.status === 200, 'อนุมัติคำขอตัดหนี้', approved.body);
+    const after = await call('/api/account/writeoff');
+    ok((after.body.rows || []).some(x => x.id === row.id && x.status === 'A' && x.approved), 'สถานะเป็นอนุมัติแล้ว', after.body.rows);
     const cancel = await call('/api/account/writeoff-cancel', { id: row.id });
-    ok(cancel.status === 200, 'ยกเลิกคำขอ', cancel.body);
+    ok(cancel.status === 200, 'ถอนคำขอที่อนุมัติแล้ว', cancel.body);
     const paid = await call('/api/account/writeoff', { invoice: 'NO-SUCH-IV', reason: 'ไม่มีใบนี้' });
     ok(paid.status === 400, 'ใบที่ไม่มีถูกปฏิเสธ', paid.body);
   } finally {
