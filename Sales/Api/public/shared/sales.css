@@ -102,6 +102,13 @@ header label{display:flex;align-items:center;gap:6px;margin:0;color:var(--on-dar
 header input,header select{width:auto;min-height:26px;padding:3px 8px;font-size:var(--fs-sm);border:1px solid transparent;border-radius:var(--r);background:var(--gray-0);color:var(--text)}
 header input:focus,header select:focus{box-shadow:0 0 0 3px rgba(34,181,214,.45)}
 header .btn{min-height:26px}
+/* ปุ่มเลือกช่วงบนแถบหัว : <div class="seg" role="group"><button class="on">เดือนนี้</button><button>ปีนี้</button></div> */
+header .seg{display:inline-flex;gap:2px;background:rgba(255,255,255,.12);border-radius:var(--r);padding:2px}
+header .seg button{border:none;background:none;color:var(--on-dark);font:inherit;font-size:var(--fs-sm);padding:3px 12px;border-radius:var(--r-sm);cursor:pointer;min-height:24px}
+header .seg button:hover{background:rgba(255,255,255,.14)}
+header .seg button.on{background:var(--panel);color:var(--appbar);font-weight:600}
+header .btn.ondark{background:none;color:var(--on-dark);border-color:rgba(255,255,255,.4)}
+header .btn.ondark:hover,header .btn.ondark.on{background:rgba(255,255,255,.14)}
 /* ผู้ที่เข้าระบบ (shared/auth.js ใส่ให้) */
 header .who{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:var(--fs-sm);margin-left:auto;padding-left:12px;border-left:1px solid rgba(255,255,255,.25)}
 header .asof ~ .who{margin-left:0}
@@ -124,6 +131,8 @@ table.grid th{cursor:pointer;user-select:none}
 table.grid th:hover{color:var(--brand)}
 table.grid td{white-space:nowrap}
 table.grid tbody tr{cursor:pointer}
+table.grid tr.lv-detail,table.grid tr.lv-detail:hover{cursor:default;background:var(--sunken)}
+table.grid tr.lv-detail>td{white-space:normal;padding:8px 10px 12px}
 div.grid,.form{align-items:end}
 .form{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px}
 .form .w2{grid-column:span 2}
@@ -192,6 +201,19 @@ a.kpi:hover{color:inherit}
 /* แถบสัดส่วนในตาราง (เช่น อัตราได้งาน) : สีเดียว ตัวเลขอยู่ข้างแถบเสมอ */
 .meter{display:inline-block;width:72px;height:6px;margin-left:6px;vertical-align:middle;background:var(--sunken);border-radius:3px;overflow:hidden}
 .meter>i{display:block;height:100%;background:var(--k,var(--brand2));border-radius:3px}
+/* แถบเต็มความกว้างพร้อมเส้นเป้า (การ์ดตัวเลข) : <div class="meter wide" style="--k:var(--warning)"><i style="width:86%"></i><b style="left:90%"></b></div> */
+.meter.wide{display:block;width:100%;margin:5px 0 3px;position:relative;overflow:visible}
+.meter.wide>b{position:absolute;top:-3px;width:2px;height:12px;background:var(--text);border-radius:1px}
+/* การ์ดที่ต้องรีบดู : พื้นตาม tone ของการ์ด */
+.kpi.hot{background:var(--danger-bg);border-color:var(--danger-line);border-left-color:var(--k)}
+.kpi .tag-r{float:right;margin-left:6px}
+/* การ์ดที่ยังไม่มีข้อมูลพอ */
+.kpi.na{border-style:dashed;box-shadow:none}
+.kpi.na .v{font-size:var(--fs-md);color:var(--text-2)}
+/* ลูกศรเทียบช่วงก่อน : ดีขึ้น / แย่ลง / เท่าเดิม (มีคำกำกับเสมอ ไม่ใช้สีอย่างเดียว) */
+.up{color:var(--success);font-weight:600}
+.dn{color:var(--danger);font-weight:600}
+.flat{color:var(--muted)}
 /* สองคอลัมน์ (แดชบอร์ด) */
 .cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;margin-bottom:12px}
 @media(max-width:1000px){.cols2{grid-template-columns:1fr}}
@@ -272,6 +294,30 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
 .card b{display:block;margin-bottom:4px;color:var(--brand);font-size:var(--fs-md)}
 .card span{color:var(--muted);font-size:var(--fs-sm)}
 
+/* ---------- 12b. Inbox (เรื่องที่ต้องทำ เรียงตามความด่วน) ------------------- */
+/* <div class="inbox"><div class="ihead">…</div><div class="igrp t-danger">ด่วน</div>
+     <a class="item" href="…" style="--k:var(--danger)"><span class="n">6</span><span class="b"><b>เรื่อง</b><span>รายละเอียด</span></span><span class="who">บัญชี</span></a></div> */
+.inbox{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1);overflow:hidden;margin-bottom:12px}
+.inbox .ihead{padding:12px 12px 10px;display:flex;flex-direction:column;gap:8px}
+.inbox .ihead h2{margin:0;font-size:var(--fs-lg);color:var(--brand)}
+.inbox .igrp{display:block;border-radius:0;border-width:1px 0 0;padding:5px 12px;font-size:var(--fs-xs);font-weight:700;letter-spacing:.3px}
+.inbox .item{display:flex;align-items:center;gap:12px;padding:9px 12px;border-top:1px solid var(--line-soft);text-decoration:none;color:var(--text)}
+.inbox a.item:hover{background:var(--hover);color:var(--text)}
+.inbox .item .n{min-width:36px;text-align:center;font-size:var(--fs-xl);font-weight:700;color:var(--k,var(--warning));font-variant-numeric:tabular-nums}
+.inbox .item .b{flex:1;min-width:0}
+.inbox .item .b b{display:block;font-weight:600}
+.inbox .item .b span{display:block;font-size:var(--fs-sm);color:var(--muted)}
+.inbox .item .who{font-size:var(--fs-xs);color:var(--text-2);background:var(--neutral-bg);border-radius:var(--r-pill);padding:1px 8px;white-space:nowrap}
+.inbox a.item::after{content:"›";color:var(--faint)}
+.inbox .ibar{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--warning-line);background:var(--warning-bg);font-size:var(--fs-sm)}
+.inbox .ibar span{flex:1}
+.inbox .empty{padding:20px 12px}
+/* ปุ่มกรองแบบเม็ดยา (เลือกได้ทีละอัน) */
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pills button{border:1px solid var(--line-strong);background:var(--panel);color:var(--text-2);font:inherit;font-size:var(--fs-sm);padding:2px 10px;border-radius:var(--r-pill);cursor:pointer;min-height:26px}
+.pills button:hover{border-color:var(--brand2);color:var(--brand)}
+.pills button.on{background:var(--brand);border-color:var(--brand);color:var(--on-dark)}
+
 /* ---------- 13. Dialog --------------------------------------------------- */
 .modal,.mback{display:none;position:fixed;inset:0;background:var(--scrim);z-index:50;align-items:flex-start;justify-content:center;padding:30px 16px;overflow:auto}
 .modal.show,.mback.show{display:flex}
@@ -290,12 +336,83 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
 .tl li{border-left:2px solid var(--line);padding:0 0 12px 14px;position:relative}
 .tl li::before{content:"";position:absolute;left:-6px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--brand2);box-shadow:0 0 0 2px var(--panel)}
 .tl .d{font-size:var(--fs-xs);color:var(--muted)}
+.tl .tlacts{display:flex;gap:6px;margin-top:4px}
+.tl .tlacts:empty{display:none}
+.tl li.void{color:var(--muted)}
+.tl li.void::before{background:var(--line-strong)}
+.tl li.void b{text-decoration:line-through}
 .flow{display:flex;gap:0;margin:4px 0 12px;flex-wrap:wrap}
 .flow span{padding:5px 14px 5px 18px;background:var(--gray-100);color:var(--faint);font-size:var(--fs-sm);font-weight:600;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%)}
 .flow span:first-child{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:12px}
 .flow span.done{background:var(--brand-soft2);color:var(--brand)}
 .flow span.cur{background:var(--brand);color:var(--on-dark)}
 .flow span.bad{background:var(--danger);color:var(--on-dark)}
+
+/* ---------- 14b. หน้าเอกสาร (เขียนใบเสนอราคา) ---------------------------- */
+/* หัวเอกสารใต้แถบหัว : <section class="dochead"><div class="dwrap"><div class="did"><h2 class="dno">QN…</h2>…</div><div class="dacts">…</div></div><ol class="steps">…</ol></section> */
+.dochead{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px 0}
+.dwrap,.dochead .steps{max-width:1660px;margin:0 auto}
+.dwrap{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:flex-start}
+.did{flex:1 1 480px;min-width:0}
+.did .dline{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.dno{margin:0;font-size:var(--fs-xl);color:var(--brand)}
+.dmeta{margin-top:2px;display:flex;gap:4px 16px;flex-wrap:wrap;color:var(--text-2)}
+.dacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dtotal{text-align:right;margin-right:6px}
+.dtotal .l{font-size:var(--fs-xs);color:var(--muted)}
+.dtotal .v{font-size:var(--fs-num);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+/* ลำดับขั้นของใบ : li.done ผ่าน · .cur อยู่ขั้นนี้ · .warn ค้าง · .part ได้บางส่วน · .bad ไม่ได้งาน */
+.steps{display:flex;flex-wrap:wrap;list-style:none;padding:0;margin:12px auto 0;font-size:var(--fs-sm)}
+.steps li{flex:1 1 120px;padding:7px 4px 6px 0;border-bottom:3px solid var(--line);color:var(--muted)}
+.steps li.done{border-color:var(--success);color:var(--success);font-weight:600}
+.steps li.cur{border-color:var(--brand);color:var(--brand);font-weight:700}
+.steps li.warn{border-color:var(--warning);color:var(--warning);font-weight:700}
+.steps li.part{border-color:var(--amber);color:var(--amber);font-weight:700}
+.steps li.bad{border-color:var(--danger);color:var(--danger);font-weight:700}
+/* เนื้อหา + แถบสรุปด้านขวา (แคบแล้วเรียงลงล่าง) */
+.docgrid{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.docmain{flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.docside{flex:1 1 300px;max-width:400px;display:flex;flex-direction:column;gap:14px;position:sticky;top:12px}
+@media(max-width:1000px){.docside{max-width:none;position:static}}
+/* กล่องส่วนของเอกสาร : .sect > .shead(h2 + ปุ่ม) + .sbody */
+.sect{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1)}
+.shead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line-soft)}
+.shead h2{margin:0;font-size:var(--fs-md);flex:1;color:var(--text)}
+.shead h2 small{font-weight:400;color:var(--muted);font-size:var(--fs-sm)}
+.sect.fold .shead{border-bottom:none}
+.sbody{padding:12px 14px}
+.sfoot{display:flex;justify-content:flex-end;align-items:center;gap:8px 20px;flex-wrap:wrap;padding:9px 14px;background:var(--panel-alt);border-top:1px solid var(--line);border-radius:0 0 var(--r-lg) var(--r-lg);font-variant-numeric:tabular-nums}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
+@media(max-width:900px){.facts{grid-template-columns:1fr}}
+.facts .l{font-size:var(--fs-xs);color:var(--muted)}
+.lmeta{font-size:var(--fs-sm);color:var(--muted)}
+.sect table td{vertical-align:top}
+.sect tr.editing,.sect tr.editing:hover{background:var(--selected)}
+/* รายการตรวจก่อนส่ง : li.ok ผ่าน · .warn ต้องทำ · .bad เตือนเรื่องราคา */
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.checks li{color:var(--success)}
+.checks li::before{content:"✓ ";font-weight:700}
+.checks li.warn{color:var(--warning);font-weight:600}
+.checks li.bad{color:var(--danger)}
+.checks li.warn::before,.checks li.bad::before{content:"! "}
+.checks li a{font-weight:400}
+.sumrow{display:flex;justify-content:space-between;gap:8px;padding:2px 0;font-variant-numeric:tabular-nums}
+.sumrow.big{border-top:1px solid var(--line);margin-top:4px;padding-top:7px;font-size:var(--fs-lg);font-weight:700}
+/* แถบบันทึกติดล่างจอระหว่างแก้ */
+.savebar{position:sticky;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);box-shadow:var(--sh-2);padding:9px 20px}
+.savebar > div{max-width:1660px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* แถบเมื่อเลือกหลายแถว */
+.selbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:var(--brand-soft);border-bottom:1px solid var(--brand-line)}
+/* เมนูปุ่ม : <details class="dd"><summary class="btn">อื่น ๆ ▾</summary><div class="ddm"><button>…</button></div></details> */
+.dd{position:relative}
+.dd > summary{list-style:none}
+.dd > summary::-webkit-details-marker{display:none}
+.ddm{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-2);padding:4px;display:flex;flex-direction:column}
+.ddm button,.ddm a{border:none;background:none;text-align:left;padding:7px 10px;border-radius:var(--r);cursor:pointer;color:var(--text);text-decoration:none;font:inherit}
+.ddm button:hover,.ddm a:hover{background:var(--brand-soft);color:var(--brand)}
+.ddm button:disabled{opacity:.45;cursor:default;background:none;color:var(--text)}
+.ddm .danger{color:var(--danger)}
+.ddm hr{margin:4px 0}
 
 /* ---------- 15. Print (เอกสารออกกระดาษ) ---------------------------------- */
 #printArea{display:none}

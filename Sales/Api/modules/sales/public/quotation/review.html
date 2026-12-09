@@ -4,6 +4,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ทบทวนสัญญา</title>
 <link rel="stylesheet" href="../shared/sales.css">
+<style>
+.gear td.d{white-space:normal;min-width:160px;max-width:280px}
+.gear-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 6px;font-size:12px}
+.gear-h .sp{flex:1}
+</style>
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
@@ -22,7 +27,7 @@
     <div id="discList"></div>
   </section>
   <p class="note">ใบสอบเทียบส่งลูกค้าได้เมื่อครั้งล่าสุดได้ผลผ่าน ทั้งห้าข้อต้องครบ ถ้าข้อใดไม่ผ่าน ผลคือให้แก้แล้วทบทวนใหม่</p>
-  <div class="mback" id="dlgR"><div class="mbox" style="max-width:760px">
+  <div class="mback" id="dlgR"><div class="mbox" style="max-width:1100px">
     <div class="mhead"><h3>ทบทวนสัญญา</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
       <div class="w2"><label>เลขที่ใบ *</label><input id="no" placeholder="QN00001/26"></div>

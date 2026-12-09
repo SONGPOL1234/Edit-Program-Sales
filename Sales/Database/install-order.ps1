@@ -25,5 +25,12 @@ $SalesInstallOrder = @(
     @{ N = 21; File = 'Database\Ops_Monitor.sql' },
     @{ N = 22; File = 'Database\Audit_Log.sql' },
     @{ N = 23; File = 'Database\Notify.sql' },
-    @{ N = 24; File = 'Database\Backup_Plan.sql' }
+    @{ N = 24; File = 'Database\Backup_Plan.sql' },
+    @{ N = 25; File = 'Database\Quote_Send.sql' },
+    @{ N = 26; File = 'Database\Crm_Activity.sql' },
+    @{ N = 27; File = 'Database\Finance_Books.sql' },
+    @{ N = 28; File = 'Database\Training_Ops.sql' },
+    @{ N = 29; File = 'Database\Repair_Counter.sql' },
+    @{ N = 30; File = 'Database\Procurement_Rules.sql' },
+    @{ N = 31; File = 'Database\Kpi_Rules.sql' }
 )

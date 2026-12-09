@@ -45,6 +45,14 @@ const dHist = ListView.dialog("dlgHist"), dLead = ListView.dialog("dlgLead");
 /* แท็บที่ไม่มีสิทธิ์ เอาออกก่อนเริ่มแท็บ (เปิดจากลิงก์ #cost ก็กลับไปภาพรวม) */
 if (!P.cost) document.querySelector('#tabs [data-t="cost"]').remove();
 if (!P.target) document.querySelector('#tabs [data-t="goal"]').remove();
+/* เจ้าหน้าที่ดูตารางและใบประกาศ  Sale ดูการลงทะเบียนและลูกค้าเป้าหมาย  ผู้จัดการเห็นครบ */
+const tabKeep = can(...MGR) ? null
+  : (can("STAFF") && U.roles.includes("SALE")) ? ["ov", "klass", "cal", "att", "reg", "lead", "hist", "trainer", "eval", "pay", "exp", "warn", "course"]
+  : U.roles.includes("SALE") ? ["ov", "reg", "lead", "hist", "exp"]
+  : can("STAFF") ? ["ov", "klass", "cal", "course", "att", "trainer", "eval", "warn"]
+  : can("ACCOUNT") ? ["ov", "pay", "reg"] : ["ov"];
+if (tabKeep) document.querySelectorAll("#tabs button").forEach(b => { if (!tabKeep.includes(b.dataset.t)) b.remove(); });
+const saleOnly = U.roles.includes("SALE") && !can("STAFF", ...MGR);
 ListView.tabs("tabs", t => { if (t === "goal") loadGoal(); });
 
 function grid(el, heads, rows) {
@@ -79,7 +87,7 @@ function printDoc(title, body, landscape) {
   setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* หน้าต่างถูกปิดก่อนพิมพ์ */ } }, 400);
 }
 function certHtml(a) {
-  return `<div class="cert"><p>${esc(CO)}</p><h2>ใบประกาศนียบัตร</h2><p>Certificate of Training</p><p>ขอมอบใบประกาศนียบัตรนี้ให้ไว้เพื่อแสดงว่า</p><h2>${esc(a.name)}</h2><p>${esc(a.cust || a.cid || "")}</p><p>ได้ผ่านการอบรม ${esc(a.code || "")} ${esc(a.course || "")}</p><p>${a.hours || ""} ชั่วโมง · วันที่ ${esc(ListView.date(a.start))} · เลขที่ ${esc(a.cert)} · หมดอายุ ${esc(ListView.date(a.expire))}</p></div>`;
+  return `<div class="cert"><p>${esc(CO)}</p><h2>ใบประกาศนียบัตร</h2><p>Certificate of Training</p><p>ขอมอบใบประกาศนียบัตรนี้ให้ไว้เพื่อแสดงว่า</p><h2>${esc(a.name)}</h2><p>${esc(a.cust || a.cid || "")}</p><p>ได้ผ่านการอบรม ${esc(a.code || "")} ${esc(a.course || "")}</p><p>${a.hours || ""} ชั่วโมง · วันที่ ${esc(ListView.date(a.start))} · เลขที่ ${esc(a.cert)} · หมดอายุ ${esc(ListView.date(a.expire))}</p><p>ตรวจใบประกาศ ${esc(location.origin + "/training/cert.html?no=" + encodeURIComponent(a.cert || ""))}</p></div>`;
 }
 function peopleOf(no) { return D.attendees.filter(a => a.classNo === no); }
 
@@ -379,13 +387,31 @@ function openClass(c) {
       <div><label>อื่น ๆ</label><input id="zOther" type="number" min="0" step="0.01" value="${c.costOther}"></div>
     </div>` : `<p>รายได้ ${money(c.revenue)} · ผู้เข้า ${c.pax}/${c.seats} คน</p>`}
     <h3>ผู้เข้าอบรม</h3>
-    <table class="grid"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>บริษัท</th><th>การเข้า</th><th>คะแนน</th><th>ใบประกาศ</th><th></th></tr></thead><tbody>${rows.map(a => `<tr data-id="${a.id}" data-name="${esc(a.name)}" data-cust="${esc(a.cust || "")}"><td>${esc(a.name)}</td><td><input data-pos value="${esc(a.position || "")}"></td><td>${esc(a.cust || a.cid || "")}</td><td><select data-att><option value=""${a.attended == null ? " selected" : ""}>ยังไม่บันทึก</option><option value="1"${a.attended === true ? " selected" : ""}>มา</option><option value="0"${a.attended === false ? " selected" : ""}>ขาด</option></select></td><td><input data-score type="number" min="0" max="100" step="0.1" value="${a.score ?? ""}" style="width:80px"></td><td>${a.cert ? `<span class="badge t-success">${esc(a.cert)}</span>` : ""}</td><td>${P.edit ? `<button class="btn sm" type="button" data-ev="${a.id}">ประเมิน</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีผู้สมัคร</td></tr>`}</tbody></table>
-    <p class="note">เกณฑ์ผ่าน: เข้าอบรมและคะแนนตั้งแต่ ${D.settings.pass} ขึ้นไป การออกใบประกาศจะปิดรุ่นเป็นจบแล้ว แล้วคำนวณวันหมดอายุตามอายุใบประกาศของหลักสูตร</p>
+    <table class="grid"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>บริษัท</th><th>การเข้า</th><th>คะแนน</th><th>ใบประกาศ</th><th></th></tr></thead><tbody>${rows.map(a => `<tr data-id="${a.id}" data-name="${esc(a.name)}" data-cust="${esc(a.cust || "")}"><td>${esc(a.name)}</td><td><input data-pos value="${esc(a.position || "")}"></td><td>${esc(a.cust || a.cid || "")}</td><td><select data-att><option value=""${a.attended == null ? " selected" : ""}>ยังไม่บันทึก</option><option value="1"${a.attended === true ? " selected" : ""}>มา</option><option value="0"${a.attended === false ? " selected" : ""}>ขาด</option></select></td><td><input data-score type="number" min="0" max="100" step="0.1" value="${a.score ?? ""}" style="width:80px"></td><td>${a.cert ? `<span class="badge t-success">${esc(a.cert)}</span>` : ""}</td><td>${P.edit ? `<button class="btn sm" type="button" data-ev="${a.id}">ประเมิน</button> <button class="btn sm" type="button" data-rename="${a.id}">เปลี่ยนชื่อ</button> <button class="btn sm" type="button" data-move="${a.id}">ย้ายรุ่น</button> <button class="btn sm danger" type="button" data-drop="${a.id}">ถอนตัว</button>${a.cert ? ` <button class="btn sm danger" type="button" data-void="${a.id}">ยกเลิกใบประกาศ</button> <button class="btn sm" type="button" data-mail="${a.id}">ส่งอีเมล</button>` : ""}` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีผู้สมัคร</td></tr>`}</tbody></table>
+    <p class="note">เกณฑ์ผ่าน: เข้าอบรมอย่างน้อย ${D.settings.attend || 80}% ของจำนวนวัน และคะแนนตั้งแต่ ${D.settings.pass} ขึ้นไป ออกใบประกาศได้เมื่ออบรมจบและเช็คชื่อครบ ปิดรุ่นแล้วต้องยกเลิกใบประกาศก่อนแก้คะแนน ถอนตัวก่อน ${D.settings.cancelDays || 7} วันได้เงินคืนเต็ม</p>
+    ${c.days > 1 ? `<h3>เข้าเรียนรายวัน</h3><div id="dayBox" class="note">กำลังโหลด…</div>` : ""}
     <h3>การชำระเงิน</h3>
-    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th>ใบแจ้งหนี้</th><th>ใบเสร็จ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.invoice ? esc(g.invoice) + " · " + esc(ListView.date(g.invDate)) : ""}</td><td>${g.paidDate ? esc(g.receipt || "-") + " · " + esc(ListView.date(g.paidDate)) : ""}</td><td>${payBtn(g)}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
+    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th>ใบแจ้งหนี้</th><th>ใบเสร็จ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.invoice ? esc(g.invoice) + " · " + esc(ListView.date(g.invDate)) : ""}</td><td>${g.paidDate ? esc(g.receipt || "-") + " · " + esc(ListView.date(g.paidDate)) : ""}</td><td>${payBtn(g)} ${P.reg && g.pay !== "PAID" ? `<button class="btn sm" type="button" data-disc="${g.id}">ขอส่วนลด</button>` : ""} ${P.target && g.discount === "P" ? `<button class="btn sm" type="button" data-okdisc="${g.id}">อนุมัติ ${money(g.ask)}</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
   $("cvBody").querySelectorAll(P.edit ? "x" : "input, select").forEach(x => { x.disabled = true; });
   dView.err("");
   dView.open();
+  if (c.days > 1) loadDays(c).catch(e => { const box = $("dayBox"); if (box) box.textContent = e.message; });
+}
+async function loadDays(c) {
+  const box = $("dayBox");
+  if (!box) return;
+  const j = await api("attendance?classNo=" + encodeURIComponent(c.no));
+  const mark = new Set((j.rows || []).filter(r => r.present).map(r => r.id + ":" + r.day));
+  const people = peopleOf(c.no);
+  box.innerHTML = `<table class="grid"><thead><tr><th>ชื่อ</th>${Array.from({ length: c.days }, (_, i) => `<th>วันที่ ${i + 1}</th>`).join("")}</tr></thead><tbody>${people.map(a => `<tr data-dayrow="${a.id}"><td>${esc(a.name)}</td>${Array.from({ length: c.days }, (_, i) => `<td><input type="checkbox" data-day="${i + 1}"${mark.has(a.id + ":" + (i + 1)) ? " checked" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table><button class="btn" type="button" id="bDays">บันทึกเข้าเรียนวันนี้</button>`;
+  $("bDays").onclick = () => saveDays(c);
+}
+async function saveDays(c) {
+  const day = +prompt("บันทึกวันที่ลำดับที่ (1 ถึง " + c.days + ")", "1");
+  if (!day) return;
+  const rows = [...$("dayBox").querySelectorAll("tr[data-dayrow]")].map(tr => ({ id: +tr.dataset.dayrow, present: !!tr.querySelector(`[data-day="${day}"]`)?.checked }));
+  try { await api("attendance", { classNo: c.no, day, rows }); await reload(); const x = D.classes.find(k => k.no === c.no); if (x) openClass(x); }
+  catch (e) { dView.err(e.message); }
 }
 function currentClass() { return D.classes.find(c => c.no === viewNo); }
 function sheetRows() {
@@ -408,14 +434,40 @@ function classWarn() {
   $("kWarn").textContent = msgs.join(" · ");
 }
 function openNewClass() {
-  $("kStart").value = ""; $("kVenue").value = $("kCust").value = ""; $("kDays").value = "1"; $("kWarn").textContent = "";
+  $("kNo").value = "";
+  $("kStart").value = ""; $("kVenue").value = $("kCust").value = ""; $("kDays").value = "1"; $("kPrice").value = ""; $("kWarn").textContent = "";
   const c = D.courses.find(x => x.id === +$("kCourse").value);
-  if (c) $("kSeats").value = c.seats;
+  if (c) { $("kSeats").value = c.seats; $("kPrice").value = $("kType").value === "I" ? c.inhousePrice : c.publicPrice; }
   classWarn();
   dClass.open();
 }
-function openReg() {
-  $("rCust").value = $("rNames").value = $("rRefer").value = ""; $("rSource").value = "TEAM";
+function openEditClass(c) {
+  $("kNo").value = c.no;
+  $("kCourse").value = c.courseId;
+  $("kType").value = c.type;
+  $("kStart").value = c.start;
+  $("kDays").value = c.days;
+  $("kSeats").value = c.seats;
+  $("kPrice").value = c.price;
+  $("kTrainer").value = c.trainerId || "";
+  $("kVenue").value = c.venue || "";
+  $("kCust").value = c.cid || "";
+  classWarn();
+  dClass.open();
+}
+async function openReg() {
+  $("rCust").value = $("rNames").value = ""; $("rSource").value = saleOnly ? "SALE" : "TEAM";
+  $("rOverBox").hidden = !P.target;
+  $("rOver").checked = false;
+  if (saleOnly) $("rReferBox").hidden = true;
+  else {
+    $("rReferBox").hidden = false;
+    if ($("rRefer").options.length < 2) {
+      const boot = await api("data?part=boot");
+      $("rRefer").innerHTML = `<option value="">ไม่ระบุ</option>` + (boot.sales || []).map(n => `<option>${esc(n)}</option>`).join("");
+    }
+    $("rRefer").value = "";
+  }
   dReg.open();
 }
 function fillCat() {
@@ -514,6 +566,7 @@ function openPay(id) {
   $("pyInvDate").value = g.invDate || (g.pay === "DUE" ? today : "");
   $("pyPaid").value = g.paidDate || (g.pay === "INV" ? today : "");
   $("pyRec").value = g.receipt || "";
+  $("pyVat").value = g.vat || 0; $("pyWht").value = g.wht || 0; $("pyGot").value = 0; $("pyCert").value = "";
   syncPay();
   dPay.err("");
   dPay.open();
@@ -529,7 +582,8 @@ $("bPay").onclick = async () => {
   try {
     const st = $("pySt").value;
     await api("pay", { id: +$("pyId").value, status: st, invoice: $("pyInv").value, invoiceDate: $("pyInvDate").value,
-      paidDate: st === "PAID" ? $("pyPaid").value : "", receipt: st === "PAID" ? $("pyRec").value : "" });
+      paidDate: st === "PAID" || +$("pyGot").value > 0 ? $("pyPaid").value : "", receipt: st === "PAID" || +$("pyGot").value > 0 ? $("pyRec").value : "",
+      vat: +$("pyVat").value || 0, wht: +$("pyWht").value || 0, received: +$("pyGot").value || 0, cert: $("pyCert").value });
     dPay.close();
     await reload();
     if (open) { const c = D.classes.find(x => x.no === no); if (c) openClass(c); }
@@ -547,14 +601,33 @@ $("bTrainer").onclick = () => run(dTrainer, () => api("trainer", {
   courses: [...$("cChecks").querySelectorAll("input:checked")].map(x => +x.value),
   quals: [...$("qRows").querySelectorAll(".qrow")].map(row => ({ name: row.querySelector("[data-n]").value, evidence: row.querySelector("[data-e]").value, expire: row.querySelector("[data-x]").value })).filter(q => q.name.trim()),
 }));
-$("bClass").onclick = () => run(dClass, () => api("class", {
-  courseId: +$("kCourse").value, type: $("kType").value, start: $("kStart").value, days: +$("kDays").value || 1,
-  seats: +$("kSeats").value, trainerId: +$("kTrainer").value || null, venue: $("kVenue").value, customer: $("kCust").value,
-}));
+$("bClass").onclick = () => run(dClass, () => $("kNo").value
+  ? api("class-save", { classNo: $("kNo").value, start: $("kStart").value, days: +$("kDays").value || 1, seats: +$("kSeats").value, price: +$("kPrice").value, trainerId: +$("kTrainer").value || null, venue: $("kVenue").value })
+  : api("class", {
+    courseId: +$("kCourse").value, type: $("kType").value, start: $("kStart").value, days: +$("kDays").value || 1,
+    seats: +$("kSeats").value, price: +$("kPrice").value || null, trainerId: +$("kTrainer").value || null, venue: $("kVenue").value, customer: $("kCust").value,
+  }));
 $("bReg").onclick = () => run(dReg, () => api("register", {
-  classNo: $("rClass").value, customer: $("rCust").value, source: $("rSource").value, refer: $("rRefer").value,
+  classNo: $("rClass").value, customer: $("rCust").value, source: $("rSource").value, refer: saleOnly ? "" : $("rRefer").value, allowOverdue: P.target && $("rOver").checked,
   names: $("rNames").value.split(/\n/).map(name => ({ name: name.trim() })).filter(x => x.name),
 }));
+$("bEditClass").onclick = () => { const c = currentClass(); if (c) openEditClass(c); };
+$("bCancelClass").onclick = async () => {
+  const reason = prompt("เหตุผลที่ยกเลิกรุ่น ผู้เรียน Public จะถูกย้ายไปรุ่นถัดไปถ้าที่นั่งพอ");
+  if (!reason) return;
+  try {
+    const j = await api("class-cancel", { classNo: viewNo, reason });
+    alert("ย้ายผู้เรียน " + (j.moved || 0) + " คน" + (j.next ? " ไป " + j.next : "") + " คงไว้ " + (j.left || 0) + " คน");
+    dView.close();
+    await reload();
+  } catch (e) { dView.err(e.message); }
+};
+$("bEvalLink").onclick = async () => {
+  try {
+    const j = await api("eval-link", { classNo: viewNo });
+    prompt("ให้ผู้เรียนเปิดลิงก์นี้", location.origin + j.href);
+  } catch (e) { dView.err(e.message); }
+};
 ["kCourse", "kTrainer", "kStart", "kDays"].forEach(id => $(id).addEventListener("change", classWarn));
 $("kDays").addEventListener("input", classWarn);
 $("bSaveClass").onclick = async () => {
@@ -594,7 +667,34 @@ $("bCerts").onclick = () => {
   dView.err("");
   printDoc("ใบประกาศ " + viewNo, list.map(certHtml).join(""), true);
 };
-$("cvBody").addEventListener("click", e => {
+$("cvBody").addEventListener("click", async e => {
+  const disc = e.target.closest("[data-disc],[data-okdisc]");
+  if (disc) {
+    try {
+      if (disc.dataset.okdisc) await api("discount-approve", { id: +disc.dataset.okdisc });
+      else {
+        const amount = prompt("ยอดหลังลด ต้องน้อยกว่าราคาตามรุ่น");
+        const reason = prompt("เหตุผลส่วนลด");
+        if (amount == null || !reason) return;
+        await api("discount", { id: +disc.dataset.disc, amount: +amount, reason });
+      }
+      await reload(); const c = D.classes.find(x => x.no === viewNo); if (c) openClass(c);
+    } catch (err) { dView.err(err.message); }
+    return;
+  }
+  const act = e.target.closest("[data-rename],[data-move],[data-drop],[data-void],[data-mail]");
+  if (act) {
+    const id = +(act.dataset.rename || act.dataset.move || act.dataset.drop || act.dataset.void || act.dataset.mail);
+    try {
+      if (act.dataset.mail) { const j = await api("cert-mail", { id }); alert(j.mailed ? "ส่งอีเมลแล้ว" : "ยังไม่ได้ตั้งค่าอีเมล ระบบจึงยังไม่ส่ง"); return; }
+      if (act.dataset.void) { const reason = prompt("เหตุผลที่ยกเลิกใบประกาศ"); if (!reason) return; await api("void-cert", { id, reason }); }
+      else if (act.dataset.drop) { const reason = prompt("เหตุผลที่ถอนตัว"); if (!reason) return; await api("attendee", { id, action: "CANCEL", reason }); }
+      else if (act.dataset.move) { const toClass = prompt("เลขรุ่นปลายทาง หลักสูตรเดียวกัน"); const reason = prompt("เหตุผลที่ย้าย"); if (!toClass || !reason) return; await api("attendee", { id, action: "MOVE", toClass, reason }); }
+      else { const name = prompt("ชื่อผู้เรียนคนใหม่"); const reason = prompt("เหตุผลที่เปลี่ยนชื่อ"); if (!name || !reason) return; await api("attendee", { id, action: "NAME", name, reason }); }
+      await reload(); const c = D.classes.find(x => x.no === viewNo); if (c) openClass(c);
+    } catch (err) { dView.err(err.message); }
+    return;
+  }
   const b = e.target.closest("[data-ev]");
   if (!b) return;
   const id = +b.dataset.ev;
@@ -657,7 +757,7 @@ document.body.addEventListener("click", async e => {
   if (tr && !e.target.closest("button,a,input,select")) openClass(D.classes.find(c => c.no === tr.dataset.open));
 });
 const hide = el => { if (el) el.style.display = "none"; };
-if (!P.edit) ["bSaveClass", "bIssue", "bEval"].forEach(id => hide($(id)));
+if (!P.edit) ["bSaveClass", "bIssue", "bEval", "bEditClass", "bCancelClass", "bEvalLink"].forEach(id => hide($(id)));
 if (!P.reg) hide($("bLead"));
 try {
   await reload();

@@ -25,14 +25,18 @@ const lv = ListView($("list"), {
     { k: "amount", t: "ยอดตามใบ", type: "money" }, { k: "reason", t: "เหตุผล", wrap: true }, { k: "date", t: "วันที่เสนอ", type: "date" },
     { k: "approved", t: "วันที่อนุมัติ", type: "date" },
     { k: "status", t: "สถานะ", type: "badge", tones: ST },
-    { t: "", csv: false, sort: false, html: x => x.status === "P"
-      ? `<button class="btn sm primary" data-act="ok" data-id="${x.id}">อนุมัติ</button> <button class="btn sm danger" data-act="x" data-id="${x.id}">ยกเลิก</button>`
-      : x.status === "A" ? `<button class="btn sm danger" data-act="x" data-id="${x.id}">ถอนการอนุมัติ</button>` : "" }],
+    { t: "", csv: false, sort: false, html: x => {
+      const mgr = window.AUTH && AUTH.can("ADMIN", "SALES_MGR", "GM", "MD");
+      const mine = window.AUTH && x.by && AUTH.name === x.by;
+      return x.status === "P"
+        ? `${mgr && !mine ? `<button class="btn sm primary" data-act="ok" data-id="${x.id}">อนุมัติ</button> ` : ""}<button class="btn sm danger" data-act="x" data-id="${x.id}">ยกเลิก</button>`
+        : x.status === "A" ? `<button class="btn sm danger" data-act="x" data-id="${x.id}">ถอนการอนุมัติ</button>` : "";
+    } }],
   title: "คำขอตัดหนี้สูญ", unit: "คำขอ", sum: "amount", csvName: "Write_Off", empty: "ยังไม่มีคำขอ", sort: { k: "date", desc: true },
   actions: [{ t: "+ เสนอตัดหนี้", cls: "primary", on: () => { $("reason").value = ""; dlg.open(); } }],
 });
 async function load() {
-  const [ar, wo] = await Promise.all([api("/api/account/data"), api("/api/account/writeoff")]);
+  const [ar, wo] = await Promise.all([api("/api/account/data?open=1&lines=0"), api("/api/account/writeoff")]);
   const F = {}; ar.fields.forEach((f, i) => F[f] = i);
   const proposed = new Set(wo.rows.filter(x => x.status === "P" || x.status === "A").map(x => x.invoice));
   open = ar.rows.filter(r => r[F.Status] === "OPEN" && !proposed.has(r[F.InvoiceNo])).map(r => ({ no: r[F.InvoiceNo], name: r[F.CustomerName], amount: r[F.Amount] }));
@@ -53,5 +57,6 @@ $("list").addEventListener("click", async e => {
     await load();
   } catch (err) { alert(err.message); }
 });
+if (window.authReady) await authReady;
 load().catch(e => { $("asof").textContent = "โหลดไม่ได้: " + e.message; });
 })();

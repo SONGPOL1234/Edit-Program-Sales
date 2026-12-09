@@ -23,7 +23,9 @@ for (const f of files) {
   if (ALLOW.has(rel)) continue;
   const src = fs.readFileSync(f, "utf8");
   if (rel.endsWith(".html") && !/href="(?:[^"]*\/)?sales\.css"/.test(src)) bad.push(`${rel}: ไม่ได้ link ../shared/sales.css`);
-  if (rel.endsWith(".html") && rel !== "public/login.html" && !/src="(?:[^"]*\/)?auth\.js"/.test(src)) bad.push(`${rel}: ไม่ได้โหลด ../shared/auth.js (ทุกหน้าต้องเข้าระบบ)`);
+  /* แบบประเมินและหน้าตรวจใบประกาศเปิดจาก QR โดยผู้เรียนหรือผู้ตรวจที่ไม่ได้เข้าระบบ */
+  const publicPage = rel === "public/login.html" || rel === "modules/training/public/training/eval.html" || rel === "modules/training/public/training/cert.html";
+  if (rel.endsWith(".html") && !publicPage && !/src="(?:[^"]*\/)?auth\.js"/.test(src)) bad.push(`${rel}: ไม่ได้โหลด ../shared/auth.js (ทุกหน้าต้องเข้าระบบ)`);
   src.split("\n").forEach((line, i) => {
     const m = line.match(COLOR);
     if (m) bad.push(`${rel}:${i + 1}: ${m.join(" ")}  → ใช้ตัวแปรสีจาก sales.css เช่น var(--danger)`);

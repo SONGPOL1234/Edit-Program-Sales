@@ -169,8 +169,14 @@ h2 .note{font-weight:500;margin-left:6px}
     <div class="kpis" id="kTiles"></div>
     <section class="panel">
       <h2 id="kScoreTitle">สกอร์การ์ดแผนก</h2>
+      <p class="note" id="kHealth"></p>
       <p class="note" id="scSub"></p>
-      <p class="note">ยอดสินค้า ซ่อม และอบรมใช้ใบแจ้งหนี้ของคนนั้นเมื่อธุรกิจนั้นมีใบในช่วง ถ้ายังไม่มีใบจะใช้ยอดได้ PO หัวข้อที่ต้องจดเหตุการณ์อยู่ที่ <a href="events.html">บันทึกเหตุการณ์ KPI</a> ย้ายกลุ่มมีผลตั้งแต่วันที่เลือก คะแนนก่อนวันนั้นยังอยู่กลุ่มเดิม</p>
+      <div class="lv-quick noprint">
+        <button type="button" class="btn" id="kClose">ปิดเดือนนี้</button>
+        <button type="button" class="btn" id="kReopen">เปิดเดือน</button>
+        <a class="btn" href="settings.html">ตั้งค่า KPI</a>
+      </div>
+      <p class="note">เดือนที่ปิดแล้วแสดงผลจากวันที่ปิด และมีป้ายปิดแล้ว ยอดสินค้า ซ่อม และอบรมใช้ใบแจ้งหนี้ของคนนั้นเมื่อธุรกิจนั้นมีใบในช่วง ถ้ายังไม่มีใบจะใช้ยอดได้ PO หัวข้อที่ต้องจดเหตุการณ์อยู่ที่ <a href="events.html">บันทึกเหตุการณ์ KPI</a> ย้ายกลุ่มมีผลตั้งแต่วันที่เลือก และเปลี่ยนน้ำหนักกับเป้าของกลุ่มใหม่</p>
       <div class="gridwrap"><table class="grid" id="tSc"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
       <p class="note"><span class="badge t-success">✓</span> ถึงเป้า · <span class="badge t-warning">!</span> 80–99% ของเป้า · <span class="badge t-danger">✕</span> ต่ำกว่า 80% · – ไม่มีข้อมูล ไม่นำมาคิดคะแนน · คลิกแถวเพื่อดูรายละเอียด</p>
     </section>
@@ -182,10 +188,15 @@ h2 .note{font-weight:500;margin-left:6px}
       </section>
       <section class="panel">
         <h2 id="dTitle">รายละเอียด KPI</h2>
-        <p class="note">แถบ = ค่าจริงเทียบเป้า · คะแนน = ได้ / น้ำหนัก</p>
+        <p class="note">แถบ = ค่าจริงเทียบเป้า · คะแนน = ได้ / น้ำหนัก · คลิกแถบเพื่อดูรายการที่ถูกนับ</p>
         <div id="kDetail"></div>
+        <div id="kSource"></div>
       </section>
     </div>
+    <section class="panel" id="kPipeWrap">
+      <h2>ผลจริงกับไปป์ไลน์</h2>
+      <p class="note" id="kPipe"></p>
+    </section>
     <section class="panel">
       <h2>นิยาม KPI และแหล่งข้อมูล</h2>
       <div class="gridwrap"><table class="grid" id="tDef"><thead><tr><th>KPI</th><th>สูตร</th><th class="r">เป้า</th><th class="r">น้ำหนักกลุ่ม 1</th><th class="r">น้ำหนักกลุ่ม 2</th><th class="r">น้ำหนัก Admin กลุ่ม 1</th><th class="r">น้ำหนัก Admin กลุ่ม 2</th></tr></thead><tbody></tbody></table></div>
@@ -212,7 +223,12 @@ h2 .note{font-weight:500;margin-left:6px}
     </section>
     <section class="panel noprint">
       <h2>บันทึกค่ารายเดือน</h2>
-      <p class="note" id="vEntryNote">หัวข้อมาตรฐานคิดจากระบบทั้งแผนกและรายคน ตารางนี้ใช้กับหัวข้อที่เพิ่มเอง เว้นว่างทั้งตัวตั้งและตัวหารคือลบค่าของเดือนนั้น</p>
+      <p class="note" id="vEntryNote">หัวข้อมาตรฐานคิดจากระบบทั้งแผนกและรายคน ตารางนี้ใช้กับหัวข้อที่เพิ่มเอง เว้นว่างทั้งตัวตั้งและตัวหารคือลบค่าของเดือนนั้น เดือนที่ปิดแล้วแก้ตัวเลขไม่ได้</p>
+      <div class="lv-quick noprint">
+        <button type="button" class="btn" id="aClose">ปิดเดือนบัญชี</button>
+        <button type="button" class="btn" id="aReopen">เปิดเดือนบัญชี</button>
+        <span class="err" id="aCloseErr"></span>
+      </div>
       <div class="dash-filters">
         <div><label>เดือน</label><select id="vMonth"></select></div>
         <div><label>เดือนที่บันทึกแล้ว</label><div class="lv-quick" id="aMonths" style="margin-top:0"></div></div>

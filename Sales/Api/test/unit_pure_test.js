@@ -40,6 +40,13 @@ ok(verifyPassword('NewPass2026x', stored) === true, 'ตรวจรหัสท
 ok(verifyPassword('NewPass2026y', stored) === false, 'รหัสที่ไม่ตรงไม่ผ่าน');
 assert.ok(stored.startsWith('scrypt$'));
 
+console.log('ตรวจหัวใบก่อนบันทึก');
+const { checkSave } = require('../modules/sales/quoteSave');
+ok(thrown(() => checkSave({})) instanceof BadRequest, 'ไม่ระบุลูกค้าไม่ผ่าน');
+const saved = checkSave({ custName: 'ลูกค้าทดสอบ', amount: '100.5', st: 'WAIT', reqNo: 'RN1, RN1' });
+ok(saved.f.CustomerName === 'ลูกค้าทดสอบ' && saved.f.QuoPrice === 100.5 && saved.rns.length === 1, 'ได้ค่าหัวใบและรวมเลข RN ที่ซ้ำ');
+ok(String(thrown(() => checkSave({ custName: 'ก', st: 'PO' })).message).includes('PO'), 'ได้ PO ต้องมีเลข PO');
+
 require('../modules/sales');
 require('../modules/crm');
 ok(true, 'โหลดโมดูล sales และ crm หลังแยกไฟล์ได้');

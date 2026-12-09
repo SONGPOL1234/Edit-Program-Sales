@@ -8,66 +8,135 @@
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
 <style>
-.lead{font-size:var(--fs-md);color:var(--text);margin:0 0 12px}
-.kpi .up{color:var(--success)}
-.kpi .dn{color:var(--danger)}
-.kpi .flat{color:var(--muted)}
-.watch{display:grid;gap:8px;margin-bottom:14px}
-.watch a,.watch .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--k,var(--warning));border-radius:var(--r-lg);text-decoration:none;color:inherit}
-.watch .t{font-weight:600}
-.watch .d{color:var(--text-2);font-size:var(--fs-sm);text-align:right}
-body.present #detail,body.present .doors{display:none}
-body.present .kpi .v{font-size:calc(var(--fs-xl) * 1.6)}
-@media (max-width:800px){
-  .watch a,.watch .row{flex-direction:column;align-items:flex-start}
-  .watch .d{text-align:left}
-}
+main{max-width:1400px}
+.status{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.status b{font-size:var(--fs-md)}
+.status a.badge{text-decoration:none}
+.status .load{margin-left:auto;font-size:var(--fs-sm);color:var(--danger)}
+.ov{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.ov .left{flex:999 1 600px;min-width:0}
+.ov .right{flex:1 1 360px;min-width:0}
+.sec-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-bottom:10px}
+.sec-h h2{margin:0;font-size:var(--fs-lg);color:var(--brand)}
+.sec-h span{font-size:var(--fs-sm);color:var(--muted)}
+.sec-h .end{margin-left:auto;color:var(--text)}
+.kpis.tight{margin-bottom:0}
+.kpi .v small{font-size:var(--fs-md);color:var(--muted);font-weight:500}
+.fees td.bar{width:28%}
+.fees .meter.wide{margin:0}
+.fees a{font-weight:600;text-decoration:none}
+.links{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:var(--fs-sm);color:var(--muted);margin:0 2px 12px}
+#customRange{display:none;gap:6px;align-items:center}
+#customRange.show{display:flex}
+#cmInfo{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;background:var(--bg);border-radius:var(--r);padding:10px 12px;font-size:var(--fs-sm);margin:10px 0}
+#cmInfo span:nth-child(odd){color:var(--muted)}
+/* โหมดนำเสนอ : จอห้องประชุม */
+body.present #tabs,body.present .status .load,body.present #teamSec,body.present .links,body.present .inbox .ihead .pills,body.present .inbox .ibar,body.present #inboxN,body.present [data-level="warn"]{display:none}
+body.present main{max-width:none;padding:24px 32px}
+body.present .kpi .v{font-size:calc(var(--fs-num) * 1.5)}
+body.present .kpi .l,body.present .kpi .s{font-size:var(--fs-md)}
+body.present .fees{font-size:var(--fs-lg)}
+body.present .inbox .item .b b{font-size:var(--fs-lg)}
+body.present .inbox .item .n{font-size:calc(var(--fs-xl) * 1.5)}
 @media print{
-  .noprint,#detail,.doors{display:none !important}
+  #tabs,.status .load,.inbox .ibar,.pills{display:none !important}
 }
 </style>
 </head>
 <body>
 <header>
   <h1>สรุปผู้บริหาร</h1>
-  <span class="nav"><a href="../home/">เมนู</a> · <a href="weekly.html">สรุปรายสัปดาห์</a> · <a href="../admin/audit.html">บันทึกการกระทำ</a></span>
-  <button type="button" class="btn noprint" id="btnShow">นำเสนอ</button>
-  <button type="button" class="btn primary noprint" id="btnRun">ตรวจตอนนี้</button>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="../admin/audit.html">บันทึกการกระทำ</a></span>
+  <div class="seg noprint" id="period" role="group" aria-label="ช่วงเวลา">
+    <button type="button" data-p="month">เดือนนี้</button>
+    <button type="button" data-p="year">ปีนี้</button>
+    <button type="button" data-p="custom">กำหนดเอง…</button>
+  </div>
+  <span id="customRange" class="noprint">
+    <label>ตั้งแต่ <input type="date" id="pFrom"></label>
+    <label>ถึง <input type="date" id="pTo"></label>
+    <button type="button" class="btn sm" id="pApply">ใช้ช่วงนี้</button>
+  </span>
   <span class="asof" id="asof">กำลังจัดสรุป…</span>
+  <button type="button" class="btn ondark noprint" id="btnShow" title="เต็มจอ อัปเดตเองทุก 5 นาที">นำเสนอ</button>
 </header>
 <main>
-  <div class="lv-quick" id="period" style="margin-bottom:10px">
-    <button type="button" class="btn" data-p="month">เดือนนี้</button>
-    <button type="button" class="btn on" data-p="year">ปีนี้</button>
-  </div>
-  <p class="lead" id="lead">กำลังจัดสรุป…</p>
-  <div class="kpis" id="brief"></div>
-  <h2 id="scoreHead">คะแนนขาย</h2>
-  <div class="kpis" id="groups"></div>
-  <h2 id="feeHead">ยอดได้ PO</h2>
-  <div class="kpis" id="fees"></div>
-  <h2>เรื่องที่ต้องทำ</h2>
-  <div id="watch"></div>
-  <h2 class="doors">ทางไปรายละเอียด</h2>
-  <div class="cards doors">
-    <a class="card" href="../kpi/dashboard.html"><b>แดชบอร์ดขาย</b><span>ดูรวม หรือแยก Calibration Fee, Product Sale, Repair Fee, Training Fee และ Rental</span></a>
-    <a class="card" href="../kpi/dashboard.html?v=kpi"><b>KPI sales</b><span>สกอร์การ์ดรายแผนกและรายคน</span></a>
-    <a class="card" href="../kpi/dashboard.html?v=acc"><b>KPI account</b><span>สกอร์การ์ดลูกหนี้รายแผนกและรายคน</span></a>
-    <a class="card" href="../kpi/events.html"><b>บันทึกเหตุการณ์ KPI</b><span>Walk-in ประชุม ส่งข้อมูล อุปกรณ์ On-site การอบรม และคืนสินค้า</span></a>
-    <a class="card" href="../finance/menu.html"><b>finance</b><span>ลูกหนี้ รับเงิน เจ้าหนี้ งบประมาณ และกระทบยอดธนาคาร</span></a>
-    <a class="card" href="../repair/"><b>repair</b><span>งานซ่อม คิวช่าง และเครื่องที่รออะไหล่</span></a>
-    <a class="card" href="../procurement/"><b>procurement</b><span>ใบสั่งที่เลยกำหนด และลูกค้าที่ของยังไม่พอส่ง</span></a>
-    <a class="card" href="../training/menu.html"><b>training</b><span>รุ่นอบรมและรายการที่จบแล้วยังเก็บเงินไม่ครบ</span></a>
-  </div>
-  <div id="detail">
-    <h2>ผลการตรวจทั้งหมด</h2>
+  <nav class="utabs" id="tabs" aria-label="แท็บ">
+    <button type="button" data-t="ov">ภาพรวม</button>
+    <button type="button" data-t="health">สุขภาพระบบ <span class="badge t-danger" id="healthN" hidden></span></button>
+    <button type="button" data-t="week">สรุปรายสัปดาห์</button>
+    <button type="button" data-t="hist">ประวัติการตรวจ</button>
+  </nav>
+
+  <section id="ov">
+    <div class="panel status" id="status"><b>กำลังจัดสรุป…</b></div>
+    <div class="ov">
+      <div class="left">
+        <section class="panel">
+          <div class="sec-h"><h2>เงิน</h2><span id="moneyNote"></span></div>
+          <div class="kpis tight" id="money"></div>
+        </section>
+        <section class="panel">
+          <div class="sec-h"><h2>ขาย</h2><span id="salesNote"></span><span class="end" id="salesRate"></span></div>
+          <div id="fees"></div>
+        </section>
+        <section class="panel" id="teamSec">
+          <div class="sec-h"><h2>คะแนนทีม</h2><span id="teamNote"></span></div>
+          <div class="kpis tight" id="groups"></div>
+        </section>
+        <nav class="links noprint" aria-label="ทางลัด">
+          <span>ดูรายละเอียด:</span>
+          <a href="../kpi/dashboard.html">แดชบอร์ดขาย</a>
+          <a href="../kpi/dashboard.html?v=kpi">KPI sales</a>
+          <a href="../kpi/dashboard.html?v=acc">KPI account</a>
+          <a href="../kpi/events.html">บันทึกเหตุการณ์ KPI</a>
+          <a href="../finance/menu.html">finance</a>
+          <a href="../repair/">repair</a>
+          <a href="../procurement/">procurement</a>
+          <a href="../training/menu.html">training</a>
+        </nav>
+      </div>
+      <aside class="right">
+        <div class="inbox" id="inbox">
+          <div class="ihead">
+            <div class="sec-h" style="margin:0"><h2>เรื่องที่ต้องทำ</h2><span id="inboxN"></span></div>
+            <div class="pills" id="deptPills" role="group" aria-label="กรองตามฝ่าย"></div>
+          </div>
+          <div id="items"><p class="empty">กำลังโหลด…</p></div>
+          <div id="closeBar"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="health" hidden>
     <div id="list"></div>
     <p class="note">สำหรับผู้จัดการฝ่ายขาย ใบค้างมีได้ตามปกติ หนี้เกินกำหนดหรือลูกค้าที่หนี้เกินวงเงินจะขึ้นว่าต้องดู นิยามเดียวกับหน้ารับชำระ กดตรวจตอนนี้เพื่อบันทึกผลหนึ่งครั้ง เก็บประวัติ 90 วัน</p>
-    <h2>ประวัติการตรวจ</h2>
-    <div id="hist"></div>
-  </div>
+  </section>
+
+  <section id="week" hidden>
+    <div class="toolbar"><b>สรุปรายสัปดาห์</b><span class="count" id="weekAsof"></span><span class="sp"></span><button type="button" class="btn noprint" id="weekPrint">พิมพ์ / PDF</button></div>
+    <div class="kpis" id="weekKpis"></div>
+    <div id="weekLate"></div>
+    <p class="note">ส่งอีเมลทุกเช้าวันจันทร์ได้ด้วยงาน <code>Sales - Weekly Report</code> ใน Register-SalesJobs.ps1 ต้องตั้ง SMTP หรือ LINE ก่อน</p>
+  </section>
+
+  <section id="hist" hidden><div id="histList"></div></section>
+
   <p class="err" id="err"></p>
 </main>
+
+<div class="mback" id="dlgClose">
+  <div class="mbox" style="max-width:480px" role="dialog" aria-labelledby="cmTitle">
+    <div class="mhead"><h3 id="cmTitle">ปิดผล KPI</h3><button type="button" class="btn x" data-close aria-label="ปิดหน้าต่าง">✕</button></div>
+    <div class="mcont">
+      <p style="margin:0">ระบบจะบันทึกคะแนน KPI ของเดือนก่อนไว้ ตัวเลขเดือนนั้นจะไม่เปลี่ยนตามข้อมูลที่ซิงก์เข้ามาภายหลัง</p>
+      <div id="cmInfo"></div>
+      <p class="note" style="margin:0">ปิดซ้ำได้ถ้าตัวเลขเปลี่ยน ทุกครั้งถูกเก็บในบันทึกการกระทำ</p>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button type="button" class="btn" data-close>ยกเลิก</button><button type="button" class="btn primary" id="cmGo">ปิดผล</button></div>
+  </div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

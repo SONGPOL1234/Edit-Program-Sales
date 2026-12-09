@@ -101,7 +101,21 @@ async function cols(p, table) {
     const q1 = r.body.no;
     ok(r.status === 200 && /^QN\d{5}\/\d\d$/.test(q1), 'สร้างใบใหม่ได้เลข QN', r.body);
     let d = await doc(q1);
-    ok(d.st === 'DRAFT' && d.lines.length === 2 && d.amount === 1800 + 500 - 100, 'ใบร่าง 2 บรรทัด ยอด = รวม - ส่วนลดพิเศษ', { st: d.st, amount: d.amount });
+    ok(d.st === 'DRAFT' && d.lines.length === 2 && d.amount === 1800 + 500 - 100 && d.specialMode === 'baht', 'ใบร่าง 2 บรรทัด ยอด = รวม - ส่วนลดพิเศษ', { st: d.st, amount: d.amount, mode: d.specialMode });
+    const sameLines = () => [line({ ln: d.lines[0].ln, desc: 'A', up: 1000, qty: 2, disc: 10 }), line({ ln: d.lines[1].ln, desc: 'B', up: 500 })];
+    r = await call('doc', { no: q1, h: Object.assign({}, H, { specialMode: 'pct', specialPct: 10 }), lines: sameLines(), cost: cost0, costNew: true });
+    d = await doc(q1);
+    ok(r.status === 200 && d.specialMode === 'pct' && d.specialPct === 10 && d.special === 230 && d.amount === 2070, 'ส่วนลดทั้งใบ 10%', { mode: d.specialMode, pct: d.specialPct, special: d.special, amount: d.amount });
+    r = await call('doc', { no: q1, h: Object.assign({}, H, { specialMode: 'pct', specialPct: 150 }), lines: sameLines() });
+    ok(r.status === 400, 'ส่วนลดทั้งใบเกิน 100% ถูกปฏิเสธ', r.body);
+    r = await call('doc', { no: q1, h: Object.assign({}, H, { special: 999999 }), lines: sameLines() });
+    ok(r.status === 400, 'ส่วนลดทั้งใบเกินยอดถูกปฏิเสธ', r.body);
+    r = await call('doc', { no: q1, h: H, lines: sameLines(), cost: cost0, costNew: true });
+    d = await doc(q1);
+    ok(r.status === 200 && d.specialMode === 'baht' && d.amount === 2200, 'กลับไปส่วนลดทั้งใบเป็นบาท', { mode: d.specialMode, amount: d.amount });
+    r = await call('doc', { no: q1, h: H, lines: [line({ ln: d.lines[0].ln, desc: 'A', up: 1000, qty: 2, disc: 10, custId: 'C99999' }), line({ ln: d.lines[1].ln, desc: 'B', up: 500 })], cost: cost0, costNew: true });
+    d = await doc(q1);
+    ok(r.status === 200 && d.lines[0].custId === 'C99999' && d.lines[1].custId === '', 'Customer ID รายบรรทัด คนละรหัสกับหัวใบ', d.lines.map(l => l.custId));
     ok(d.hasCost === false, 'ไม่กรอกต้นทุน = ไม่สร้างแถว Qt_CostDetail');
     ok(d.contact === 'Khun Test (081-000-0000)' && d.addr === 'Addr' && d.credit === 'Credit', 'ผู้ติดต่อ / ที่อยู่ / Credit กลับมาครบ', { c: d.contact, a: d.addr, cr: d.credit });
 
@@ -253,8 +267,14 @@ async function cols(p, table) {
     ok(r.status === 200 && r.body.cid === cid, 'GET customer', r.body.name);
     r = await call('catalog?desc=a');
     ok(r.status === 200 && Array.isArray(r.body), 'GET catalog', r.body.length);
+    /* ช่องค้นหาเดียว q : ตรงกับชื่อเครื่อง รุ่น หรือยี่ห้อ */
+    if (r.body.length) {
+      const c = r.body.find(x => x.model && x.model !== '-') || r.body[0], key = (c.model && c.model !== '-' ? c.model : c.desc).slice(0, 6);
+      const rq = await call('catalog?q=' + encodeURIComponent(key));
+      ok(rq.status === 200 && rq.body.some(x => [x.desc, x.model, x.manuf].some(v => String(v || '').toLowerCase().includes(key.toLowerCase()))), 'GET catalog?q= ค้นได้ทั้งชื่อ รุ่น ยี่ห้อ', key);
+    }
     r = await call('price-history?model=' + encodeURIComponent(cand[0].model || 'X'));
-    ok(r.status === 200 && Array.isArray(r.body.rows), 'GET price-history', r.body.rows && r.body.rows.length);
+    ok(r.status === 200 && Array.isArray(r.body.rows) && r.body.rows.every(x => typeof x.disc === 'number' && typeof x.up === 'number'), 'GET price-history มีส่วนลดรายการ', r.body.rows && r.body.rows.length);
 
     console.log('แบบฟอร์มใบเสนอราคา');
     const F0 = (await call('form')).body;

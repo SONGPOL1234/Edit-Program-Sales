@@ -45,6 +45,9 @@ function open(x) {
   $("pDue").value = x.due || "";
   $("pPaid").value = x.paid || (x.isPaid ? "" : today);
   $("pRef").value = x.ref || "";
+  $("pAmt").value = "";
+  $("pPart").value = "";
+  $("pWhy").value = "";
   dlg.open();
 }
 async function load() {
@@ -56,7 +59,10 @@ async function load() {
 }
 $("bSave").onclick = async () => {
   try {
-    await api("/api/account/payable", { id: cur.id, invoice: $("pInv").value, due: $("pDue").value, paid: $("pPaid").value, ref: $("pRef").value });
+    const body = { id: cur.id, invoice: $("pInv").value, due: $("pDue").value, paid: $("pPaid").value, ref: $("pRef").value, reason: $("pWhy").value };
+    if ($("pAmt").value !== "") body.amount = +$("pAmt").value;
+    if ($("pPart").value !== "") body.pay = +$("pPart").value;
+    await api("/api/account/payable", body);
     dlg.close(); await load();
   } catch (e) { dlg.err(e.message); }
 };

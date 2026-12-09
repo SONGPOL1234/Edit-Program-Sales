@@ -3,7 +3,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const LV = window.ListView, esc = LV.esc, num = LV.num;
-const CAT = { RESULT: "ผลลัพธ์", CUSTOMER: "ลูกค้า", PROCESS: "กระบวนการ", ACTIVITY: "วินัย", QUALITY: "คุณภาพ" };
+const CAT = { FINANCE: "การเงิน", CUSTOMER: "ลูกค้า", PROCESS: "กระบวนการ", LEARN: "เรียนรู้", RESULT: "การเงิน", ACTIVITY: "กระบวนการ", QUALITY: "กระบวนการ" };
+const BAND = { FINANCE: 40, CUSTOMER: 25, PROCESS: 20, LEARN: 15 };
+const PERSPECTIVE = ["FINANCE", "CUSTOMER", "PROCESS", "LEARN"];
 const MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const GRADE = { A: "success", B: "info", C: "warning", D: "danger" };
 const GROUP = {
@@ -11,12 +13,6 @@ const GROUP = {
   G2: "Sales กลุ่ม 2 · Product Sale, Repair Fee, Training Fee",
   AD: "Admin · กลุ่ม 1",
   A2: "Admin · กลุ่ม 2",
-};
-const HEAD = {
-  G1: [["WIN_RATE", "อัตราได้ PO"], ["NEW_CUST", "ลูกค้าใหม่"], ["RECALL", "Recall"], ["RETAIN", "รักษาลูกค้า"]],
-  G2: [["RV_PROD", "Product Sale"], ["RV_REP", "Repair Fee"], ["RV_TRN", "Training Fee"], ["CSAT", "ความพึงพอใจ"]],
-  AD: [["AD_ORDER", "คำสั่งซื้อ"], ["REVIEW_OK", "ความถูกต้องใบ"], ["AD_GEAR", "อุปกรณ์ Walk-in"], ["AD_MEET", "เอกสารประชุม"]],
-  A2: [["AD_ORDER", "คำสั่งซื้อ"], ["REVIEW_OK", "ความถูกต้องใบ"], ["AD_GEAR", "อุปกรณ์ Walk-in"], ["AD_MEET", "เอกสารประชุม"]],
 };
 let pack = null, group = "G1";
 
@@ -131,10 +127,7 @@ function linesOf(sale) {
 function kpis() {
   const seen = new Map();
   (pack.lines || []).filter(x => x.group === group && x.weight > 0).forEach(x => { if (!seen.has(x.code)) seen.set(x.code, x); });
-  const list = [...seen.values()];
-  const prefer = group === "G2" ? ["RV_PROD", "RV_REP", "RV_TRN", "CSAT", "REVIEW_OK", "COMPLAINT", "RTN_RATE", "AD_TRAIN"] : null;
-  if (!prefer) return list.sort((a, b) => a.sort - b.sort);
-  return list.sort((a, b) => prefer.indexOf(a.code) - prefer.indexOf(b.code));
+  return [...seen.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "th"));
 }
 function tile(l, v, s, tone) {
   return `<div class="kpi" style="--k:var(--${tone})"><div class="l"><i class="dot" style="--c:var(--${tone})"></i>${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -144,16 +137,26 @@ function tileVal(line) {
   if (!line || line.actual == null) return "–";
   return line.unit === "%" ? line.actual.toFixed(0) + "%" : num(Math.round(line.actual * 10) / 10);
 }
+function lineHtml(x) {
+  const r = ratioOf(x);
+  const w = r == null ? 0 : Math.min(100, r * 100);
+  const tone = r == null ? "neutral" : r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
+  const got = x.score != null ? x.score : earned(x);
+  const prior = (pack.prior || []).find(p => p.code === x.code && p.sale === scopeName());
+  const priorTxt = prior && prior.actual != null ? ` · ปีก่อน ${prior.actual}` : "";
+  return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : x.target} ${esc(x.unit)}${priorTxt}</small></span>
+    <div class="stack" style="width:100%"><i style="width:${w}%;--c:var(--${tone})"></i></div>
+    <span class="n">${got == null ? "–" : got.toFixed(1)} / ${x.weight || 0}</span></div>`;
+}
 function showDetail(lines, summary) {
-  $("kDetail").innerHTML = lines.map(x => {
-    const r = ratioOf(x);
-    const w = r == null ? 0 : Math.min(100, r * 100);
-    const tone = r == null ? "neutral" : r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
-    const got = x.score != null ? x.score : earned(x);
-    return `<div class="hb"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : x.target} ${esc(x.unit)}</small></span>
-      <div class="stack" style="width:100%"><i style="width:${w}%;--c:var(--${tone})"></i></div>
-      <span class="n">${got == null ? "–" : got.toFixed(1)} / ${x.weight || 0}</span></div>`;
-  }).join("") || `<p class="note">ยังไม่มีหัวข้อ</p>`;
+  const blocks = PERSPECTIVE.map(cat => {
+    const xs = lines.filter(x => x.cat === cat);
+    if (!xs.length) return "";
+    const tot = totalOf(xs);
+    const score = tot.score == null ? "–" : tot.score.toFixed(1);
+    return `<p class="note"><b>${CAT[cat]}</b> · ${score} จากน้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)} · กรอบ ${BAND[cat]}</p>` + xs.map(lineHtml).join("");
+  }).join("");
+  $("kDetail").innerHTML = blocks || `<p class="note">ยังไม่มีหัวข้อ</p>`;
   if (summary) $("kDetail").insertAdjacentHTML("beforeend", `<p class="note">${summary}</p>`);
 }
 
@@ -167,15 +170,14 @@ function render() {
   const deptLines = ks.map(k => rollup(k.code, deptPeople)).filter(Boolean);
   const dept = totalOf(deptLines);
   const gName = GROUP[group] || group;
-  const head = HEAD[group] || HEAD.G1;
   const focusLines = person ? linesOf(person.sale) : deptLines;
   const focus = person ? { score: person.score, weight: person.weight, grade: person.grade } : dept;
   $("kScoreTitle").textContent = person ? "สกอร์การ์ดของ " + person.sale : "สกอร์การ์ดแผนก · " + gName;
   $("kTiles").innerHTML = [
     tile(person ? "ผลของคนนี้" : "ผลของแผนก", focus.score == null ? "–" : Number(focus.score).toFixed(0), `เกรด ${focus.grade || "–"} · ${gName} · น้ำหนัก ${Math.round(focus.weight || 0)}`, focus.grade ? GRADE[focus.grade] : "brand"),
-    ...head.map(([code, name]) => {
-      const line = focusLines.find(x => x.code === code);
-      return tile(name, tileVal(line), line && line.actual != null ? (person ? "ของคนนี้" : "รวมทั้งกลุ่ม") : "ยังไม่มีข้อมูล", "info");
+    ...PERSPECTIVE.map(cat => {
+      const tot = totalOf(focusLines.filter(x => x.cat === cat));
+      return tile(CAT[cat], tot.score == null ? "–" : tot.score.toFixed(0), `กรอบ ${BAND[cat]} · น้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)}`, "info");
     }),
   ].join("");
   const deptPct = dept.score == null ? "" : " " + dept.score.toFixed(0);
@@ -194,7 +196,7 @@ function render() {
     tb.tFoot.innerHTML = `<tr><td>แผนก</td>${ks.map(k => `<td class="r">${mark(footMap.get(k.code))}</td>`).join("")}<td class="r"><b>${dept.score == null ? "–" : dept.score.toFixed(0)}</b></td><td>${gradeHtml(dept.grade)}</td></tr>`;
   } else tb.tFoot.innerHTML = "";
   const srcNote = group === "AD" || group === "A2" ? " · หัวข้อที่ระบบยังไม่มีตัวเลขไม่นำมาคิดคะแนน" : (team.length && team.length < rows.length ? " · แถวแผนกไม่รวมชื่อทดสอบ" : "");
-  $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · แถวแผนกคือตัวเลขรวมของ ${gName}${srcNote} · เกรดเมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
+  $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · Balanced Scorecard การเงิน 40 · ลูกค้า 25 · กระบวนการ 20 · เรียนรู้ 15 · แถวแผนกคือตัวเลขรวมของ ${gName}${srcNote} · เกรดเมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
 
   const ranked = rows.slice().sort((a, b) => (b.score || -1) - (a.score || -1));
   $("kRank").innerHTML = ranked.map(p => `<div class="hb" data-s="${esc(p.sale)}" style="cursor:pointer"><span title="${esc(p.sale)}">${esc(p.sale)}</span>
@@ -219,6 +221,7 @@ function render() {
   const defs = [...shown.values()].sort((a, b) => a.sort - b.sort);
   $("tDef").tBodies[0].innerHTML = defs.map(d => `<tr><td><span class="badge t-neutral">${esc(CAT[d.cat] || d.cat)}</span> ${esc(d.name)}</td><td class="wrap">${esc(formula.get(d.code) || "")}</td><td class="r">${d.target == null ? "" : d.target + " " + d.unit}</td><td class="r">${d.w1}</td><td class="r">${d.w2}</td><td class="r">${d.wA}</td><td class="r">${d.wA2}</td></tr>`).join("")
     || `<tr><td colspan="7" class="note">ไม่มีนิยาม</td></tr>`;
+  showPipe().catch(() => {});
 }
 
 async function loadMoves() {
@@ -239,9 +242,13 @@ async function moveSale() {
   if (!from) { $("kErr").textContent = "ระบุวันที่มีผล"; return; }
   if (opt && opt.dataset.g === groupCode) { $("kErr").textContent = "ชื่อนี้อยู่กลุ่มนี้อยู่แล้ว"; return; }
   const label = GROUP[groupCode] || groupCode;
-  if (!confirm(`ย้าย ${sale} ไป ${label} ตั้งแต่วันที่ ${from} คะแนนก่อนวันนี้ยังอยู่กลุ่มเดิม`)) return;
+  const pre = await fetch("/api/kpi/sale-group?" + new URLSearchParams({ sale, group: groupCode, from }));
+  const impact = await pre.json().catch(() => ({}));
+  const changed = (impact.impact && impact.impact.weights || []).slice(0, 6).map(w => `${w.code} ${w.old == null ? "–" : w.old} → ${w.next == null ? "–" : w.next}`).join("\n");
+  const reason = prompt(`ย้าย ${sale} ไป ${label} ตั้งแต่วันที่ ${window.fmtDate(from)}\nเป้าและน้ำหนักของกลุ่มใหม่มีผลตั้งแต่วันนี้\n${changed}\n\nเหตุผล`);
+  if (!reason || !reason.trim()) return;
   $("kErr").textContent = "";
-  const r = await fetch("/api/kpi/sale-group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sale, group: groupCode, from }) });
+  const r = await fetch("/api/kpi/sale-group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sale, group: groupCode, from, reason: reason.trim() }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "ย้ายกลุ่มไม่ได้");
   await loadMoves();
@@ -255,6 +262,10 @@ async function load() {
   if (!r.ok) throw new Error(j.error || r.status);
   if (j.allowed === false) throw new Error(j.error || "ไม่มีสิทธิ์ดู KPI ของเซลล์");
   pack = j;
+  const locked = (j.closedMonths || []).map(m => m.month + "/" + m.year).join(", ");
+  $("scSub").innerHTML = j.closed
+    ? `<span class="badge t-neutral">ปิดแล้ว</span> ผลนี้มาจากวันที่ปิด${j.closedBy ? " โดย " + esc(j.closedBy) : ""} ไม่เปลี่ยนตามการแก้ใบย้อนหลัง`
+    : (locked ? `เดือนที่ปิดแล้วในช่วงนี้: ${esc(locked)} เลือกเดือนนั้นทีละเดือนเพื่อดูผลที่ปิด` : "เดือนนี้ยังเปิดอยู่ ตัวเลขคำนวณจากข้อมูลปัจจุบัน");
   const sales = [...new Set((j.people || []).filter(p => p.group === group).map(p => p.sale))].sort((a, b) => a.localeCompare(b, "th"));
   const keep = $("kSale").value;
   $("kSale").innerHTML = `<option value="">แผนก</option>` + sales.map(s => `<option>${esc(s)}</option>`).join("");
@@ -269,7 +280,7 @@ function init() {
   const months = MONTH.map((name, i) => `<option value="${i + 1}">${name}</option>`).join("");
   $("kM1").innerHTML = months;
   $("kM2").innerHTML = months;
-  $("kM1").value = "1";
+  $("kM1").value = String(now.getMonth() + 1);
   $("kM2").value = String(now.getMonth() + 1);
   const q = new URLSearchParams(location.search);
   const g = q.get("g");
@@ -304,6 +315,53 @@ function init() {
   };
   $("tSc").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-s]"); if (!tr) return; $("kSale").value = tr.dataset.s; render(); };
   $("kRank").onclick = e => { const row = e.target.closest("[data-s]"); if (!row) return; $("kSale").value = row.dataset.s; render(); };
+  $("kDetail").onclick = e => {
+    const row = e.target.closest("[data-code]"); if (!row || !scopeName()) return;
+    const { from, to } = range();
+    fetch("/api/kpi/scorecard/source?" + new URLSearchParams({ code: row.dataset.code, sale: scopeName(), from, to }))
+      .then(r => r.json())
+      .then(j => {
+        const lines = (j.rows || []).map(x => `<div>${esc(x.at || "")} ${esc(x.kind || "")} ${esc(x.ref || "")} ${esc(x.who || "")} ${esc(x.note || "")}</div>`).join("");
+        $("kSource").innerHTML = `<p class="note">${esc(j.note || "รายการที่ถูกนับ")}</p>` + (lines || `<p class="note">ไม่มีรายการในช่วงนี้</p>`);
+      })
+      .catch(err => { $("kSource").textContent = err.message; });
+  };
+  $("kSale").addEventListener("change", () => showPipe());
+  $("kClose").onclick = () => closeMonth(false).catch(err => { $("kErr").textContent = err.message; });
+  $("kReopen").onclick = () => closeMonth(true).catch(err => { $("kErr").textContent = err.message; });
+  health().catch(() => {});
+}
+async function showPipe() {
+  const sale = scopeName();
+  if (!sale) { $("kPipe").textContent = "เลือกคนเพื่อดูผลจริง ไปป์ไลน์ และเป้าของเดือนถัดไป"; return; }
+  const r = await fetch("/api/kpi/pipeline?sale=" + encodeURIComponent(sale));
+  const j = await r.json();
+  if (!r.ok) { $("kPipe").textContent = j.error || "โหลดไปป์ไลน์ไม่ได้"; return; }
+  $("kPipe").textContent = (j.rows || []).map(x => `${x.month} เป้า ${num(x.target)} ได้แล้ว ${num(x.won)} คาดการณ์ ${num(x.forecast)} ยังขาด ${num(x.gap)}`).join(" · ") || "ยังไม่มีเป้าหรือไปป์ไลน์ของคนนี้";
+}
+async function closeMonth(reopen) {
+  if (+$("kM1").value !== +$("kM2").value) throw new Error("ปิดหรือเปิดได้ทีละเดือน");
+  const reason = reopen ? prompt("เหตุผลที่เปิดเดือน") : "";
+  if (reopen && (!reason || !reason.trim())) return;
+  if (!reopen && !confirm("ปิดผลของเดือนนี้ หลังจากนั้นตัวเลขจะไม่เปลี่ยนจนกว่าจะเปิดใหม่")) return;
+  const r = await fetch(reopen ? "/api/kpi/month-reopen" : "/api/kpi/month-close", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ year: +$("kYear").value, month: +$("kM1").value, reason: reason && reason.trim() }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  await load();
+}
+async function health() {
+  const r = await fetch("/api/kpi/health?year=" + $("kYear").value + "&month=" + $("kM1").value);
+  const j = await r.json();
+  if (!r.ok) return;
+  const badJob = (j.jobs || []).filter(x => x.result === "ERROR").map(x => x.job + " ล้มเหลว");
+  const odd = (j.anomalies || []).map(x => x.sale + " กิจกรรมช่วงปลายเดือน " + x.late + " รายการ");
+  const high = (j.checks || []).filter(x => x.level === "HIGH").length;
+  const bits = [...badJob, ...odd];
+  if (high) bits.push("ข้อมูลที่ควรแก้ " + high + " รายการ");
+  $("kHealth").textContent = bits.length ? bits.join(" · ") : "";
 }
 
 window.loadScorecard = function () {

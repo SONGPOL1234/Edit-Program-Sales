@@ -11,7 +11,7 @@ const repair = require('./modules/repair');
 const procurement = require('./modules/procurement');
 const ops = require('./modules/ops');
 const kpi = require('./modules/kpi');
-const { BadRequest } = require('./routes/util');
+const { BadRequest, wrap } = require('./routes/util');
 const { Forbidden } = require('./modules/crm/scope');
 const auth = require('./routes/auth');
 const { homeDesk } = require('./public/home/desk');
@@ -49,7 +49,7 @@ app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
 /* ใบเสนอราคา : บันทึกได้เฉพาะ Sale และผู้จัดการ (ใบของลูกค้าคนอื่นตรวจใน quotation.js)  ทบทวนสัญญา / ใบไม่ตรงสัญญา ให้เจ้าหน้าที่ด้วย  ตัดสินอนุมัติ = ผู้จัดการ */
 app.post(['/api/quotation/save', '/api/quotation/status', '/api/quotation/followup', '/api/quotation/from-recall', '/api/quotation/import-recall-drafts',
   '/api/quotation/doc', '/api/quotation/lines', '/api/quotation/revision', '/api/quotation/copy', '/api/quotation/delete', '/api/quotation/file',
-  '/api/quotation/approve-request', '/api/quotation/expire'], auth.need('SALE', ...auth.MANAGERS));
+  '/api/quotation/approve-request', '/api/quotation/expire', '/api/quotation/send', '/api/quotation/renew'], auth.need('SALE', ...auth.MANAGERS));
 app.post(['/api/quotation/review', '/api/quotation/discrepancy', '/api/quotation/discrepancy-close'], auth.need('SALE', 'STAFF', ...auth.MANAGERS));
 app.post('/api/quotation/approve', auth.need(...auth.MANAGERS));
 app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));
@@ -62,11 +62,13 @@ app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 /* เปลี่ยนนิติบุคคล (รวมถึงโอนหนี้ค้างไปรหัสใหม่) : บัญชีและผู้จัดการ */
 app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
+app.post(['/api/account/writeoff-approve', '/api/account/expense-approve'], auth.need(...auth.MANAGERS));
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', sales.api);
 /* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
-app.use('/api/sales-quotation', deprecate('/api/sales'));   /* เลิกใช้ 30 มิ.ย. 2027 */
-app.use(['/api/sales', '/api/sales-quotation'], require('./modules/crm/scope').onlyAll, sales.paths);   /* /api/sales-quotation = ชื่อเดิม */
+/* /api/sales และชื่อเดิมไม่มีหน้าจอเรียก เลิกใช้ 30 มิ.ย. 2027 คู่กับเส้นทางเดิมอื่น */
+app.use(['/api/sales', '/api/sales-quotation'], deprecate('/quotation/'));
+app.use(['/api/sales', '/api/sales-quotation'], require('./modules/crm/scope').onlyAll, sales.paths);
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
 app.use('/api/product', procurement.legacy);
@@ -84,8 +86,10 @@ app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
 app.use('/api/notify', notify.router);
 app.use('/api/audit', auth.need(...auth.MANAGERS), audit.router);
+/* Sale เห็นสกอร์การ์ดของตัวเองได้ ที่เหลือของ /api/kpi ยังเป็นของผู้จัดการ */
+app.get('/api/kpi/mine', auth.need('SALE', ...auth.MANAGERS), wrap(kpi.mine));
 app.use('/api/kpi', auth.need(...auth.MANAGERS), kpi.api);
-/* ที่อยู่เดิมของสกอร์การ์ดยังชี้มาที่โมดูล kpi */
+/* ที่อยู่เดิมของสกอร์การ์ดยังชี้มาที่โมดูล kpi ไม่ได้ย้ายออก */
 app.use('/api/ops', auth.need(...auth.MANAGERS), kpi.api);
 app.use('/api/ops', auth.need(...auth.MANAGERS), ops.api);
 app.get('/ops/dashboard.html', deprecate('/kpi/dashboard.html'), (req, res) => {

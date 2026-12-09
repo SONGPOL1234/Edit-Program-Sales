@@ -6,41 +6,10 @@
 <title>สรุปรายสัปดาห์</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
-<style>@media print { .noprint { display: none } }</style>
+<!-- สรุปรายสัปดาห์ย้ายไปเป็นแท็บในหน้าสรุปผู้บริหาร ที่อยู่เดิมยังใช้ได้ -->
+<script>location.replace("./#week");</script>
 </head>
 <body>
-<header>
-  <h1>สรุปรายสัปดาห์</h1>
-  <span class="nav"><a href="../home/">เมนู</a> · <a href="./">เฝ้าระบบ</a></span>
-  <span class="asof" id="asof"></span>
-</header>
-<main>
-  <p class="noprint"><button class="btn" onclick="print()">พิมพ์หรือบันทึกเป็น PDF</button></p>
-  <div class="kpis" id="kpis"></div>
-  <div class="panel"><h2>ใบเกินกำหนดยอดสูง</h2><div id="late"></div></div>
-  <p class="note">ส่งอีเมลทุกเช้าวันจันทร์ได้ด้วยงาน <code>Sales - Weekly Report</code> ใน Register-SalesJobs.ps1 ต้องตั้ง SMTP หรือ LINE ก่อน</p>
-</main>
-<script>
-function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
-function money(n) { return Number(n || 0).toLocaleString("th-TH", { maximumFractionDigits: 0 }); }
-authReady.then(function () { return fetch("/api/ops/weekly"); }).then(function (r) { return r.json(); }).then(function (d) {
-  if (!d.ok) { document.getElementById("asof").textContent = d.error || "โหลดไม่ได้"; return; }
-  document.getElementById("asof").textContent = d.asof;
-  var cards = [
-    ["ลูกหนี้ค้าง", d.ar.openN + " ใบ · " + money(d.ar.openAmt)],
-    ["เกินกำหนด", d.ar.overN + " ใบ · " + money(d.ar.overAmt)],
-    ["รออนุมัติ", String(d.approvals)],
-    ["ใบรอ PO", String(d.waitPo)],
-    ["ใกล้หมดอายุ", String(d.soon)],
-    ["เลยวันนัดจ่าย", String(d.payLate)]
-  ];
-  document.getElementById("kpis").innerHTML = cards.map(function (c) { return "<div class=\"kpi\"><div class=\"l\">" + esc(c[0]) + "</div><div class=\"v\">" + esc(c[1]) + "</div></div>"; }).join("");
-  document.getElementById("late").innerHTML = (d.overdue || []).length
-    ? "<table class=\"grid\"><thead><tr><th>ใบแจ้งหนี้</th><th>ลูกค้า</th><th class=\"r\">ยอด</th><th>ครบกำหนด</th></tr></thead><tbody>"
-      + d.overdue.map(function (x) { return "<tr><td>" + esc(x.no) + "</td><td>" + esc(x.name) + "</td><td class=\"r\">" + money(x.amount) + "</td><td>" + esc(x.due || "") + "</td></tr>"; }).join("")
-      + "</tbody></table>"
-    : "<p class=\"note\">ไม่มีใบเกินกำหนด</p>";
-});
-</script>
+<main><p class="note">สรุปรายสัปดาห์อยู่ที่ <a href="./#week">หน้าสรุปผู้บริหาร แท็บสรุปรายสัปดาห์</a></p></main>
 </body>
 </html>

@@ -6,8 +6,8 @@ const { need, MANAGERS } = require('../../routes/auth');
 const { snapshot, setStage } = require('./data');
 
 const legacy = express.Router();
-legacy.use(deprecate('/api/repair'));   /* เลิกใช้ 30 มิ.ย. 2027 */
-legacy.get('/repair', wrap(async (req, res) => {
+/* ติดวันเลิกใช้เฉพาะสองเส้นนี้ อย่าใช้ router.use เพราะตัวนี้ถูกต่อที่ /api/crm */
+legacy.get('/repair', deprecate('/repair/'), wrap(async (req, res) => {
   const rows = await snapshot(req);
   res.json({
     rows: rows.map(r => ({
@@ -17,7 +17,7 @@ legacy.get('/repair', wrap(async (req, res) => {
     })),
   });
 }));
-legacy.post('/repair-stage', need('STAFF', ...MANAGERS), wrap(async (req, res) => {
+legacy.post('/repair-stage', deprecate('/repair/'), need('STAFF', ...MANAGERS), wrap(async (req, res) => {
   await setStage(req);
   res.json({ ok: true });
 }));

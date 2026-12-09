@@ -15,7 +15,19 @@
 </header>
 <main>
   <div id="list"></div>
-  <p class="note">รับจริงมาจากเลข RV จ่ายจริงมาจากสมุดรายจ่ายที่ยังไม่ยกเลิก งบคือตัวเลขที่บันทึกในหน้านี้ คลิกเดือนเพื่อแก้งบ</p>
+  <h2>งบแยกหมวด</h2>
+  <div id="catList"></div>
+  <p class="note">รับจริงมาจากรายรับเดียวกันกับหน้ารายได้ จ่ายจริงนับเฉพาะรายจ่ายที่อนุมัติแล้ว เดือนที่ปิดแล้วแก้งบย้อนหลังไม่ได้</p>
+  <div class="mback" id="dlgCat"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>งบรายหมวด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>เดือน</label><select id="cMonth"></select></div>
+      <div><label>หมวด *</label><input id="cCat" placeholder="เช่น ค่าเช่า"></div>
+      <div><label>งบรายรับ</label><input id="cIn" type="number" min="0" value="0"></div>
+      <div><label>งบรายจ่าย</label><input id="cOut" type="number" min="0" value="0"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCat">บันทึกหมวด</button></div>
+  </div></div>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3>งบประมาณรายเดือน</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">

@@ -1,34 +1,49 @@
 (async function () {
 "use strict";
+/* สรุปผู้บริหาร : แท็บภาพรวม (เงิน ขาย คะแนนทีม + เรื่องที่ต้องทำ) สุขภาพระบบ สรุปรายสัปดาห์ ประวัติการตรวจ */
 const $ = id => document.getElementById(id);
 const LV = ListView, esc = LV.esc, money = LV.money;
+const money0 = v => Math.round(+v || 0).toLocaleString("en-US");
 const ST = { OK: ["ปกติ", "success"], WARN: ["ต้องดู", "warning"], FAIL: ["ใช้ไม่ได้", "danger"] };
 const MOD = { sales: "sales", crm: "crm", finance: "บัญชี", training: "training", repair: "repair", procurement: "procurement", ops: "งานตามเวลา" };
+/* ฝ่ายที่รับผิดชอบเรื่องจากผลตรวจของแต่ละโมดูล */
+const DEPT_OF = { sales: "ขาย", crm: "ขาย", finance: "บัญชี", training: "อบรม", repair: "ซ่อม", procurement: "จัดซื้อ", ops: "ระบบ" };
+const DEPTS = ["ขาย", "บัญชี", "ซ่อม", "จัดซื้อ", "อบรม", "ระบบ"];
 const OPEN = {
   "finance/open-invoice": ["../account/", "เปิดลูกหนี้"],
   "finance/overdue": ["../finance/collect.html", "เปิดทวงหนี้"],
   "finance/over-limit": ["../finance/collect.html", "เปิดเครดิต"],
 };
 const GROUPS = [
-  ["G1", "Sales กลุ่ม 1", "Calibration Fee", "dashboard.html?g=G1"],
-  ["G2", "Sales กลุ่ม 2", "Product Sale · Repair Fee · Training Fee", "dashboard.html?g=G2"],
-  ["AD", "Admin กลุ่ม 1", "Calibration Fee", "dashboard.html?v=kpi"],
-  ["A2", "Admin กลุ่ม 2", "Product Sale · Repair Fee · Training Fee", "dashboard.html?v=kpi"],
+  ["G1", "Sales กลุ่ม 1", "Calibration Fee"],
+  ["G2", "Sales กลุ่ม 2", "สินค้า ซ่อม อบรม"],
+  ["AD", "Admin กลุ่ม 1", "Calibration Fee"],
+  ["A2", "Admin กลุ่ม 2", "สินค้า ซ่อม อบรม"],
 ];
 const GRADE = { A: "success", B: "info", C: "warning", D: "danger" };
 const FEES = [[0, "Calibration Fee", "G1"], [3, "Product Sale", ""], [1, "Repair Fee", ""], [2, "Training Fee", ""], [4, "Rental", "R"]];
-let period = new URLSearchParams(location.search).get("p") === "month" ? "month" : "year";
+const TH_MONTH = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+const REFRESH_MS = 5 * 60 * 1000;
+
+const qs = new URLSearchParams(location.search);
+let period = ["month", "custom"].includes(qs.get("p")) ? qs.get("p") : "year";
+let cFrom = qs.get("from") || "", cTo = qs.get("to") || "";
+if (period === "custom" && !(cFrom && cTo && cFrom <= cTo)) period = "year";
 let dashPack = null, accNow = null, accPrev = null, scoreNow = null, scorePrev = null, stamp = "";
-let work = null;
+let work = null, checks = [], failed = [], dept = "all", weekLoaded = false, timer = null;
 let arNow = null, arPrior = null;
 const scoreCache = new Map();
+
+/* ---------- วันที่และช่วงเวลา ---------- */
 const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const addDays = (s, n) => { const d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + n); return iso(d); };
 const daySpan = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5);
+const monthName = s => TH_MONTH[+s.slice(5, 7) - 1] + " " + (+s.slice(0, 4) + 543);
 function asofOf() {
   return (dashPack && dashPack.asof) || (accNow && accNow.asof) || iso(new Date());
 }
 function currentRange(asof) {
+  if (period === "custom") return { from: cFrom, to: cTo };
   if (period === "month") return { from: asof.slice(0, 8) + "01", to: asof };
   return { from: asof.slice(0, 4) + "-01-01", to: asof };
 }
@@ -44,6 +59,21 @@ function priorRange(from, to, asof) {
   const prevTo = addDays(from, -1);
   return [addDays(prevTo, -len), prevTo];
 }
+function lastMonth(asof) {
+  const d = new Date(asof + "T00:00:00");
+  const end = new Date(d.getFullYear(), d.getMonth(), 0);
+  return { from: iso(new Date(end.getFullYear(), end.getMonth(), 1)), to: iso(end) };
+}
+function periodWords() {
+  const asof = asofOf(), cur = currentRange(asof), [pf, pt] = priorRange(cur.from, cur.to, asof);
+  const span = `${LV.date(cur.from)} – ${LV.date(cur.to)}`;
+  const vs = `${LV.date(pf)} – ${LV.date(pt)}`;
+  if (period === "month") return { short: "เดือนนี้", note: `เดือนนี้ (${span}) เทียบ ${vs}` };
+  if (period === "year") return { short: "ปีนี้", note: `ปีนี้ (${span}) เทียบช่วงเดียวกันปีก่อน` };
+  return { short: "ช่วงที่เลือก", note: `${span} เทียบช่วงยาวเท่ากันก่อนหน้า (${vs})` };
+}
+
+/* ---------- ยอดขายจากแพ็กแดชบอร์ด ---------- */
 function won(q) { return q.st === "PO" || q.st === "JOB" || q.st === "INV"; }
 function feeStats(from, to, fee) {
   const quotes = (dashPack && dashPack.quotes) || [];
@@ -64,12 +94,17 @@ function quoteRate(from, to, fee) {
   const lost = sent.filter(q => q.st === "LOST").length;
   return (got + lost) ? got / (got + lost) : null;
 }
+
 async function api(path, post) {
   const r = await fetch(path, post ? { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" } : {});
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.ok === false) throw new Error(j.error || String(r.status));
   return j;
 }
+/* แหล่งข้อมูลที่โหลดไม่ได้ต้องบอกผู้ใช้ ไม่ให้เรื่องหายไปเงียบ ๆ */
+const src = (name, p) => p.catch(() => { if (!failed.includes(name)) failed.push(name); return null; });
+
+/* ---------- ตารางสุขภาพระบบและประวัติ ---------- */
 const list = ListView($("list"), {
   search: { ph: "โมดูล รายการ", keys: ["moduleName", "title", "detail"] },
   chips: { k: "status", tones: ST },
@@ -87,8 +122,9 @@ const list = ListView($("list"), {
     { k: "at", t: "เมื่อ" },
   ],
   title: "ผลการตรวจล่าสุด", unit: "รายการ", csvName: "Ops", empty: "ยังไม่มีการตรวจ",
+  actions: [{ t: "ตรวจตอนนี้", cls: "primary", on: () => run() }],
 });
-const hist = ListView($("hist"), {
+const hist = ListView($("histList"), {
   search: { ph: "โมดูล รายการ", keys: ["moduleName", "title", "detail"] },
   chips: { k: "status", tones: ST },
   cols: [
@@ -101,6 +137,16 @@ const hist = ListView($("hist"), {
   ],
   title: "ประวัติ", unit: "ครั้ง", csvName: "Ops_History", empty: "ยังไม่มีประวัติ", sort: { k: "at", desc: true }, limit: 200,
 });
+const weekLate = ListView($("weekLate"), {
+  cols: [
+    { k: "no", t: "ใบแจ้งหนี้", type: "key" },
+    { k: "name", t: "ลูกค้า" },
+    { k: "amount", t: "ยอด", type: "money" },
+    { k: "due", t: "ครบกำหนด", type: "date" },
+    { k: "days", t: "เกินมา (วัน)", type: "num" },
+  ],
+  title: "ใบเกินกำหนดยอดสูง", unit: "ใบ", sum: "amount", csvName: "Weekly_Overdue", empty: "ไม่มีใบเกินกำหนด", sort: { k: "amount", desc: true },
+});
 function paint(rows) {
   rows.forEach(r => {
     r.moduleName = MOD[r.module] || r.module;
@@ -110,6 +156,8 @@ function paint(rows) {
   });
   return rows;
 }
+
+/* ---------- คะแนน KPI (คิดแบบเดียวกับสกอร์การ์ด) ---------- */
 function sampleSale(name) {
   return /^(Test |sales [AB]$)|ตัวอย่าง/.test(name || "");
 }
@@ -166,49 +214,6 @@ function deptOf(group, pack) {
   const score = weight ? 100 * used.reduce((s, x) => s + earned(x), 0) / weight : null;
   return { score, weight, grade: gradeOf(score, weight) };
 }
-function tile(href, label, value, sub, tone, mark) {
-  return `<a class="kpi" href="${href}" style="--k:var(--${tone})"><div class="l">${esc(label)}</div><div class="v">${value}</div><div class="s">${esc(sub)}${mark || ""}</div></a>`;
-}
-function delta(now, prev, goodUp) {
-  if (now == null || prev == null) return "";
-  if (prev === 0) return now ? ` <span class="flat">ไม่มีฐานช่วงก่อน</span>` : ` <span class="flat">เท่าช่วงก่อน</span>`;
-  const p = (now - prev) / Math.abs(prev) * 100;
-  if (Math.abs(p) < 0.5) return ` <span class="flat">เท่าช่วงก่อน</span>`;
-  const up = p > 0;
-  return ` <span class="${(goodUp ? up : !up) ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(p).toFixed(0)}%</span>`;
-}
-function dashHref(extra) {
-  const asof = asofOf();
-  const cur = currentRange(asof);
-  const q = new URLSearchParams(Object.assign({ from: cur.from, to: cur.to }, extra));
-  return "../kpi/dashboard.html?" + q.toString();
-}
-function renderBrief() {
-  const acc = accNow;
-  if (!acc) { $("brief").innerHTML = ""; return; }
-  const open = acc.open || { n: 0, amount: 0 };
-  const over = acc.overdue || { n: 0, amount: 0, maxDays: 0 };
-  const collect = acc.collect || {};
-  const score = acc.score || {};
-  const prevCollect = accPrev && accPrev.collect;
-  const prevScore = accPrev && accPrev.score;
-  const yearNote = period === "month" ? "คิดทั้งปี" : "ทั้งปีนี้";
-  const asof = asofOf();
-  const cur = currentRange(asof);
-  const [pf, pt] = priorRange(cur.from, cur.to, asof);
-  const rate = quoteRate(cur.from, cur.to, null);
-  const prevRate = quoteRate(pf, pt, null);
-  const tone = GRADE[score.grade] || "brand";
-  const linked = arMatches();
-  const vs = linked ? "เทียบ " + LV.date(arPrior.date) : "ยอด ณ วันนี้";
-  $("brief").innerHTML = [
-    tile("../account/", "ลูกหนี้ค้าง", money(open.amount), open.n + " ใบ · " + vs, open.n ? "warning" : "success", linked ? delta(open.amount, arPrior.open.amount, false) : ""),
-    tile("../finance/collect.html", "เกินกำหนด", money(over.amount), over.n + " ใบ · " + vs + (over.maxDays ? " · นานสุด " + over.maxDays + " วัน" : ""), over.n ? "danger" : "success", linked ? delta(over.amount, arPrior.overdue.amount, false) : ""),
-    tile(dashHref({}), "อัตราได้ PO", rate == null ? "–" : Math.round(rate * 100) + "%", period === "month" ? "เดือนนี้ เทียบเดือนก่อน" : "ปีนี้ เทียบช่วงเดียวกันปีก่อน", rate == null ? "neutral" : rate >= 0.5 ? "success" : "warning", delta(rate, prevRate, true)),
-    tile("../kpi/dashboard.html?v=acc", "เก็บเงินทันกำหนด", collect.pct == null ? "–" : collect.pct + "%", yearNote + " · เป้าตั้งแต่ 90%", collect.pct >= 90 ? "success" : "warning", period === "year" ? delta(collect.pct, prevCollect && prevCollect.pct, true) : ""),
-    tile("../kpi/dashboard.html?v=acc", "KPI account", score.grade || "–", yearNote + (score.pct == null ? " · ยังไม่ให้เกรด" : " · คะแนน " + score.pct), tone, period === "year" ? delta(score.pct, prevScore && prevScore.pct, true) : ""),
-  ].join("");
-}
 function gapCount(group, pack) {
   if (!pack || pack.allowed === false) return null;
   const people = (pack.people || []).filter(p => p.group === group && !sampleSale(p.sale));
@@ -219,109 +224,31 @@ function gapCount(group, pack) {
     return !line || line.actual == null;
   }).length;
 }
-function renderGroups() {
-  const pack = scoreNow;
-  const asof = asofOf();
-  const cur = currentRange(asof);
-  const q = "from=" + encodeURIComponent(cur.from) + "&to=" + encodeURIComponent(cur.to);
-  if (!pack || pack.allowed === false) {
-    $("groups").innerHTML = `<p class="note">${esc((pack && pack.error) || "กำลังจัดคะแนน…")}</p>`;
-    return;
+
+/* ---------- ชิ้นส่วนการ์ด ---------- */
+/* เทียบช่วงก่อน : mode "pct" = เปลี่ยนกี่ %  "pt" = ต่างกันกี่จุด (อัตรา คะแนน)  มีคำ ดีขึ้น / แย่ลง กำกับเสมอ */
+function delta(now, prev, goodUp, mode) {
+  if (now == null || prev == null) return "";
+  let d;
+  if (mode === "pt") d = now - prev;
+  else {
+    if (prev === 0) return now ? `<span class="flat">ไม่มีฐานช่วงก่อน</span>` : `<span class="flat">เท่าช่วงก่อน</span>`;
+    d = (now - prev) / Math.abs(prev) * 100;
   }
-  $("groups").innerHTML = GROUPS.map(([code, name, fees]) => {
-    const d = deptOf(code, pack);
-    const prev = scorePrev && scorePrev.allowed !== false ? deptOf(code, scorePrev) : null;
-    const tone = GRADE[d.grade] || "neutral";
-    const value = d.score == null ? "–" : Math.round(d.score) + (d.grade ? " " + d.grade : "");
-    const miss = code === "AD" || code === "A2" ? gapCount(code, pack) : 0;
-    const sub = miss ? "ขาด " + miss + " หัวข้อ" : fees + (d.weight < 50 ? " · น้ำหนักที่มีข้อมูลยังไม่ถึง 50" : "");
-    const href = miss ? "../kpi/events.html" : "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q;
-    return tile(href, name, esc(value), sub, tone, delta(d.score, prev && prev.score, true));
-  }).join("");
+  if (Math.abs(d) < 0.5) return `<span class="flat">เท่าช่วงก่อน</span>`;
+  const up = d > 0, good = goodUp ? up : !up;
+  return `<span class="${good ? "up" : "dn"}">${up ? "▲" : "▼"} ${Math.abs(d).toFixed(0)}${mode === "pt" ? " จุด" : "%"} ${good ? "ดีขึ้น" : "แย่ลง"}</span>`;
 }
-function renderFees() {
-  if (!dashPack) { $("fees").innerHTML = `<p class="note">ยังโหลดยอดขายไม่ได้</p>`; return; }
-  const asof = asofOf();
-  const cur = currentRange(asof);
-  const [pf, pt] = priorRange(cur.from, cur.to, asof);
-  $("fees").innerHTML = FEES.map(([fee, name, g]) => {
-    const a = feeStats(cur.from, cur.to, fee);
-    const b = feeStats(pf, pt, fee);
-    const href = dashHref(g ? { g } : { fee: String(fee) });
-    const rate = a.rate == null ? "–" : Math.round(a.rate * 100) + "%";
-    return tile(href, name, money(a.wonAmt), "ส่ง " + money(a.sent) + " · อัตรา " + rate, a.wonAmt ? "brand" : "neutral", delta(a.wonAmt, b.wonAmt, true));
-  }).join("");
+function tile(o) {
+  const scope = o.scope ? `<span class="badge t-neutral tag-r">${esc(o.scope)}</span>` : "";
+  return `<a class="kpi ${o.cls || ""}" href="${o.href}" style="--k:var(--${o.tone})"><div class="l">${scope}${esc(o.label)}</div>`
+    + `<div class="v">${o.value}</div>${o.extra || ""}<div class="s">${o.sub || ""}</div></a>`;
 }
-function watchLink(tone, title, detail, href) {
-  return `<a href="${href}" style="--k:var(--${tone})"><span><span class="badge t-${tone}">ต้องดู</span> <span class="t">${esc(title)}</span></span><span class="d">${esc(detail)}</span></a>`;
-}
-function workItems() {
-  const items = [];
-  const p = work && work.pending;
-  if (p) {
-    if (p.approvals) items.push(watchLink("warning", "รออนุมัติใบ", p.approvals + " ใบ", "../quotation/approve.html"));
-    if (p.reviews) items.push(watchLink("warning", "รอทบทวนสัญญา", p.reviews + " ใบ", "../quotation/review.html"));
-    if (p.discrepancies) items.push(watchLink("danger", "ใบไม่ตรงสัญญา", p.discrepancies + " เรื่อง", "../quotation/review.html#disc"));
-    if (p.followUps) items.push(watchLink("warning", "ถึงรอบติดตาม", p.followUps + " ใบ", "../quotation/#f=FU"));
-    if (p.expired) items.push(watchLink("danger", "ราคาหมดอายุ", p.expired + " ใบ", "../quotation/#f=EXPX"));
-  }
-  const pendingWo = ((work && work.writeoffs) || []).filter(x => x.status === "P").length;
-  if (pendingWo) items.push(watchLink("warning", "ตัดหนี้รออนุมัติ", pendingWo + " คำขอ", "../finance/writeoff.html"));
-  const today = asofOf();
-  const broken = ((work && work.chase) || []).filter(x => x.promise && x.promise < today).length;
-  if (broken) items.push(watchLink("danger", "เลยวันนัดจ่าย", broken + " ใบ", "../finance/collect.html"));
-  const bank = work && work.bank;
-  if (bank && !(bank.rows || []).length) items.push(watchLink("warning", "เดินบัญชียังไม่บันทึก", "ปี " + (bank.year || today.slice(0, 4)), "../finance/bank.html"));
-  const budget = work && work.budget;
-  if (budget) {
-    const month = Number(today.slice(5, 7)) || 0;
-    const row = (budget.months || []).find(x => x.month === month);
-    if (row && row.budgetIncome == null && row.budgetExpense == null) items.push(watchLink("warning", "เดือนนี้ยังไม่ตั้งงบ", "เดือน " + month, "../finance/budget.html"));
-  }
-  const repair = work && work.repair;
-  if (repair) {
-    const shop = repair.shop || {};
-    const queue = ["RECV", "CHECK", "FIX", "DONE"].reduce((n, k) => n + (shop[k] || 0), 0);
-    if (repair.waitingParts) items.push(watchLink("warning", "ซ่อมรออะไหล่", repair.waitingParts + " ใบ", "../repair/#part"));
-    if (queue) items.push(watchLink("warning", "คิวช่างยังไม่ส่งคืน", queue + " ใบ", "../repair/#queue"));
-  }
-  const buy = work && work.buy;
-  if (buy && buy.late) items.push(watchLink("danger", "ใบสั่งเลยกำหนดส่ง", buy.late + " ใบ", "../procurement/#late"));
-  const short = ((work && work.demand && work.demand.rows) || []).filter(x => x.ready === false).length;
-  if (short) items.push(watchLink("warning", "ลูกค้ารอของไม่พอส่ง", short + " รายการ", "../product/purchase.html#dm"));
-  const unpaid = ((work && work.training && work.training.unpaid) || []).length;
-  if (unpaid) items.push(watchLink("warning", "อบรมจบแล้วยังไม่ครบ", unpaid + " รายการ", "../training/#pay"));
-  const overPay = work && work.payable && work.payable.overN;
-  if (overPay) items.push(watchLink("danger", "เจ้าหนี้เกินกำหนด", overPay + " ใบ", "../finance/payable.html"));
-  return items;
-}
-function renderWatch(rows) {
-  const hot = rows.filter(r => r.status === "WARN" || r.status === "FAIL");
-  const checks = hot.map(r => {
-    const tone = r.status === "FAIL" ? "danger" : "warning";
-    if (r.code === "close-month") {
-      return `<div class="row" style="--k:var(--${tone})"><span><span class="badge t-${tone}">${esc(ST[r.status][0])}</span> <span class="t">${esc(r.title)}</span></span><span class="d">${esc(r.detail)}</span><button type="button" class="btn" data-close>ปิดเดือน</button></div>`;
-    }
-    const href = r.href || "#detail";
-    return `<a href="${href}" style="--k:var(--${tone})"><span><span class="badge t-${tone}">${esc(ST[r.status][0])}</span> <span class="t">${esc(r.title)}</span></span><span class="d">${esc(r.detail)}</span></a>`;
-  });
-  const html = workItems().concat(checks).join("");
-  $("watch").innerHTML = html || `<p class="note">ไม่มีเรื่องที่ต้องทำ</p>`;
-}
-function paintPeriod() {
-  $("period").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.p === period));
-  const name = period === "month" ? "เดือนนี้" : "ปีนี้";
-  const vs = period === "month" ? "เดือนก่อน" : "ช่วงเดียวกันปีก่อน";
-  $("scoreHead").textContent = "คะแนนขาย · " + name;
-  $("feeHead").textContent = "ยอดได้ PO · " + name + " เทียบ" + vs;
-}
-function renderLead(checkedAt) {
-  const asof = asofOf();
-  const cur = currentRange(asof);
-  const open = (accNow && accNow.open) || { amount: 0 };
-  const over = (accNow && accNow.overdue) || { amount: 0 };
-  const arNote = arMatches() ? `ลูกหนี้เทียบ ${LV.date(arPrior.date)}` : "ลูกหนี้และหนี้เกินกำหนดเป็นยอดวันนี้";
-  $("lead").textContent = `${LV.date(cur.from)} – ${LV.date(cur.to)} · ${arNote} · KPI account คิดทั้งปี · ลูกหนี้ค้าง ${money(open.amount)} · เกินกำหนด ${money(over.amount)}` + (checkedAt ? ` · ตรวจระบบ ${checkedAt}` : "");
+const join = parts => parts.filter(Boolean).join(" · ");
+function dashHref(extra) {
+  const cur = currentRange(asofOf());
+  const q = new URLSearchParams(Object.assign({ from: cur.from, to: cur.to }, extra));
+  return "../kpi/dashboard.html?" + q.toString();
 }
 function closeEnough(a, b) {
   return Math.abs(Number(a) - Number(b)) < 0.02;
@@ -332,6 +259,184 @@ function arMatches() {
     && closeEnough(accNow.open.n, arNow.open.n)
     && closeEnough(accNow.overdue.amount, arNow.overdue.amount)
     && closeEnough(accNow.overdue.n, arNow.overdue.n);
+}
+
+/* ---------- ภาพรวม : เงิน ---------- */
+function renderMoney() {
+  const acc = accNow;
+  if (!acc) { $("money").innerHTML = `<p class="note">ยังโหลดข้อมูลลูกหนี้ไม่ได้</p>`; $("moneyNote").textContent = ""; return; }
+  const open = acc.open || { n: 0, amount: 0 };
+  const over = acc.overdue || { n: 0, amount: 0, maxDays: 0 };
+  const collect = acc.collect || {};
+  const score = acc.score || {};
+  const prevCollect = accPrev && accPrev.collect;
+  const prevScore = accPrev && accPrev.score;
+  const linked = arMatches();
+  $("moneyNote").textContent = linked ? "ลูกหนี้เทียบยอด ณ " + LV.date(arPrior.date) : "ลูกหนี้เป็นยอด ณ วันนี้";
+  const pct = collect.pct;
+  const gap = pct == null ? "" : pct >= 90 ? "ถึงเป้าแล้ว" : "ขาดอีก " + Math.ceil(90 - pct) + " จุด";
+  $("money").innerHTML = [
+    tile({ href: "../account/", label: "ลูกหนี้ค้าง", scope: "ณ วันนี้", value: money(open.amount), tone: open.n ? "warning" : "success",
+      sub: join([open.n + " ใบ", linked ? delta(open.amount, arPrior.open.amount, false) : ""]) }),
+    tile({ href: "../finance/collect.html", label: "เกินกำหนด", scope: "ณ วันนี้", value: money(over.amount), tone: over.n ? "danger" : "success", cls: over.n ? "hot" : "",
+      sub: join([over.n + " ใบ", over.maxDays ? "นานสุด " + over.maxDays + " วัน" : "", linked ? delta(over.amount, arPrior.overdue.amount, false) : ""]) }),
+    tile({ href: "../kpi/dashboard.html?v=acc", label: "เก็บเงินทันกำหนด", scope: "ทั้งปี", value: pct == null ? "–" : pct + "%", tone: pct >= 90 ? "success" : "warning",
+      extra: pct == null ? "" : `<div class="meter wide"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i><b style="left:90%"></b></div>`,
+      sub: join(["เป้า 90%", gap, delta(pct, prevCollect && prevCollect.pct, true, "pt")]) }),
+    tile({ href: "../kpi/dashboard.html?v=acc", label: "KPI account", scope: "ทั้งปี", tone: GRADE[score.grade] || "brand",
+      value: esc(score.grade || "–") + (score.pct == null ? "" : ` <small>คะแนน ${esc(score.pct)}</small>`),
+      sub: score.pct == null ? "ยังไม่ให้เกรด" : join([delta(score.pct, prevScore && prevScore.pct, true, "pt"), prevScore && prevScore.pct != null ? "เทียบปีก่อน" : ""]) }),
+  ].join("");
+}
+
+/* ---------- ภาพรวม : ขาย ---------- */
+function renderFees() {
+  const w = periodWords();
+  $("salesNote").textContent = w.note;
+  if (!dashPack) { $("fees").innerHTML = `<p class="note">ยังโหลดยอดขายไม่ได้</p>`; $("salesRate").innerHTML = ""; return; }
+  const asof = asofOf(), cur = currentRange(asof), [pf, pt] = priorRange(cur.from, cur.to, asof);
+  const rate = quoteRate(cur.from, cur.to, null), prevRate = quoteRate(pf, pt, null);
+  $("salesRate").innerHTML = rate == null ? "" : `<a href="${dashHref({})}">อัตราได้ PO รวม <b>${Math.round(rate * 100)}%</b></a> `
+    + (prevRate == null ? "" : delta(rate * 100, prevRate * 100, true, "pt"));
+  const rows = FEES.map(([fee, name, g]) => ({ name, g, fee, a: feeStats(cur.from, cur.to, fee), b: feeStats(pf, pt, fee) }));
+  const max = Math.max(1, ...rows.map(r => r.a.wonAmt));
+  $("fees").innerHTML = `<div style="overflow-x:auto"><table class="fees"><thead><tr><th>ค่าบริการ</th><th class="r">ส่งใบ</th><th class="r">ได้ PO</th>`
+    + `<th>สัดส่วนยอดได้ PO</th><th class="r">อัตรา</th><th class="r">เทียบช่วงก่อน</th></tr></thead><tbody>`
+    + rows.map(r => `<tr><td><a href="${dashHref(r.g ? { g: r.g } : { fee: String(r.fee) })}">${esc(r.name)}</a></td>`
+      + `<td class="r">${money0(r.a.sent)}</td><td class="r"><b>${money0(r.a.wonAmt)}</b></td>`
+      + `<td class="bar"><div class="meter wide"><i style="width:${(100 * r.a.wonAmt / max).toFixed(1)}%"></i></div></td>`
+      + `<td class="r">${r.a.rate == null ? "–" : Math.round(r.a.rate * 100) + "%"}</td>`
+      + `<td class="r">${delta(r.a.wonAmt, r.b.wonAmt, true) || "–"}</td></tr>`).join("")
+    + `</tbody></table></div>`;
+}
+
+/* ---------- ภาพรวม : คะแนนทีม ---------- */
+function renderGroups() {
+  const pack = scoreNow;
+  $("teamNote").textContent = periodWords().short + " · ให้เกรดเมื่อหัวข้อที่มีข้อมูลรวมน้ำหนักได้ 50 ขึ้นไป";
+  const cur = currentRange(asofOf());
+  const q = "from=" + encodeURIComponent(cur.from) + "&to=" + encodeURIComponent(cur.to);
+  if (!pack || pack.allowed === false) {
+    $("groups").innerHTML = `<p class="note">${esc((pack && pack.error) || "กำลังจัดคะแนน…")}</p>`;
+    return;
+  }
+  $("groups").innerHTML = GROUPS.map(([code, name, fees]) => {
+    const d = deptOf(code, pack);
+    const prev = scorePrev && scorePrev.allowed !== false ? deptOf(code, scorePrev) : null;
+    const miss = code === "AD" || code === "A2" ? gapCount(code, pack) : 0;
+    const label = name + " · " + fees;
+    if (d.score == null || miss) {
+      return tile({ href: miss ? "../kpi/events.html" : "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q, label, tone: "neutral", cls: "na",
+        value: d.score == null ? "ยังให้คะแนนไม่ได้" : "ข้อมูลยังไม่ครบ",
+        sub: miss ? join(["ขาดข้อมูล " + miss + " หัวข้อ", d.score == null ? "" : "คะแนนชั่วคราว " + Math.round(d.score), "กดเพื่อบันทึกเหตุการณ์"]) : "ยังไม่มีข้อมูลในช่วงนี้" });
+    }
+    const grade = d.grade ? ` <span class="badge t-${GRADE[d.grade]}">${d.grade}</span>` : "";
+    return tile({ href: "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q, label, tone: GRADE[d.grade] || "neutral",
+      value: Math.round(d.score) + grade,
+      sub: join([delta(d.score, prev && prev.score, true, "pt"), d.weight < 50 ? "น้ำหนักที่มีข้อมูลยังไม่ถึง 50" : ""]) });
+  }).join("");
+}
+
+/* ---------- เรื่องที่ต้องทำ ---------- */
+const sumOf = (rows, f) => rows.reduce((s, x) => s + (+f(x) || 0), 0);
+function workItems() {
+  const W = [];
+  const add = (lv, n, title, sub, dpt, href) => { if (n) W.push({ lv, n, title, sub: sub || "", dept: dpt, href }); };
+  const today = asofOf();
+  const p = work && work.pending;
+  if (p) {
+    add("hot", p.discrepancies, "ใบไม่ตรงสัญญา", "รับงานไม่ได้จนกว่าจะปิดเรื่อง", "ขาย", "../quotation/review.html#disc");
+    add("hot", p.expired, "ราคาหมดอายุ ยังไม่ปิดใบ", p.expiredAmt ? "รวม " + money0(p.expiredAmt) + " บาท" : "", "ขาย", "../quotation/#f=EXPX");
+    add("warn", p.approvals, "รออนุมัติใบเสนอราคา", "", "ขาย", "../quotation/approve.html");
+    add("warn", p.reviews, "รอทบทวนสัญญา", "", "ขาย", "../quotation/review.html");
+    add("warn", p.followUps, "ใบเสนอราคาถึงรอบติดตาม", "", "ขาย", "../quotation/#f=FU");
+  }
+  const broken = ((work && work.chase) || []).filter(x => x.promise && x.promise < today);
+  if (broken.length) {
+    const late = Math.max(...broken.map(x => daySpan(x.promise, today)));
+    add("hot", broken.length, "เลยวันนัดจ่าย", join(["รวม " + money0(sumOf(broken, x => x.promiseAmt != null ? x.promiseAmt : x.amount)) + " บาท", "เลยนัดนานสุด " + late + " วัน"]), "บัญชี", "../finance/collect.html");
+  }
+  const payable = work && work.payable;
+  if (payable && payable.overN) add("hot", payable.overN, "เจ้าหนี้เกินกำหนด", payable.over ? "รวม " + money0(payable.over) + " บาท" : "", "บัญชี", "../finance/payable.html");
+  const wo = ((work && work.writeoffs) || []).filter(x => x.status === "P");
+  add("warn", wo.length, "ตัดหนี้รออนุมัติ", wo.length ? "รวม " + money0(sumOf(wo, x => x.amount)) + " บาท" : "", "บัญชี", "../finance/writeoff.html");
+  const bank = work && work.bank;
+  if (bank && !(bank.rows || []).length) add("warn", 1, "เดินบัญชียังไม่บันทึก", "ปี " + (bank.year || today.slice(0, 4)), "บัญชี", "../finance/bank.html");
+  const budget = work && work.budget;
+  if (budget) {
+    const month = Number(today.slice(5, 7)) || 0;
+    const row = (budget.months || []).find(x => x.month === month);
+    if (row && row.budgetIncome == null && row.budgetExpense == null) add("warn", 1, "เดือนนี้ยังไม่ตั้งงบ", "เดือน " + TH_MONTH[month - 1], "บัญชี", "../finance/budget.html");
+  }
+  const buy = work && work.buy;
+  if (buy) add("hot", buy.late, "ใบสั่งซื้อเลยกำหนดส่ง", "", "จัดซื้อ", "../procurement/#late");
+  const short = ((work && work.demand && work.demand.rows) || []).filter(x => x.ready === false).length;
+  add("warn", short, "ลูกค้ารอของไม่พอส่ง", "", "จัดซื้อ", "../product/purchase.html#dm");
+  const repair = work && work.repair;
+  if (repair) {
+    const shop = repair.shop || {};
+    add("warn", repair.waitingParts, "ซ่อมรออะไหล่", "", "ซ่อม", "../repair/#part");
+    add("warn", ["RECV", "CHECK", "FIX", "DONE"].reduce((n, k) => n + (shop[k] || 0), 0), "คิวช่างยังไม่ส่งคืน", "", "ซ่อม", "../repair/#queue");
+  }
+  const unpaid = (work && work.training && work.training.unpaid) || [];
+  add("warn", unpaid.length, "อบรมจบแล้วยังเก็บเงินไม่ครบ", unpaid.length ? "รวม " + money0(sumOf(unpaid, x => x.amount)) + " บาท" : "", "อบรม", "../training/#pay");
+  /* ผลตรวจระบบที่ไม่ผ่าน (ยกเว้นปิดเดือน ซึ่งมีแถบของตัวเอง) */
+  checks.filter(r => (r.status === "WARN" || r.status === "FAIL") && r.code !== "close-month").forEach(r => {
+    W.push({ lv: r.status === "FAIL" ? "hot" : "warn", n: "!", title: r.title, sub: r.detail, dept: DEPT_OF[r.module] || "ระบบ", href: r.href || "#health" });
+  });
+  return W.filter(x => x.lv === "hot").concat(W.filter(x => x.lv === "warn"));
+}
+function renderInbox() {
+  const all = workItems();
+  const counts = {};
+  all.forEach(x => { counts[x.dept] = (counts[x.dept] || 0) + 1; });
+  if (dept !== "all" && !counts[dept]) dept = "all";
+  $("deptPills").innerHTML = [["all", "ทั้งหมด", all.length]].concat(DEPTS.filter(d => counts[d]).map(d => [d, d, counts[d]]))
+    .map(([k, t, n]) => `<button type="button" data-dept="${esc(k)}" class="${k === dept ? "on" : ""}" aria-pressed="${k === dept}">${esc(t)} ${n}</button>`).join("");
+  const shown = all.filter(x => dept === "all" || x.dept === dept);
+  $("inboxN").textContent = shown.length ? shown.length + " เรื่อง · เรียงตามความด่วน" : "";
+  let last = "";
+  $("items").innerHTML = shown.length ? shown.map(x => {
+    const tone = x.lv === "hot" ? "danger" : "warning";
+    const n = shown.filter(y => y.lv === x.lv).length;
+    const head = x.lv !== last ? `<div class="igrp badge t-${tone}" data-level="${x.lv}">${x.lv === "hot" ? "ด่วน" : "ต้องดู"} · ${n}</div>` : "";
+    last = x.lv;
+    return head + `<a class="item" href="${esc(x.href)}" style="--k:var(--${tone})" data-level="${x.lv}"><span class="n">${esc(x.n)}</span>`
+      + `<span class="b"><b>${esc(x.title)}</b>${x.sub ? `<span>${esc(x.sub)}</span>` : ""}</span><span class="who">${esc(x.dept)}</span></a>`;
+  }).join("") : `<p class="empty">${failed.length ? "ไม่มีเรื่องจากข้อมูลที่โหลดได้" : "ไม่มีเรื่องที่ต้องทำ"}</p>`;
+  const close = checks.find(r => r.code === "close-month" && (r.status === "WARN" || r.status === "FAIL"));
+  $("closeBar").innerHTML = close ? `<div class="ibar"><span><b>${esc(close.title)}</b><br>${esc(close.detail)}</span>`
+    + `<button type="button" class="btn primary sm" data-close-month>ปิดเดือน…</button></div>` : "";
+  renderStatus(all);
+}
+function renderStatus(all) {
+  const hot = all.filter(x => x.lv === "hot").length, warn = all.length - hot;
+  const ok = checks.filter(r => r.status === "OK").length;
+  const bad = checks.length - ok;
+  const head = hot + warn ? `วันนี้มี ${hot} เรื่องด่วน และ ${warn} เรื่องที่ต้องดู` : "วันนี้ไม่มีเรื่องค้าง";
+  $("status").innerHTML = `<b>${esc(head)}</b>`
+    + (hot ? `<span class="badge t-danger">ด่วน ${hot}</span>` : "")
+    + (warn ? `<span class="badge t-warning">ต้องดู ${warn}</span>` : "")
+    + (checks.length ? `<a href="#health" class="badge t-${bad ? "warning" : "success"}">ตรวจระบบผ่าน ${ok} จาก ${checks.length}</a>` : "")
+    + (failed.length ? `<span class="load">โหลดข้อมูล${esc(failed.join(", "))}ไม่ได้ · <button type="button" class="btn sm" data-reload>ลองใหม่</button></span>` : "");
+  const fail = checks.some(r => r.status === "FAIL");
+  $("healthN").hidden = !bad;
+  $("healthN").className = "badge t-" + (fail ? "danger" : "warning");
+  $("healthN").textContent = bad;
+}
+
+/* ---------- วาดทั้งภาพรวม ---------- */
+function paintPeriod() {
+  $("period").querySelectorAll("button").forEach(x => { x.classList.toggle("on", x.dataset.p === period); x.setAttribute("aria-pressed", x.dataset.p === period); });
+  $("customRange").classList.toggle("show", period === "custom");
+  const asof = asofOf();
+  $("asof").textContent = join(["ข้อมูล ณ " + LV.date(asof), stamp ? "ตรวจระบบ " + LV.date(stamp) : ""]);
+}
+function paintStory() {
+  paintPeriod();
+  renderMoney();
+  renderFees();
+  renderInbox();
 }
 async function loadAr() {
   const asof = asofOf();
@@ -355,40 +460,29 @@ async function loadScores() {
   const asof = asofOf();
   const cur = currentRange(asof);
   const [pf, pt] = priorRange(cur.from, cur.to, asof);
-  $("groups").innerHTML = `<p class="note">กำลังจัดคะแนน…</p>`;
+  if (!scoreNow) $("groups").innerHTML = `<p class="note">กำลังจัดคะแนน…</p>`;
   const [now, prev] = await Promise.all([scoreFor(cur.from, cur.to), scoreFor(pf, pt)]);
   scoreNow = now;
   scorePrev = prev;
   renderGroups();
 }
-function paintStory(checkedAt) {
-  paintPeriod();
-  renderBrief();
-  renderFees();
-  renderLead(checkedAt);
-}
-async function show(ops) {
-  stamp = ops.at || "";
-  $("asof").textContent = (ops.db || "") + (stamp ? " · ตรวจเมื่อ " + stamp : "");
-  const rows = paint(ops.rows || []);
-  list.set(rows);
-  renderWatch(rows);
-  await loadAr();
-  paintStory(stamp);
-  await loadScores();
+function setChecks(ops) {
+  stamp = ops.at || stamp;
+  checks = paint(ops.rows || []);
+  list.set(checks);
 }
 async function loadWork() {
   const [quote, wo, bank, budget, collect, repair, buy, demand, training, board] = await Promise.all([
-    api("/api/quotation/dashboard").catch(() => null),
-    api("/api/account/writeoff").catch(() => null),
-    api("/api/account/bank").catch(() => null),
-    api("/api/account/budget").catch(() => null),
-    api("/api/account/collect").catch(() => null),
-    api("/api/repair/").catch(() => null),
-    api("/api/procurement/").catch(() => null),
-    api("/api/procurement/demand").catch(() => null),
-    api("/api/training/").catch(() => null),
-    api("/api/account/board").catch(() => null),
+    src("ใบเสนอราคา", api("/api/quotation/dashboard")),
+    src("ตัดหนี้", api("/api/account/writeoff")),
+    src("เดินบัญชี", api("/api/account/bank")),
+    src("งบประมาณ", api("/api/account/budget")),
+    src("ทวงหนี้", api("/api/account/collect")),
+    src("งานซ่อม", api("/api/repair/")),
+    src("จัดซื้อ", api("/api/procurement/")),
+    src("ลูกค้ารอของ", api("/api/procurement/demand")),
+    src("อบรม", api("/api/training/")),
+    src("เจ้าหนี้", api("/api/account/board")),
   ]);
   work = {
     pending: quote && quote.pending,
@@ -405,77 +499,156 @@ async function loadWork() {
 }
 async function load() {
   $("err").textContent = "";
+  failed = [];
+  scoreCache.clear();
   const year = new Date().getFullYear();
   const [ops, acc, prevAcc, h, dash] = await Promise.all([
     api("/api/ops"),
-    api("/api/kpi/account-kpi").catch(e => { $("err").textContent = e.message; return null; }),
+    src("ลูกหนี้", api("/api/kpi/account-kpi")),
     api("/api/kpi/account-kpi?year=" + (year - 1)).catch(() => null),
-    api("/api/ops/history"),
-    api("/api/kpi/sales-dashboard").catch(() => null),
+    api("/api/ops/history").catch(() => ({ rows: [] })),
+    src("ยอดขาย", api("/api/kpi/sales-dashboard")),
     loadWork(),
   ]);
   accNow = acc;
   accPrev = prevAcc;
   dashPack = dash;
   hist.set(paint(h.rows || []));
-  await show(ops);
-  if (!list.all().length) await run();
+  setChecks(ops);
+  await loadAr();
+  paintStory();
+  await loadScores();
+  if (weekLoaded) await loadWeek();
+  if (!checks.length) await run();
 }
 async function run() {
   $("err").textContent = "";
   try {
-    const j = await api("/api/ops/run", true);
-    const rows = paint(j.rows || []);
-    list.set(rows);
-    renderWatch(rows);
-    $("asof").textContent = (j.db || "") + (j.at ? " · ตรวจเมื่อ " + j.at : "");
-    const h = await api("/api/ops/history");
-    hist.set(paint(h.rows || []));
+    setChecks(await api("/api/ops/run", true));
+    paintStory();
+    hist.set(paint((await api("/api/ops/history")).rows || []));
   } catch (e) { $("err").textContent = e.message; }
 }
-$("period").onclick = e => {
-  const b = e.target.closest("[data-p]"); if (!b || b.dataset.p === period) return;
-  period = b.dataset.p;
-  const u = new URL(location.href);
-  if (period === "month") u.searchParams.set("p", "month"); else u.searchParams.delete("p");
-  history.replaceState(null, "", u);
-  loadAr().then(() => { paintStory(stamp); return loadScores(); }).catch(err => { $("err").textContent = err.message; });
-};
-$("btnRun").onclick = () => run();
-$("watch").onclick = e => {
-  if (!e.target.closest("[data-close]")) return;
-  closeMonth().catch(err => { $("err").textContent = err.message; });
-};
+
+/* ---------- สรุปรายสัปดาห์ ---------- */
+async function loadWeek() {
+  const d = await api("/api/ops/weekly");
+  weekLoaded = true;
+  $("weekAsof").textContent = "ณ " + LV.date(d.asof);
+  LV.kpis($("weekKpis"), [
+    { l: "ลูกหนี้ค้าง", v: d.ar.openAmt, money: true, s: d.ar.openN + " ใบ", tone: d.ar.openN ? "warning" : "success" },
+    { l: "เกินกำหนด", v: d.ar.overAmt, money: true, s: d.ar.overN + " ใบ", tone: d.ar.overN ? "danger" : "success" },
+    { l: "รออนุมัติใบเสนอราคา", v: d.approvals, s: "ใบ", tone: d.approvals ? "warning" : "success" },
+    { l: "ใบรอ PO", v: d.waitPo, s: "ใบ", tone: "brand" },
+    { l: "ใกล้หมดอายุยืนราคา", v: d.soon, s: "ภายใน 7 วัน", tone: d.soon ? "amber" : "success" },
+    { l: "เลยวันนัดจ่าย", v: d.payLate, s: "ใบ", tone: d.payLate ? "danger" : "success" },
+  ]);
+  weekLate.set((d.overdue || []).map(x => ({ ...x, days: x.due ? Math.max(0, daySpan(x.due, d.asof)) : null })));
+}
+
+/* ---------- ปิดเดือน ---------- */
+const dlg = LV.dialog("dlgClose");
 let closing = false;
+async function openClose() {
+  const lm = lastMonth(asofOf());
+  const name = monthName(lm.from);
+  $("cmTitle").textContent = "ปิดผล KPI เดือน" + name;
+  $("cmGo").textContent = "ปิดผลเดือน" + name;
+  const nightly = checks.find(r => r.code === "nightly");
+  const close = checks.find(r => r.code === "close-month");
+  const info = rows => { $("cmInfo").innerHTML = rows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join(""); };
+  const base = [
+    ["ซิงก์ล่าสุด", nightly ? join([ST[nightly.status] ? ST[nightly.status][0] : nightly.status, nightly.detail]) : "ไม่มีผลตรวจ"],
+    ["สถานะปิดเดือน", close ? close.detail : "ไม่มีผลตรวจ"],
+  ];
+  info(base.concat([["หัวข้อที่ยังขาด", "กำลังตรวจ…"]]));
+  dlg.open();
+  const pack = await scoreFor(lm.from, lm.to);
+  const gaps = [["AD", "Admin กลุ่ม 1"], ["A2", "Admin กลุ่ม 2"]].map(([g, t]) => [t, gapCount(g, pack)]).filter(x => x[1]);
+  info(base.concat([["หัวข้อที่ยังขาด", pack.allowed === false ? "ตรวจไม่ได้" : gaps.length ? gaps.map(([t, n]) => t + " ขาด " + n + " หัวข้อ").join(", ") : "ครบทุกกลุ่ม"]]));
+}
 async function closeMonth() {
   if (closing) return;
-  if (!confirm("ปิดผล KPI ของเดือนก่อน ปิดซ้ำได้ถ้าตัวเลขเปลี่ยน")) return;
   closing = true;
-  $("err").textContent = "";
+  $("cmGo").disabled = true;
+  dlg.err("");
   try {
-    const j = await api("/api/ops/close-month", true);
-    const rows = paint(j.rows || []);
-    list.set(rows);
-    renderWatch(rows);
-    $("asof").textContent = (j.db || "") + (j.at ? " · ตรวจเมื่อ " + j.at : "");
-    const h = await api("/api/ops/history");
-    hist.set(paint(h.rows || []));
-  } finally { closing = false; }
+    setChecks(await api("/api/ops/close-month", true));
+    paintStory();
+    hist.set(paint((await api("/api/ops/history")).rows || []));
+    dlg.close();
+  } catch (e) { dlg.err(e.message); }
+  finally { closing = false; $("cmGo").disabled = false; }
+}
+
+/* ---------- เหตุการณ์ ---------- */
+const tabs = LV.tabs("tabs", t => { if (t === "week" && !weekLoaded) loadWeek().catch(e => { $("err").textContent = e.message; }); });
+function repaintPeriod() {
+  const u = new URL(location.href);
+  ["p", "from", "to"].forEach(k => u.searchParams.delete(k));
+  if (period !== "year") u.searchParams.set("p", period);
+  if (period === "custom") { u.searchParams.set("from", cFrom); u.searchParams.set("to", cTo); }
+  history.replaceState(null, "", u);
+  loadAr().then(() => { paintStory(); return loadScores(); }).catch(err => { $("err").textContent = err.message; });
+}
+$("period").onclick = e => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  if (b.dataset.p === "custom") {
+    const cur = currentRange(asofOf());
+    $("pFrom").value = cFrom || cur.from;
+    $("pTo").value = cTo || cur.to;
+    $("customRange").classList.add("show");
+    $("pFrom").focus();
+    return;
+  }
+  if (b.dataset.p === period) return;
+  period = b.dataset.p;
+  repaintPeriod();
+};
+$("pApply").onclick = () => {
+  const f = $("pFrom").value, t = $("pTo").value;
+  if (!f || !t || f > t) { $("err").textContent = "เลือกวันเริ่มและวันสิ้นสุด โดยวันเริ่มต้องไม่หลังวันสิ้นสุด"; return; }
+  $("err").textContent = "";
+  period = "custom"; cFrom = f; cTo = t;
+  repaintPeriod();
+};
+$("items").parentElement.onclick = e => {
+  if (e.target.closest("[data-close-month]")) openClose().catch(err => dlg.err(err.message));
+};
+$("deptPills").onclick = e => {
+  const b = e.target.closest("[data-dept]"); if (!b) return;
+  dept = b.dataset.dept;
+  renderInbox();
+};
+$("status").onclick = e => {
+  if (e.target.closest("[data-reload]")) load().catch(err => { $("err").textContent = err.message; });
+};
+$("cmGo").onclick = () => closeMonth();
+$("weekPrint").onclick = () => print();
+
+/* โหมดนำเสนอ : เต็มจอ แสดงภาพรวม อัปเดตเองทุก 5 นาที */
+function setPresent(on) {
+  document.body.classList.toggle("present", on);
+  $("btnShow").classList.toggle("on", on);
+  clearInterval(timer);
+  timer = null;
+  if (on) {
+    tabs.show("ov");
+    timer = setInterval(() => load().catch(err => { $("err").textContent = err.message; }), REFRESH_MS);
+  }
 }
 $("btnShow").onclick = async () => {
   const on = !document.body.classList.contains("present");
-  document.body.classList.toggle("present", on);
-  $("btnShow").classList.toggle("on", on);
+  setPresent(on);
   try {
     if (on) await document.documentElement.requestFullscreen();
     else if (document.fullscreenElement) await document.exitFullscreen();
-  } catch (e) { /* เบราว์เซอร์ไม่ให้เต็มจอ ก็ยังซ่อนตารางตรวจ */ }
+  } catch (e) { /* เบราว์เซอร์ไม่ให้เต็มจอ ก็ยังเป็นโหมดนำเสนอ */ }
 };
 document.addEventListener("fullscreenchange", () => {
-  if (!document.fullscreenElement) {
-    document.body.classList.remove("present");
-    $("btnShow").classList.remove("on");
-  }
+  if (!document.fullscreenElement && document.body.classList.contains("present")) setPresent(false);
 });
-load().catch(e => { $("err").textContent = e.message; $("asof").textContent = ""; $("lead").textContent = "จัดสรุปไม่ได้"; });
+
+paintPeriod();
+load().catch(e => { $("err").textContent = e.message; $("asof").textContent = ""; $("status").innerHTML = "<b>จัดสรุปไม่ได้</b>"; });
 })();

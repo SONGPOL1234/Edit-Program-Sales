@@ -2,9 +2,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc;
-const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"], REPAIR: ["งานซ่อม", "amber"], STOCK: ["ของเข้าแล้ว", "success"] };
+const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"], REPAIR: ["งานซ่อม", "amber"], STOCK: ["ของเข้าแล้ว", "success"], ACTIVITY: ["นัดติดต่อ", "indigo"], TRAIN: ["อบรม", "teal"] };
 const MINE = { OWN: ["ดูแลเอง", "info"], REFER: ["อีกกลุ่มส่งมา", "violet"] };
-const href = x => x.kind === "QUOTE" || x.kind === "REPAIR" || x.kind === "STOCK" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
+const href = x => x.kind === "QUOTE" || x.kind === "REPAIR" || x.kind === "STOCK" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "TRAIN" ? "../training/#lead" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
 const today = new Date().toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 /* วันยืนราคา : Due Date ของใบ  ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + 30 วัน */
@@ -25,7 +25,9 @@ const due = ListView($("dueList"), {
   chips: { k: "kind", label: "ชนิด", tones: KIND },
   kpis: [{ l: "งานที่ถึงกำหนด", tone: "brand" }, ...Object.entries(KIND).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.kind === k }))],
   cols: [{ k: "when", t: "เมื่อ", type: "date", html: x => `<span class="${x.when < today ? "age late" : ""}">${ListView.date(x.when)}</span>` },
-    { k: "kind", t: "ชนิด", type: "badge", tones: KIND }, { k: "title", t: "เรื่อง", html: x => x.kind === "INVOICE" ? `<a href="#due" data-inv="${esc(x.title)}" title="บันทึกการทวง"><b>${esc(x.title)}</b></a>` : `<a href="${href(x)}"><b>${esc(x.title)}</b></a>` },
+    { k: "kind", t: "ชนิด", type: "badge", tones: KIND }, { k: "title", t: "เรื่อง", html: x => x.kind === "INVOICE" ? `<a href="#due" data-inv="${esc(x.title)}" title="บันทึกการทวง"><b>${esc(x.title)}</b></a>`
+      : x.kind === "ACTIVITY" ? `<a href="#due" data-follow="${esc(x.title)}" data-id="${x.act || ""}" title="บันทึกผลการติดต่อ"><b>${esc(x.title)}</b></a>`
+      : `<a href="${href(x)}"><b>${esc(x.title)}</b></a>` },
     { k: "who", t: "ลูกค้า", wrap: true }, { k: "why", t: "เหตุ", wrap: true }, { k: "sale", t: "Sale" }],
   title: "วันนี้ต้องทำ", unit: "งาน", csvName: "My_Work_Due", empty: "ไม่มีงานที่ถึงกำหนด", sort: { k: "when" },
 });
@@ -60,13 +62,27 @@ const train = ListView($("trainList"), {
     { k: "start", t: "วันเริ่ม", type: "date" }, { k: "amount", t: "ยอด", type: "money" }],
   title: "อบรมที่ส่งต่อมา", unit: "รุ่น", sum: "amount", csvName: "My_Work_Training", empty: "ไม่มีรุ่นที่เป็นผู้แนะนำ", sort: { k: "start", desc: true },
 });
-/* ใบแจ้งหนี้ : คลิกเพื่อบันทึกการทวง (ลูกค้านัดจ่ายแล้ว ใบจะหายจากรายการจนถึงวันนัด) */
+/* ใบแจ้งหนี้ : คลิกเพื่อบันทึกการทวง (ลูกค้านัดจ่ายแล้ว ใบจะหายจากรายการจนถึงวันนัด)
+   นัดติดต่อ : คลิกเพื่อบันทึกผล บันทึกแล้วนัดเดิมปิดและหายจากรายการ */
 $("dueList").addEventListener("click", e => {
-  const a = e.target.closest("[data-inv]"); if (!a) return;
+  const a = e.target.closest("[data-inv]"), c = e.target.closest("[data-follow]"); if (!a && !c) return;
   e.preventDefault();
-  window.CollectLog.open(a.dataset.inv, { onSaved: () => load() });
+  if (a) window.CollectLog.open(a.dataset.inv, { onSaved: () => load() });
+  else window.ActivityLog.open(c.dataset.follow, { closeId: Number(c.dataset.id) || null, onSaved: () => load() });
 });
+const loadGap = async () => {
+  const r = await fetch("/api/kpi/mine");
+  if (r.status === 403 || r.status === 401) return;
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !(d.lines || []).length) return;
+  const person = (d.people || [])[0];
+  const score = person && person.score != null ? person.score.toFixed(1) : "–";
+  const gaps = (d.gaps || []).map(x => x.text).join(" · ");
+  $("kpiGap").hidden = false;
+  $("kpiText").textContent = (d.closed ? "ปิดแล้ว · " : "") + "คะแนน " + score + (person && person.grade ? " เกรด " + person.grade : "") + (gaps ? " · " + gaps : " · ถึงเป้าในหัวข้อที่มีน้ำหนัก");
+};
 const load = async () => { try {
+  loadGap();
   const r = await fetch("/api/crm/my-work");
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || r.status);

@@ -617,13 +617,21 @@ SELECT PartyID, NULL, SaleID, '2000-01-01', N'ข้อมูลเดิม' FR
 
 /* วงเงินเครดิต : ว่างคือยังไม่กำหนด ไม่ใช่ศูนย์  บันทึกผ่าน proc นี้เท่านั้น */
 CREATE OR ALTER PROCEDURE dbo.sp_Cus_SetCreditLimit
-    @CustomerNo VARCHAR(20), @CreditLimit DECIMAL(18,2) = NULL, @UserName NVARCHAR(100) = NULL
+    @CustomerNo VARCHAR(20), @CreditLimit DECIMAL(18,2) = NULL, @UserName NVARCHAR(100) = NULL, @AllowRaise BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @CreditLimit IS NOT NULL AND @CreditLimit < 0 THROW 50410, N'วงเงินต้องไม่ติดลบ', 1;
-    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo) THROW 50411, N'ไม่พบลูกค้า', 1;
+    DECLARE @old DECIMAL(18,2);
+    SELECT @old = CreditLimit FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo;
+    IF @@ROWCOUNT = 0 THROW 50411, N'ไม่พบลูกค้า', 1;
+    /* ตั้งครั้งแรกหรือเพิ่มจากของเดิม ต้องเป็นผู้จัดการ  ลดหรือล้างวงเงินทำได้โดยบัญชี */
+    IF @CreditLimit IS NOT NULL AND (@old IS NULL OR @CreditLimit > @old) AND ISNULL(@AllowRaise, 0) = 0
+        THROW 50412, N'การเพิ่มวงเงินต้องให้ผู้จัดการอนุมัติ', 1;
     UPDATE dbo.Cus_Party SET CreditLimit = @CreditLimit, UpdatedAt = SYSDATETIME() WHERE CustomerNo = @CustomerNo;
+    IF OBJECT_ID('dbo.Cus_CreditHist') IS NOT NULL
+        INSERT dbo.Cus_CreditHist (CustomerNo, OldLimit, NewLimit, UpdatedBy)
+        VALUES (@CustomerNo, @old, @CreditLimit, @UserName);
 END;
 GO
 

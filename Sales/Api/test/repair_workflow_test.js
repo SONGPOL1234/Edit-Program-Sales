@@ -69,11 +69,19 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     ok(r.status === 400, 'รับเครื่องต้องมีชื่อช่าง', r.body);
     r = await stage({ stage: 'RECV', tech: 'ช่างทดสอบ', model: 'Fluke 87V', serial: SN, returnDue: '2000-01-01' });
     ok(r.status === 400, 'วันนัดส่งคืนก่อนวันรับเรื่องไม่ได้', r.body);
-    r = await stage({ stage: 'RECV', tech: 'ช่างทดสอบ', model: 'Fluke 87V', serial: SN });
+    r = await stage({ stage: 'RECV', tech: 'ช่างทดสอบ', sender: 'ผู้ส่งทดสอบ', symptom: 'เปิดไม่ติด' });
+    ok(r.status === 400, 'รับเครื่องต้องมี S/N หรือ Cal. ID', r.body);
+    r = await stage({ stage: 'RECV', tech: 'ช่างทดสอบ', model: 'Fluke 87V', serial: SN, sender: 'ผู้ส่งทดสอบ', symptom: 'เปิดไม่ติด', accessories: 'สาย กล่อง', condition: 'มีรอย' });
     let j = await job(A);
-    ok(r.status === 200 && j.shop === 'RECV' && j.received === today && j.serial === SN && j.tech === 'ช่างทดสอบ', 'รับเครื่อง + ข้อมูลเครื่อง', j);
+    ok(r.status === 200 && j.shop === 'RECV' && j.received === today && j.serial === SN && j.tech === 'ช่างทดสอบ' && j.sender === 'ผู้ส่งทดสอบ', 'รับเครื่อง + ข้อมูลเครื่อง', j);
+    r = await stage({ stage: 'BACK' });
+    ok(r.status === 400, 'ส่งคืนก่อนซ่อมเสร็จไม่ได้', r.body);
+    r = await stage({ stage: 'BILL' });
+    ok(r.status === 400, 'ยังไม่ถึงขั้นวางบิล', r.body);
     r = await stage({ stage: 'FIX' });
     ok(r.status === 400, 'ยังไม่ได้ PO เริ่มซ่อมไม่ได้', r.body);
+    r = await stage({ stage: 'CHECK' });
+    ok(r.status === 200, 'ตรวจเช็คได้โดยไม่ข้ามขั้น', r.body);
     r = await stage({ stage: 'QUOTE' });
     ok(r.status === 200, 'รอลูกค้าอนุมัติ (ช่างเดิมคงอยู่)', r.body);
     r = await post('repair/send', { no: A, supplier: sup.SupplierCode }, 'STAFF');
@@ -85,7 +93,8 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     ok(r.status === 400, 'ถอยสถานะไม่ใส่เหตุผลไม่ได้', r.body);
     r = await stage({ stage: 'CHECK', note: 'ตรวจใหม่ พบอาการเพิ่ม' });
     ok(r.status === 200, 'ถอยสถานะพร้อมเหตุผลได้', r.body);
-    await stage({ stage: 'FIX', note: 'ซ่อมต่อ' });
+    await stage({ stage: 'QUOTE', note: 'ซ่อมต่อ' });
+    await stage({ stage: 'FIX' });
 
     console.log('ผู้รับเหมาและต้นทุนจริง');
     r = await post('repair/send', { no: A, supplier: sup.SupplierCode, cost: -1 }, 'STAFF');
@@ -108,7 +117,7 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     r = await post('repair/part', { no: A, desc: 'ฟิวส์', qty: 2, unit: 100 }, 'STAFF');
     const partId = r.body.id;
     r = await post('repair/part', { no: A, desc: 'สายวัด', qty: 1, unit: 50 }, 'STAFF');
-    await post('repair/part-delete', { id: r.body.id }, 'STAFF');
+    await post('repair/part-delete', { id: r.body.id, reason: 'ทดสอบยกเลิก' }, 'STAFF');
     r = await get('repair/costs?no=' + encodeURIComponent(A), 'ACCOUNT');
     ok(r.status === 200 && r.body.parts.length === 1 && r.body.parts[0].id === partId && r.body.sends[0].cost === 800, 'ต้นทุน : อะไหล่ 1 รายการ ค่าผู้รับเหมา 800', r.body);
     j = await job(A);
@@ -118,6 +127,9 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
 
     console.log('เวลาค้างและงานของฉัน');
     await stage({ stage: 'DONE', returnDue: today, model: 'Fluke 87V', serial: SN });
+    r = await post('repair/cal-quote', { no: A }, 'STAFF');
+    ok(r.status === 200 && r.body.no, 'เปิดใบสอบเทียบต่อได้', r.body);
+    if (r.body.no) made.push(r.body.no);
     await p.request().input('No', sql.NVarChar(30), A).query('UPDATE dbo.Qt_RepairStage SET StageSince = DATEADD(DAY, -30, StageSince), ReturnDue = DATEADD(DAY, -1, CAST(GETDATE() AS DATE)) WHERE QNNo = @No');
     j = await job(A);
     ok(j.late && j.stageDays === 30 && j.stageLimit > 0 && j.returnLate, 'ซ่อมเสร็จค้าง 30 วัน เกินเกณฑ์ และเลยวันนัดส่งคืน', j);
@@ -126,13 +138,21 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     r = await stage({ stage: 'BACK' });
     j = await job(A);
     ok(r.status === 200 && j.back === today && !j.open && j.tat === 0 && !j.late, 'ส่งคืน : ปิดงาน มีวันส่งคืนและเวลาซ่อม', j);
+    r = await stage({ stage: 'BILL' });
+    ok(r.status === 400 && /Invoice/.test(r.body.error || ''), 'ยังไม่มี Invoice วางบิลไม่ได้', r.body);
     r = await get('repair/report', 'GM');
     ok(r.status === 200 && r.body.months.some(m => m.month === today.slice(0, 7) && m.n >= 1) && r.body.techs.some(t => t.tech === 'ช่างทดสอบ' && t.done >= 1), 'รายงานเวลาซ่อมรายเดือนและรายช่าง', r.body.techs);
 
     console.log('ซ่อมซ้ำในประกัน');
-    r = await post('repair/stage', { no: B, stage: 'RECV', tech: 'ช่างทดสอบ', serial: SN }, 'STAFF');
+    r = await post('repair/stage', { no: B, stage: 'RECV', tech: 'ช่างทดสอบ', serial: SN, sender: 'ผู้ส่งทดสอบ', symptom: 'เสียซ้ำ' }, 'STAFF');
     j = await job(B);
     ok(r.status === 200 && j.repeatOf === A && j.repeatBack === today, 'เครื่องเดิมกลับมาภายในระยะประกัน = ซ่อมซ้ำ', j);
+    r = await post('repair/stage', { no: B, stage: 'CHECK' }, 'STAFF');
+    ok(r.status === 200, 'ตรวจเครื่องซ้ำได้', r.body);
+    r = await post('repair/stage', { no: B, stage: 'QUOTE' }, 'STAFF');
+    ok(r.status === 400, 'ซ่อมซ้ำต้องเลือกฟรีหรือคิดเงินก่อนส่งราคา', r.body);
+    r = await post('repair/stage', { no: B, stage: 'QUOTE', warranty: 'C', warrantyReason: 'ลูกค้าทำตกเอง' }, 'STAFF');
+    ok(r.status === 200, 'เลือกคิดเงินพร้อมเหตุผลแล้วส่งราคาได้', r.body);
     r = await get('crm/customer?cid=' + encodeURIComponent(cust.CustomerNo), 'GM');
     const rs = r.body.repairs || [];
     ok(rs.some(x => x.no === A && x.stage === 'BACK') && rs.some(x => x.no === B && x.repeatOf === A), 'ลูกค้า 360 : ประวัติซ่อมและซ่อมซ้ำ', rs.slice(0, 3));
@@ -148,8 +168,16 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
   } catch (e) { fail++; console.log('ERROR', e); }
   finally {
     for (const no of made) {
+      const pos = (await p.request().input('No', sql.NVarChar(30), no).query(`SELECT PoNo FROM dbo.Qt_RepairSend WHERE QNNo = @No AND PoNo IS NOT NULL`)).recordset;
       await p.request().input('No', sql.NVarChar(30), no).query(`UPDATE dbo.Qt_Quotation SET QStatus = 'DRAFT', SubmitDate = NULL WHERE QNNo = @No; EXEC dbo.sp_Qt_DeleteDraft @QNNo = @No;`)
         .catch(e => console.log('ลบใบทดสอบไม่ได้', no, e.message));
+      for (const row of pos) {
+        await p.request().input('Po', sql.VarChar(20), row.PoNo).query(`
+          DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
+          WHERE h.VendorPONo = @Po AND h.Status = 'DRAFT' AND h.Remark LIKE N'ค่าซ่อมผู้รับเหมา %';
+          DELETE FROM dbo.Pd_PurchaseOrder WHERE VendorPONo = @Po AND Status = 'DRAFT' AND Remark LIKE N'ค่าซ่อมผู้รับเหมา %';`)
+          .catch(e => console.log('ลบใบสั่งทดสอบไม่ได้', row.PoNo, e.message));
+      }
     }
     console.log(`\nผล: ผ่าน ${pass} ไม่ผ่าน ${fail}`);
     await p.close();

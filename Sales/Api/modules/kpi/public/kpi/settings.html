@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตั้งค่า KPI</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<header>
+  <h1>ตั้งค่า KPI</h1>
+  <span class="nav"><a href="menu.html">สกอร์การ์ด</a> · <a href="dashboard.html?v=kpi">ผลคะแนน</a> · <a href="../home/">เมนู</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <p class="err" id="err"></p>
+  <section class="panel">
+    <h2>งานกลางคืนและคุณภาพข้อมูล</h2>
+    <p class="note" id="jobs"></p>
+    <p class="note" id="odd"></p>
+    <div class="gridwrap"><table class="grid" id="checks"><thead><tr><th>ระดับ</th><th>รายการ</th><th class="r">จำนวน</th><th>วิธีแก้</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="panel">
+    <h2>น้ำหนักต่อกลุ่ม</h2>
+    <p class="note">Balanced Scorecard · การเงิน 40 · ลูกค้า 25 · กระบวนการ 20 · เรียนรู้ 15 · บันทึกได้เมื่อรวมกันได้ 100</p>
+    <div class="dash-filters">
+      <div><label>กลุ่ม</label>
+        <select id="group">
+          <option value="G1">Sales กลุ่ม 1</option>
+          <option value="G2">Sales กลุ่ม 2</option>
+          <option value="AD">Admin กลุ่ม 1</option>
+          <option value="A2">Admin กลุ่ม 2</option>
+        </select>
+      </div>
+      <div><label>รวม</label><span id="wSum" class="asof"></span></div>
+      <div><label>&nbsp;</label><button type="button" class="btn primary" id="wSave">บันทึกน้ำหนัก</button></div>
+    </div>
+    <div class="gridwrap"><table class="grid" id="weights"><thead><tr><th>KPI</th><th class="r">น้ำหนัก</th><th class="r">เป้ากลุ่ม</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="panel">
+    <h2>เป้ารายคน</h2>
+    <div class="form">
+      <div><label>ปี</label><input id="year" type="number" min="2000" max="2100"></div>
+      <div><label>ชื่อในทะเบียน</label><select id="sale"></select></div>
+      <div><label>หัวข้อ</label><select id="code"></select></div>
+      <div><label>เป้า</label><input id="target" inputmode="decimal"></div>
+      <div><label>น้ำหนักเฉพาะคน</label><input id="pWeight" inputmode="decimal"></div>
+      <div><label>เหตุผล</label><input id="tReason" maxlength="300"></div>
+      <div><label>&nbsp;</label><button type="button" class="btn primary" id="tSave">บันทึกเป้า</button></div>
+    </div>
+    <div class="lv-quick">
+      <button type="button" class="btn" id="gen">สร้างเป้าปีนี้จากปีก่อน</button>
+    </div>
+    <p class="note">สร้างเป้าจะไม่ทับแถวที่มีอยู่แล้ว</p>
+  </section>
+  <section class="panel">
+    <h2>ทะเบียนเซลล์และชื่อแฝง</h2>
+    <div class="form">
+      <div><label>ชื่อที่พิมพ์ในใบ</label><input id="alias" maxlength="200"></div>
+      <div><label>ชื่อมาตรฐาน</label><select id="aliasSale"></select></div>
+      <div><label>&nbsp;</label><button type="button" class="btn" id="aSave">จับคู่ชื่อ</button></div>
+    </div>
+    <div class="gridwrap"><table class="grid" id="aliases"><thead><tr><th>ชื่อที่พิมพ์</th><th>ชื่อในทะเบียน</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="panel">
+    <h2>แผนกจากชื่อเครื่องมือ</h2>
+    <p class="note">คำที่อยู่ต้นตารางได้ก่อน คำที่ไม่มีในตารางยังใช้การเดาเดิม</p>
+    <div class="form">
+      <div><label>คำในชื่อ</label><input id="pat" maxlength="80"></div>
+      <div><label>แผนก</label>
+        <select id="dept">
+          <option value="0">Electrical</option>
+          <option value="1">Dimension</option>
+          <option value="2">Pressure</option>
+          <option value="3">Temperature</option>
+          <option value="4">Mass</option>
+          <option value="5">Force &amp; Torque</option>
+          <option value="6">Chemical</option>
+          <option value="7">Optical</option>
+          <option value="8">Time &amp; Frequency</option>
+          <option value="9">อื่น ๆ</option>
+        </select>
+      </div>
+      <div><label>ลำดับ</label><input id="sort" type="number" value="10"></div>
+      <div><label>&nbsp;</label><button type="button" class="btn" id="dSave">เพิ่มกฎ</button></div>
+    </div>
+    <div class="gridwrap"><table class="grid" id="depts"><thead><tr><th>คำ</th><th>แผนก</th><th class="r">ลำดับ</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section class="panel">
+    <h2>แยกยอดใบเสนอราคาหลายธุรกิจ</h2>
+    <div class="form">
+      <div><label>เลขที่ QN</label><input id="qn" maxlength="30"></div>
+      <div><label>ธุรกิจ</label>
+        <select id="biz"><option value="1">สอบเทียบ</option><option value="2">ซ่อม</option><option value="3">อบรม</option><option value="4">สินค้า</option></select>
+      </div>
+      <div><label>ยอด</label><input id="amt" inputmode="decimal"></div>
+      <div><label>&nbsp;</label><button type="button" class="btn" id="sSave">บันทึกการแยก</button></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>ประวัติการแก้เป้า</h2>
+    <div class="gridwrap"><table class="grid" id="hist"><thead><tr><th>เมื่อ</th><th>ชื่อ</th><th>KPI</th><th class="r">เป้าเดิม</th><th class="r">เป้าใหม่</th><th>ผู้แก้</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>

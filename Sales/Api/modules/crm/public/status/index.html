@@ -3,48 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Status Checking</title>
+<title>สถานะเครื่อง</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
 <style>
-header input{width:150px}
-.filters{display:grid;grid-template-columns:2.2fr 1.6fr repeat(4,1fr);gap:10px 14px;align-items:end}
-#q{font-size:15px;padding:8px 10px;border-color:var(--brand2)}
-.chk{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;align-items:center}
-#stChips{display:flex;flex-wrap:wrap;gap:4px 10px}
-.kpis{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-bottom:12px}
-.kpi{cursor:pointer}
-.k1{--k:var(--info)}.k2{--k:var(--danger)}.k3{--k:var(--warning)}.k4{--k:var(--violet)}.k5{--k:var(--teal)}.k6{--k:var(--neutral)}.k7{--k:var(--indigo)}
-.dl{display:grid;grid-template-columns:130px 130px 1fr 130px;gap:6px;align-items:end}
-.dl label{font-size:11px;color:var(--muted)}
-.gridwrap{max-height:calc(100vh - 120px);margin-bottom:0}
-.grid td.d{max-width:260px;overflow:hidden;text-overflow:ellipsis}
-.grid td.c{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .s-PAID{background:var(--neutral-bg);color:var(--neutral);border-color:var(--neutral-line)}
-.more{text-align:center;padding:10px}
-.modal{padding:24px 12px}
-.mbox{max-width:1180px;max-height:calc(100vh - 48px);display:flex;flex-direction:column}
-.mbody{overflow:auto}
+.mbox{max-width:1180px}
 .info{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 16px;margin-bottom:12px}
-.info div{font-size:12px}
-.info b{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.info div{font-size:var(--fs-sm)}
+.info b{display:block;font-size:var(--fs-xs);color:var(--muted);font-weight:400}
 .steps{display:grid;grid-template-columns:repeat(7,1fr);gap:0;margin:8px 0 14px}
-.step{text-align:center;position:relative;padding-top:30px;font-size:12px}
+.step{text-align:center;position:relative;padding-top:30px;font-size:var(--fs-sm)}
 .step::before{content:"";position:absolute;top:11px;left:-50%;right:50%;height:3px;background:var(--line)}
 .step:first-child::before{display:none}
 .step.done::before{background:var(--ok)}
-.step .dot{position:absolute;top:0;left:50%;transform:translateX(-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:var(--panel);line-height:20px;font-size:11px}
+.step .dot{position:absolute;top:0;left:50%;transform:translateX(-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:var(--panel);line-height:20px;font-size:var(--fs-xs)}
 .step.done .dot{background:var(--ok);border-color:var(--ok);color:var(--on-dark)}
 .step.cur .dot{background:var(--info);border-color:var(--info);color:var(--on-dark)}
 .step.late .dot{background:var(--over);border-color:var(--over);color:var(--on-dark)}
 .step .t{font-weight:600}
-.step .dt,.step .no{color:var(--muted);font-size:11px}
-.sub{border:1px solid var(--line);border-radius:6px;width:100%}
-.sub th{background:var(--gray-50);font-size:11px;text-align:left;padding:5px 7px}
-.sub td{font-size:12px;padding:5px 7px;border-top:1px solid var(--line-soft)}
-.sub tr.sel td{background:var(--selected);font-weight:600}
-.sub tbody tr{cursor:pointer}
+.step .dt,.step .no{color:var(--muted);font-size:var(--fs-xs)}
 .links{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.dl{display:grid;grid-template-columns:130px 130px 1fr 130px;gap:6px;align-items:end}
 @media print{
   @page{size:A4 landscape;margin:10mm}
   body>*:not(#printArea){display:none!important}
@@ -52,45 +33,22 @@ header input{width:150px}
   #printArea td,#printArea th{border:1px solid var(--print-line);padding:3px 5px}
 }
 @media (max-width:1100px){
-  .filters{grid-template-columns:1fr 1fr}
-  .kpis{grid-template-columns:1fr 1fr 1fr}
   .info{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:1fr 1fr}
 }
 </style>
 </head>
 <body>
 <header>
-  <h1>Status Checking</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation/">Quotation</a> · <a href="../account/">Account</a> · <a href="../product/">สินค้า</a></span>
+  <h1>สถานะเครื่อง</h1>
+  <span class="nav">ระบบขาย · <a href="../crm/">crm</a> · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation/">ใบเสนอราคา</a> · <a href="../account/">Account</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
-  <label>ผู้บันทึก <input id="uName" placeholder="ชื่อผู้แก้ไข"></label>
 </header>
 <main>
-  <div class="panel">
-    <div class="filters">
-      <div><label class="f">ค้นหาเลขใดก็ได้: Cal ID · Serial · Asset · RN · WO · QN · Cert No. · Invoice · RV · Customer Req. No.</label><input type="text" id="q" placeholder="เช่น PCAL201289, RN11322/26 แล้วกด Enter เพื่อเปิดรายละเอียด" autofocus></div>
-      <div><label class="f">ลูกค้า (ชื่อ หรือ Customer ID)</label><input type="text" id="fCust" list="custList" placeholder="ทุกลูกค้า"><datalist id="custList"></datalist></div>
-      <div><label class="f">ปีที่รับเครื่อง</label><select id="fYear"></select></div>
-      <div><label class="f">Service Type</label><select id="fType"></select></div>
-      <div><label class="f">Control By (Sale)</label><select id="fSale"></select></div>
-      <div><label class="f">Description / Model / Manuf.</label><input type="text" id="fDesc" placeholder="บางส่วนของชื่อ"></div>
-    </div>
-    <div class="chk"><span class="f" style="font-size:11px;color:var(--muted)">สถานะ:</span><span id="stChips"></span>
-      <span style="flex:1"></span>
-      <label><input type="checkbox" id="fLatest" checked> แสดงเฉพาะรอบล่าสุดของแต่ละเครื่อง</label>
-      <label><input type="checkbox" id="fNoCert"> เฉพาะที่ยังไม่มีใบ Cert</label>
-      <button class="btn" id="bClear">ล้างตัวกรอง</button>
-    </div>
-  </div>
-  <div class="kpis" id="kpis"></div>
-  <div class="toolbar"><b id="viewName">ทั้งหมด</b><span class="count" id="count"></span><span class="sp"></span>
-    <button class="btn" id="bCsv">Export Excel (CSV)</button></div>
-  <div class="gridwrap"><table class="grid"><thead id="thead"></thead><tbody id="tbody"></tbody></table><div class="more" id="more"></div></div>
-  <p class="note">สถานะคำนวณจากวันที่ในเอกสาร (รับเครื่อง → WO → สอบเทียบ → Cert → ส่งคืน → Invoice → RV) บันทึกได้เฉพาะพักงานและหมายเหตุ ผ่าน <code>sp_St_SetHold</code><br>
-  ข้อมูลมาจากตาราง <code>St_ItemTrack</code> ที่ซิงก์จากโปรแกรมเดิม · เปิดพร้อมตัวกรองได้ด้วย <code>/status/#calid=</code> · <code>#rn=</code> · <code>#qn=</code> · <code>#q=</code><br>
-  ช่อง "ผู้บันทึก" มุมขวาบนคือชื่อที่บันทึกเป็นผู้แก้ไข (ยังไม่มีระบบ login)</p>
+  <div id="list"></div>
+  <p class="note">ค่าเริ่มต้นแสดงรอบล่าสุดของแต่ละเครื่อง กด "แสดงทุกรอบ" เมื่อต้องเปิดรอบเก่า สถานะคำนวณจากวันที่ในเอกสาร บันทึกได้เฉพาะพักงานและหมายเหตุ ชื่อผู้แก้ไขมาจากผู้ที่เข้าระบบ เปิดตรงได้ด้วย <code>/status/#calid=</code> · <code>#rn=</code> · <code>#qn=</code> · <code>#q=</code> แล้วกด Enter</p>
 </main>
-<div class="modal" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div class="mbody" id="mBody"></div></div></div>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div class="mcont" id="mBody"></div></div></div>
 <div class="toast" id="toast"></div>
 <div id="printArea"></div>
 <script src="app.js"></script>

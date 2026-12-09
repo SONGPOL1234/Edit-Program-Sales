@@ -14,7 +14,8 @@
             { k: "status", t: "สถานะ", type: "badge", tones }, { k: "amount", t: "ยอด", type: "money" },
             { k: "date", t: "วันที่", type: "date" }, { t: "อื่น", html: r => "…", csv: r => "…", sortBy: r => … }],
      title: "ทั้งหมด", unit: "รายการ", sum: "amount", csv: "ชื่อไฟล์", actions: [{ t: "+ เพิ่ม", cls: "primary", on: () => … }],
-     sort: { k: "date", desc: true }, limit: 500, empty: "ไม่มีรายการ", onRow: r => …, rowClass: r => "", maxHeight: "calc(100vh - 220px)"
+     sort: { k: "date", desc: true }, limit: 500, empty: "ไม่มีรายการ", onRow: r => …, rowClass: r => "",
+     detail: r => "<table>…</table>", maxHeight: "calc(100vh - 220px)"
    });
    lv.set(rows)   lv.shown() (แถวที่ผ่านตัวกรอง)   lv.refresh()   lv.select(pred) */
 (function () {
@@ -22,7 +23,7 @@
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const money = v => (+v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = v => v == null || v === "" ? "" : (+v).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const fdate = s => { s = String(s || ""); return /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) + (s.length > 10 ? " " + s.slice(11, 16) : "") : s; };
+const fdate = s => window.fmtDate ? window.fmtDate(s) : String(s || "");
 let seq = 0;
 
 function ListView(root, o) {
@@ -151,8 +152,12 @@ function ListView(root, o) {
       const i = +th.dataset.col, on = st.sort && (st.sort.col === i || (st.sort.col == null && cols[i].k === st.sort.k));
       th.classList.toggle("sorted", !!on); th.classList.toggle("desc", !!(on && st.sort.desc));
     });
-    q('[data-lv="body"]').innerHTML = list.slice(0, lim).map((r, i) => `<tr data-i="${i}"${o.rowClass ? ` class="${esc(o.rowClass(r) || "")}"` : ""}>${cols.map(c =>
-      `<td class="${[c.type === "money" || c.type === "num" || c.r ? "r" : "", c.wrap ? "wrap" : "", c.cls || ""].join(" ").trim()}">${cell(c, r)}</td>`).join("")}</tr>`).join("")
+    q('[data-lv="body"]').innerHTML = list.slice(0, lim).map((r, i) => {
+      const row = `<tr data-i="${i}"${o.rowClass ? ` class="${esc(o.rowClass(r) || "")}"` : ""}>${cols.map(c =>
+        `<td class="${[c.type === "money" || c.type === "num" || c.r ? "r" : "", c.wrap ? "wrap" : "", c.cls || ""].join(" ").trim()}">${cell(c, r)}</td>`).join("")}</tr>`;
+      const extra = o.detail ? o.detail(r) : "";
+      return extra ? row + `<tr class="lv-detail"><td colspan="${cols.length}">${extra}</td></tr>` : row;
+    }).join("")
       || `<tr><td colspan="${cols.length}" class="note">${esc(st.rows.length ? "ไม่มีรายการตามตัวกรอง" : (o.empty || "ไม่มีรายการ"))}</td></tr>`;
     q('[data-lv="more"]').style.display = list.length > lim ? "" : "none";
     root.querySelectorAll("[data-quick]").forEach(x => x.classList.toggle("on", +x.dataset.quick === st.quick));

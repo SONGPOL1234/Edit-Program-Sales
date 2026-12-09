@@ -58,7 +58,7 @@ function baseCols(extra) {
 }
 
 ListView.tabs("tabs", t => { if (t === "rep") loadReport(); });
-const dN = ListView.dialog("dlgN"), dS = ListView.dialog("dlgS"), dSend = ListView.dialog("dlgSend"), dCost = ListView.dialog("dlgCost");
+const dN = ListView.dialog("dlgN"), dS = ListView.dialog("dlgS"), dSend = ListView.dialog("dlgSend"), dCost = ListView.dialog("dlgCost"), dA = ListView.dialog("dlgA");
 const lateF = x => x.open && x.late;
 const lv = ListView($("list"), {
   search: { ph: "QN ลูกค้า เรื่อง เครื่อง S/N", keys: ["no", "cid", "cust", "subject", "po", "device", "tech"] },
@@ -68,6 +68,9 @@ const lv = ListView($("list"), {
   quick: [
     { t: "งานเปิด", f: x => x.open }, { t: "ค้างเกินเกณฑ์", f: lateF }, { t: "เลยวันนัดส่งคืน", f: x => x.returnLate },
     { t: "ซ่อมซ้ำในประกัน", f: x => !!x.repeatOf }, { t: "ในแล็บ", f: x => !x.onsite }, { t: "นอกสถานที่", f: x => !!x.onsite },
+    { t: "รับเครื่อง", f: x => x.shop === "RECV" }, { t: "รออะไหล่", f: x => x.shop === "PART" },
+    { t: "คิวช่าง", f: x => x.open && ["RECV", "CHECK", "FIX", "PART", "DONE"].includes(x.shop) },
+    { t: "ค้างไม่มารับ 30 วัน", f: x => x.shop === "DONE" && (x.stageDays || 0) >= 30 },
   ],
   kpis: [
     { l: "ใบซ่อมทั้งหมด", tone: "brand", v: sum, money: true },
@@ -120,7 +123,7 @@ const sendCols = extra => [qnCol(), { k: "cust", t: "ลูกค้า", wrap: 
   { k: "note", t: "หมายเหตุ", wrap: true }, extra];
 const sendLv = ListView($("sendList"), {
   search: { ph: "QN ผู้ขาย", keys: ["no", "cust", "supplierName"] }, chips: { k: "st", label: "สถานะ", tones: SEND },
-  cols: sendCols({ t: "", csv: false, sort: false, html: x => (P.edit && !["BACK", "READY"].includes(x.st) ? `<button class="btn sm" data-ready="${x.id}">พร้อมรับคืน</button> ` : "") + `<button class="btn sm" data-cost="${esc(x.no)}">ค่าซ่อม</button>` }),
+  cols: sendCols({ t: "", csv: false, sort: false, html: x => (P.edit && !["BACK", "READY"].includes(x.st) ? `<button class="btn sm" data-ready="${x.id}">พร้อมรับคืน</button> ` : "") + (P.edit && x.st !== "BACK" ? `<button class="btn sm ok" data-back="${x.id}">รับคืน</button> ` : "") + `<button class="btn sm" data-cost="${esc(x.no)}">ค่าซ่อม</button>` + (x.po ? `<span class="note">${esc(x.po)}</span>` : "") }),
   title: "ส่งผู้รับเหมา", unit: "งาน", sum: "cost", csvName: "Repair_Send", empty: "ยังไม่มีการส่งผู้รับเหมา",
   actions: P.edit ? [{ t: "+ ส่งผู้รับเหมา", cls: "primary", on: openSend }] : [],
 });
@@ -184,6 +187,20 @@ function paint(list) {
   recv.set(rows.filter(r => ["RECV", "CHECK", "QUOTE"].includes(r.shop)));
   const shown = rows.find(r => r.recorded);
   if (shown) showHist(shown);
+  renderToday(rows);
+}
+function renderToday(list) {
+  const quote = list.filter(x => x.shop === "QUOTE");
+  const done = list.filter(x => x.shop === "DONE");
+  const row = x => `<tr><td><b>${esc(x.no)}</b></td><td class="wrap">${esc(x.cust)}</td><td>${stageHtml(x)}</td><td>${esc(x.tech || "")}</td></tr>`;
+  ListView.kpis($("todayK"), [
+    { l: "รออนุมัติราคา", v: quote.length, tone: "amber" },
+    { l: "ซ่อมเสร็จรอรับ", v: done.length, tone: "teal" },
+    { l: "ค้างไม่มารับ 30 วัน", v: done.filter(x => (x.stageDays || 0) >= 30).length, tone: "danger" },
+    { l: "ค้างเกินเกณฑ์", v: list.filter(x => x.open && x.late).length, tone: "warning" },
+  ]);
+  $("todayQuote").innerHTML = `<table class="grid"><tbody>${quote.slice(0, 12).map(row).join("") || `<tr><td class="note">ไม่มีใบที่รออนุมัติ</td></tr>`}</tbody></table>`;
+  $("todayDone").innerHTML = `<table class="grid"><tbody>${done.slice(0, 12).map(row).join("") || `<tr><td class="note">ไม่มีเครื่องที่ซ่อมเสร็จแล้วยังไม่รับ</td></tr>`}</tbody></table>`;
 }
 
 /* ---------- สถานะงาน ---------- */
@@ -195,7 +212,22 @@ function stageHint() {
   if (x && ["LOST", "CANCELLED"].includes(x.st) && st !== "BACK") msgs.push("ใบนี้แพ้งาน / ยกเลิกแล้ว บันทึกได้เฉพาะส่งคืน");
   if (x && x.recorded && (RANK[st] ?? 0) < (RANK[x.shop] ?? 0)) msgs.push("ถอยสถานะ ต้องใส่เหตุผลในหมายเหตุ");
   if (NEED_TECH.includes(st)) msgs.push("ขั้นนี้ต้องมีชื่อช่าง");
+  if (x && (RANK[st] ?? 0) > (RANK[x.shop] ?? 0) + 1) msgs.push("ข้ามขั้นไม่ได้");
+  if (st === "RECV" && !$("sSerial").value && !$("sCalid").value) msgs.push("ต้องมี S/N หรือ Cal. ID");
+  if (st === "BACK" && x && x.openSend) msgs.push("ยังมีเครื่องอยู่ที่ผู้รับเหมา");
+  if (st === "BILL") msgs.push("วางบิลได้เมื่อออก Invoice แล้ว");
+  if (x && x.repeatOf && ["QUOTE", "FIX", "PART", "DONE"].includes(st) && !$("sWar").value && !x.warranty) msgs.push("ซ่อมซ้ำต้องเลือกซ่อมฟรีหรือคิดเงิน");
   $("stHint").textContent = msgs.join(" · ");
+}
+function fileData(input) {
+  const f = input.files && input.files[0];
+  if (!f) return null;
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(new Error("อ่านรูปไม่ได้"));
+    r.readAsDataURL(f);
+  });
 }
 function openStage(no) {
   const x = rows.find(r => r.no === no);
@@ -207,18 +239,54 @@ function openStage(no) {
   $("tech").value = x.tech || "";
   $("note").value = "";
   $("sModel").value = x.model || ""; $("sSerial").value = x.serial || ""; $("sCalid").value = x.calid || ""; $("sReturn").value = x.returnDue || "";
+  $("sReceived").value = x.received || "";
+  $("sSymptom").value = x.symptom || ""; $("sAcc").value = x.accessories || ""; $("sCond").value = x.condition || "";
+  $("sSender").value = x.sender || ""; $("sPhotoNote").value = x.photoNote || ""; $("sWar").value = x.warranty || ""; $("sWarWhy").value = x.warrantyReason || "";
+  $("sPhoto").value = ""; $("sSign").value = "";
+  $("bTech").href = "tech.html?no=" + encodeURIComponent(x.no);
   $("sNow").textContent = x.recorded ? `ตอนนี้ : ${SHOP[x.shop][0]}${x.stageDays != null ? " " + x.stageDays + " วัน" : ""}${x.shopNote ? " · " + x.shopNote : ""}` : "ยังไม่เคยบันทึกสถานะงาน";
+  $("sInst").textContent = "กำลังหาประวัติเครื่อง…";
   stageHint();
   dS.err("");
   dS.open();
+  get("/api/repair/instrument?no=" + encodeURIComponent(x.no)).then(j => {
+    $("sInst").textContent = (j.rows || []).length ? "ทะเบียนเครื่องมือ: " + j.rows.map(r => [r.calid, r.model, r.serial, r.cert].filter(Boolean).join(" ")).join(" · ") : "ไม่พบเครื่องนี้ในทะเบียนสอบเทียบ";
+  }).catch(() => { $("sInst").textContent = ""; });
 }
 $("stage").onchange = stageHint;
 $("bStage").onclick = async () => {
   try {
-    await post("/api/repair/stage", { no: $("qn").dataset.no, stage: $("stage").value, note: $("note").value, tech: $("tech").value,
-      model: $("sModel").value, serial: $("sSerial").value, calid: $("sCalid").value, returnDue: $("sReturn").value });
+    const no = $("qn").dataset.no;
+    const body = { no, stage: $("stage").value, note: $("note").value, tech: $("tech").value,
+      model: $("sModel").value, serial: $("sSerial").value, calid: $("sCalid").value, returnDue: $("sReturn").value, received: $("sReceived").value,
+      symptom: $("sSymptom").value, accessories: $("sAcc").value, condition: $("sCond").value, photoNote: $("sPhotoNote").value, sender: $("sSender").value };
+    if ($("sWar").value) { body.warranty = $("sWar").value; body.warrantyReason = $("sWarWhy").value; }
+    await post("/api/repair/stage", body);
+    for (const [input, kind] of [[$("sPhoto"), "photo"], [$("sSign"), "sign"]]) {
+      const data = await fileData(input);
+      if (data) await post("/api/repair/photo", { no, kind, data });
+    }
     dS.close(); await load();
   } catch (e) { dS.err(e.message); }
+};
+$("bAssessOpen").onclick = () => { $("aFound").value = ""; $("aLabor").value = "0"; $("aFee").value = "0"; dA.err(""); dA.open(); };
+$("bAssess").onclick = async () => {
+  try {
+    const x = rows.find(r => r.no === $("qn").dataset.no);
+    await post("/api/repair/assess", { no: $("qn").dataset.no, kind: $("aKind").value, found: $("aFound").value, labor: $("aLabor").value, fee: $("aFee").value, warranty: $("sWar").value, warrantyReason: $("sWarWhy").value });
+    dA.close(); dS.close(); await load();
+    if (x) openStage(x.no);
+  } catch (e) { dA.err(e.message); }
+};
+$("bCal").onclick = async () => {
+  try {
+    const j = await post("/api/repair/cal-quote", { no: $("qn").dataset.no });
+    location.href = "../quotation/#qn=" + encodeURIComponent(j.no);
+  } catch (e) { dS.err(e.message); }
+};
+$("bStore").onclick = async () => {
+  try { await post("/api/repair/storage", { no: $("qn").dataset.no }); dS.close(); await load(); }
+  catch (e) { dS.err(e.message); }
 };
 
 /* ---------- ต้นทุนจริง ---------- */
@@ -236,15 +304,19 @@ async function openCost(no) {
 function drawCost(c) {
   const j = c.job;
   const partSum = c.parts.reduce((a, p) => a + p.amount, 0), sendSum = c.sends.reduce((a, s) => a + (s.cost || 0), 0);
-  const cost = partSum + sendSum;
+  const cost = partSum + sendSum + (j.laborCost || 0);
   $("cBody").innerHTML = `<p class="hint"><b>${esc(j.cust || "")}</b> · ${esc(deviceText(j) || j.subject || "")} · ราคาเสนอ <b>${fmtM(j.amount)}</b> · ${j.hasActual ? `ต้นทุนจริง <b>${fmtM(cost)}</b> · กำไร <b>${fmtM(j.amount - cost)}</b>${j.amount ? ` (${Math.round((j.amount - cost) / j.amount * 100)}%)` : ""}` : "ยังไม่บันทึกต้นทุนจริง"}</p>
     <h3>ค่าผู้รับเหมา</h3><table class="grid"><thead><tr><th>ผู้ขาย</th><th>ส่ง</th><th>สถานะ</th><th class="r">ค่าซ่อม</th><th></th></tr></thead><tbody>${c.sends.map(s => `<tr><td>${esc(s.supplierName)}</td><td>${esc(ListView.date(s.sent))}</td><td>${badge(SEND, s.st)}</td><td class="r">${P.edit ? `<input type="number" min="0" step="0.01" data-scost="${s.id}" data-sst="${esc(s.st)}" value="${s.cost ?? ""}" style="width:120px">` : (s.cost == null ? "" : fmtM(s.cost))}</td><td>${P.edit ? `<button class="btn sm" data-ssave="${s.id}">บันทึก</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="5">ไม่ได้ส่งผู้รับเหมา</td></tr>`}</tbody></table>
-    <h3>อะไหล่ / ค่าใช้จ่ายอื่น</h3><table class="grid"><thead><tr><th>รายการ</th><th class="r">จำนวน</th><th class="r">ต่อหน่วย</th><th class="r">รวม</th><th>ผู้บันทึก</th><th></th></tr></thead><tbody>${c.parts.map(p => `<tr><td>${esc(p.desc)}</td><td class="r">${p.qty}</td><td class="r">${fmtM(p.unit)}</td><td class="r">${fmtM(p.amount)}</td><td>${esc(p.by || "")} ${esc(ListView.date(p.at))}</td><td>${P.edit ? `<button class="btn sm" data-pdel="${p.id}">ลบ</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="6">ยังไม่มีรายการ</td></tr>`}</tbody></table>`;
+    <h3>อะไหล่ / ค่าใช้จ่ายอื่น</h3><table class="grid"><thead><tr><th>รายการ</th><th class="r">จำนวน</th><th class="r">ต่อหน่วย</th><th class="r">รวม</th><th>ผู้บันทึก</th><th></th></tr></thead><tbody>${c.parts.map(p => `<tr><td>${esc(p.desc)}</td><td class="r">${p.qty}</td><td class="r">${fmtM(p.unit)}</td><td class="r">${fmtM(p.amount)}</td><td>${esc(p.by || "")} ${esc(ListView.date(p.at))}</td><td>${P.edit ? `<button class="btn sm" data-pdel="${p.id}">ยกเลิก</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="6">ยังไม่มีรายการ</td></tr>`}</tbody></table>`;
 }
 $("cBody").addEventListener("click", async e => {
   const del = e.target.closest("[data-pdel]"), save = e.target.closest("[data-ssave]");
   try {
-    if (del) await post("/api/repair/part-delete", { id: +del.dataset.pdel });
+    if (del) {
+      const reason = prompt("เหตุผลที่ยกเลิกรายการนี้");
+      if (!reason) return;
+      await post("/api/repair/part-delete", { id: +del.dataset.pdel, reason });
+    }
     else if (save) {
       const inp = $("cBody").querySelector(`[data-scost="${save.dataset.ssave}"]`);
       await post("/api/repair/send-status", { id: +save.dataset.ssave, status: inp.dataset.sst, cost: inp.value });
@@ -253,9 +325,16 @@ $("cBody").addEventListener("click", async e => {
     load();
   } catch (err) { dCost.err(err.message); }
 });
+$("bHours").onclick = async () => {
+  try {
+    await post("/api/repair/hours", { no: curCost, hours: $("pHours").value });
+    drawCost(await get("/api/repair/costs?no=" + encodeURIComponent(curCost)));
+    load();
+  } catch (e) { dCost.err(e.message); }
+};
 $("bPart").onclick = async () => {
   try {
-    await post("/api/repair/part", { no: curCost, desc: $("pDesc").value, qty: $("pQty").value, unit: $("pUnit").value });
+    await post("/api/repair/part", { no: curCost, desc: $("pDesc").value, qty: $("pQty").value, unit: $("pUnit").value, product: $("pProduct").value });
     $("pDesc").value = ""; $("pUnit").value = ""; $("pQty").value = "1"; dCost.err("");
     drawCost(await get("/api/repair/costs?no=" + encodeURIComponent(curCost)));
     load();
@@ -268,7 +347,7 @@ function openSend() {
   const choices = rows.filter(r => r.approved && ["FIX", "PART"].includes(r.shop) && !busy.has(r.no));
   $("sendQn").innerHTML = choices.map(r => `<option value="${esc(r.no)}">${esc(r.no)} ${esc(r.cust)}</option>`).join("");
   $("sendHint").textContent = choices.length ? "" : "ไม่มีใบที่ส่งได้ : ต้องได้ PO แล้วและอยู่ขั้นกำลังซ่อมหรือรออะไหล่";
-  $("sendDate").value = today; $("sendNote").value = ""; $("sendCost").value = "";
+  $("sendDate").value = today; $("sendNote").value = ""; $("sendCost").value = ""; $("sendPo").value = "";
   dSend.err("");
   dSend.open();
 }
@@ -278,7 +357,7 @@ async function runSend(id, status) {
 }
 $("bSend").onclick = async () => {
   try {
-    await post("/api/repair/send", { no: $("sendQn").value, supplier: $("sendSup").value, date: $("sendDate").value, note: $("sendNote").value, cost: $("sendCost").value });
+    await post("/api/repair/send", { no: $("sendQn").value, supplier: $("sendSup").value, date: $("sendDate").value, note: $("sendNote").value, cost: $("sendCost").value, po: $("sendPo").value });
     dSend.close(); await load();
   } catch (e) { dSend.err(e.message); }
 };
@@ -298,7 +377,7 @@ async function loadReport() {
     const max = Math.max(1, ...j.months.map(m => m.avgTat || 0));
     $("repBars").innerHTML = j.months.length ? j.months.map(m => `<div class="bar" title="${esc(m.month)} · ${m.n} ใบ · เฉลี่ย ${m.avgTat} วัน · นานสุด ${m.maxTat} วัน"><div class="v">${m.avgTat}</div><div class="col" style="height:${Math.round((m.avgTat || 0) / max * 100)}%"></div><div class="m">${esc(m.month.slice(5))}/${esc(m.month.slice(2, 4))}</div><div class="m">${m.n} ใบ</div></div>`).join("") : `<p class="note">ยังไม่มีงานที่ส่งคืนใน 12 เดือน</p>`;
     $("repMonth").innerHTML = `<thead><tr><th>เดือน</th><th class="r">ใบ</th><th class="r">เฉลี่ย (วัน)</th><th class="r">นานสุด</th><th class="r">ซ่อมซ้ำ</th><th class="r">ยอด</th><th class="r">ต้นทุนจริง</th></tr></thead><tbody>${j.months.map(m => `<tr><td>${esc(m.month)}</td><td class="r">${m.n}</td><td class="r">${m.avgTat}</td><td class="r">${m.maxTat}</td><td class="r">${m.repeat}</td><td class="r">${fmtM(m.sales)}</td><td class="r">${fmtM(m.cost)}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ไม่มีรายการ</td></tr>`}</tbody>`;
-    $("repTech").innerHTML = `<thead><tr><th>ช่าง</th><th class="r">ส่งคืน 12 ด.</th><th class="r">เฉลี่ย (วัน)</th><th class="r">งานเปิด</th><th class="r">ค้างเกินเกณฑ์</th><th class="r">ซ่อมซ้ำ</th></tr></thead><tbody>${j.techs.map(t => `<tr><td>${esc(t.tech)}</td><td class="r">${t.done}</td><td class="r">${t.avgTat ?? ""}</td><td class="r">${t.open}</td><td class="r">${t.late ? `<span class="badge t-danger">${t.late}</span>` : 0}</td><td class="r">${t.repeat}</td></tr>`).join("") || `<tr><td class="note" colspan="6">ไม่มีรายการ</td></tr>`}</tbody>`;
+    $("repTech").innerHTML = `<thead><tr><th>ช่าง</th><th class="r">ส่งคืน 12 ด.</th><th class="r">เฉลี่ย (วัน)</th><th class="r">งานเปิด</th><th class="r">ค้างเกินเกณฑ์</th><th class="r">ซ่อมซ้ำ</th><th class="r">ฟรีในประกัน</th><th class="r">คิดเงิน</th></tr></thead><tbody>${j.techs.map(t => `<tr><td>${esc(t.tech)}</td><td class="r">${t.done}</td><td class="r">${t.avgTat ?? ""}</td><td class="r">${t.open}</td><td class="r">${t.late ? `<span class="badge t-danger">${t.late}</span>` : 0}</td><td class="r">${t.repeat}</td><td class="r">${t.free || 0}</td><td class="r">${t.charge || 0}</td></tr>`).join("") || `<tr><td class="note" colspan="8">ไม่มีรายการ</td></tr>`}</tbody>`;
     $("repErr").textContent = "";
   } catch (e) { $("repErr").textContent = e.message; }
 }
@@ -311,6 +390,12 @@ async function load() {
     const sup = await get("/api/procurement/suppliers").catch(() => ({ rows: [] }));
     suppliers = sup.rows || [];
     $("sendSup").innerHTML = suppliers.map(s => `<option value="${esc(s.code)}">${esc(s.code)} ${esc(s.name)}</option>`).join("");
+  }
+  if (P.edit && !$("pProduct").dataset.ready) {
+    const [tech, prod] = await Promise.all([get("/api/repair/techs").catch(() => ({ rows: [] })), get("/api/repair/products").catch(() => ({ rows: [] }))]);
+    $("techList").innerHTML = (tech.rows || []).map(n => `<option value="${esc(n)}"></option>`).join("");
+    $("pProduct").insertAdjacentHTML("beforeend", (prod.rows || []).map(p => `<option value="${p.id}">${esc(p.sku)} ${esc(p.name)} คงเหลือ ${p.onHand}</option>`).join(""));
+    $("pProduct").dataset.ready = "1";
   }
   paint(data.rows || []);
   hist.set(logs.rows || []);

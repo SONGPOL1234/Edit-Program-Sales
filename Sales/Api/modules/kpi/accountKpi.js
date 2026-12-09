@@ -592,6 +592,9 @@ router.post('/account-kpi/entry', wrap(async (req, res) => {
   const rows = Array.isArray(req.body && req.body.rows) ? req.body.rows : [];
   const by = userOf(req);
   const db = await pool();
+  const locked = await db.request().input('Y', sql.Int, year).input('M', sql.Int, month)
+    .query('SELECT 1 AS x FROM dbo.Ac_KpiClose WHERE KpiYear = @Y AND KpiMonth = @M');
+  if (locked.recordset.length) bad('เดือนนี้ปิดแล้ว เปิดใหม่ได้ที่ GM หรือ MD พร้อมเหตุผล');
   const person = await ownerId(db, req.body && req.body.person);
   const allow = await allowedCodes(db, person);
   const clean = rows.map(r => {
@@ -628,17 +631,27 @@ router.post('/account-kpi/entry', wrap(async (req, res) => {
 
 router.post('/account-kpi/close', wrap(async (req, res) => {
   const { year, month } = yearMonth(req.body);
+  const by = userOf(req);
+  const reason = str(req.body && req.body.reason, 300);
   await (await pool()).request()
-    .input('Y', sql.Int, year).input('M', sql.Int, month).input('By', sql.NVarChar(100), userOf(req))
+    .input('Y', sql.Int, year).input('M', sql.Int, month).input('By', sql.NVarChar(100), by).input('Reason', sql.NVarChar(300), reason)
     .query(`IF NOT EXISTS (SELECT 1 FROM dbo.Ac_KpiClose WHERE KpiYear = @Y AND KpiMonth = @M)
-              INSERT dbo.Ac_KpiClose (KpiYear, KpiMonth, ClosedBy) VALUES (@Y, @M, @By)`);
+              INSERT dbo.Ac_KpiClose (KpiYear, KpiMonth, ClosedBy) VALUES (@Y, @M, @By);
+            INSERT dbo.Ac_KpiCloseHist (KpiYear, KpiMonth, Action, ByName, Reason) VALUES (@Y, @M, 'CLOSE', @By, @Reason)`);
   res.json({ ok: true, year, month });
 }));
 
 router.post('/account-kpi/reopen', wrap(async (req, res) => {
+  const roles = (req.user && req.user.roles) || [];
+  if (!roles.includes('GM') && !roles.includes('MD') && !roles.includes('ADMIN')) bad('เปิดเดือนได้เฉพาะ GM หรือ MD');
   const { year, month } = yearMonth(req.body);
-  await (await pool()).request().input('Y', sql.Int, year).input('M', sql.Int, month)
-    .query('DELETE dbo.Ac_KpiClose WHERE KpiYear = @Y AND KpiMonth = @M');
+  const reason = str(req.body && req.body.reason, 300);
+  if (!reason) bad('เปิดเดือนต้องใส่เหตุผล');
+  const by = userOf(req);
+  await (await pool()).request()
+    .input('Y', sql.Int, year).input('M', sql.Int, month).input('By', sql.NVarChar(100), by).input('Reason', sql.NVarChar(300), reason)
+    .query(`INSERT dbo.Ac_KpiCloseHist (KpiYear, KpiMonth, Action, ByName, Reason) VALUES (@Y, @M, 'REOPEN', @By, @Reason);
+            DELETE dbo.Ac_KpiClose WHERE KpiYear = @Y AND KpiMonth = @M`);
   res.json({ ok: true, year, month });
 }));
 

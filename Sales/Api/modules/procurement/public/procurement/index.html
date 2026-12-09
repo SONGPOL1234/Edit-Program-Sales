@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1>จัดซื้อ</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลจัดซื้อ</a> · <a href="../product/purchase.html">สั่งและรับของ</a> · <a href="../product/">สต็อก</a></span>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลจัดซื้อ</a> · <a href="today.html">งานวันนี้</a> · <a href="../product/purchase.html">สั่งและรับของ</a> · <a href="../product/">สต็อก</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -29,12 +29,12 @@
   <section id="ov">
     <div id="ovK"></div>
     <div class="panel"><h3>ใบสั่งล่าสุด</h3><div id="ovRecent"></div></div>
-    <p class="note">เปิดใบสั่ง อนุมัติ ส่งผู้ขาย และรับของอยู่ที่หน้าสั่งและรับของ ใบสั่งเกินวงเงินต้องผู้จัดการหรือ GM / MD อนุมัติก่อนส่ง แต่ละสินค้าผูกผู้ขายได้รายเดียว จึงยังไม่มีใบขอราคาและสัญญา</p>
+    <p class="note">เปิดใบสั่ง อนุมัติ ส่งผู้ขาย และรับของอยู่ที่หน้าสั่งและรับของ ใบสั่งเกินวงเงินต้องผู้จัดการหรือ GM / MD อนุมัติก่อนส่ง ราคาที่ต่างจากใบสั่งเกินเกณฑ์ค้างรอผู้จัดการ คิวของวันนี้รวมอยู่ที่หน้างานวันนี้</p>
   </section>
   <section id="sup" hidden><div id="supList"></div><p class="note">เพิ่มผู้ขายได้จากปุ่มบนรายการ แล้วไปสร้างใบสั่งที่หน้าสั่งและรับของ</p></section>
   <section id="st" hidden><div id="stList"></div><p class="note">ของค้างคือจำนวนที่สั่งลบของที่รับแล้ว คลิกใบสั่งเพื่อเปิดที่หน้าสั่งและรับของ</p></section>
   <section id="late" hidden><div id="lateList"></div><p class="note">ใบที่ส่งผู้ขายแล้ว ยังรับไม่ครบ และเลยวันนัดส่ง (ETA) ติดตามผู้ขาย หรือแก้วันนัดก่อนส่งใบ</p></section>
-  <section id="cmp" hidden><div id="cmpList"></div><p class="note">แสดงผู้ขายที่ผูกกับสินค้าและทุนเฉลี่ย ระบบขายยังเทียบราคาหลายผู้ขายในสินค้าเดียวกันไม่ได้</p></section>
+  <section id="cmp" hidden><div id="cmpList"></div><p class="note">รายการที่ควรสั่งพร้อมทุนเฉลี่ย ราคาหลายผู้ขายบันทึกที่หน้างานวันนี้ และต้องมีอย่างน้อยสามรายเมื่อยอดใบสั่งเกินวงเงินขอราคา</p></section>
   <section id="hist" hidden>
     <div id="histList"></div>
     <div class="panel"><h3 id="tlTitle">รายละเอียดใบสั่ง</h3><div id="tlDetail"><p class="note">คลิกใบสั่งเพื่อดูบรรทัดและครั้งที่รับของ</p></div></div>

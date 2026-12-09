@@ -12,8 +12,11 @@ function mount(router, ctx) {
       WHERE (@No IS NULL OR QNNo = @No) AND (@Me IS NULL OR QNNo IN (SELECT q.QNNo FROM dbo.Qt_Quotation q WHERE ${QT_MINE('q')}))
       ORDER BY ReviewID DESC;
 
-      SELECT TOP (100) q.QNNo, q.CustomerName, q.QStatus, q.QuoPrice,
-             Review = (SELECT TOP 1 rv.Result FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC)
+      DECLARE @pend TABLE (QNNo NVARCHAR(30), CustomerID NVARCHAR(20), CustomerName NVARCHAR(500), ContactName NVARCHAR(300), ContactTel NVARCHAR(100), QStatus VARCHAR(20), QuoPrice DECIMAL(18,2), Review NVARCHAR(20), CreatedAt DATETIME2(0));
+      INSERT @pend
+      SELECT TOP (100) q.QNNo, q.CustomerID, q.CustomerName, q.ContactName, q.ContactTel, q.QStatus, q.QuoPrice,
+             Review = (SELECT TOP 1 rv.Result FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC),
+             q.CreatedAt
       FROM dbo.Qt_Quotation q
       WHERE ISNULL(q.QuotationType, N'Calibration') = N'Calibration' AND ${QT_MINE('q')}
         AND (
@@ -28,18 +31,46 @@ function mount(router, ctx) {
             )
           )
         )
-      ORDER BY q.CreatedAt DESC`);
-    const [rows, pending] = r.recordsets;
+      ORDER BY q.CreatedAt DESC;
+      SELECT QNNo, CustomerID, CustomerName, ContactName, ContactTel, QStatus, QuoPrice, Review FROM @pend ORDER BY CreatedAt DESC;
+      SELECT i.QNNo, i.LineNum, i.CalID, i.Description, i.Manufacturer, i.Model, i.SerialNo, i.Qty,
+             i.ItemType, i.CertType, i.CustomerID, i.LineStatus, OldRN = i.OldReceiveNo,
+             Due = ${d10('i.DueDate')}, Cert = r.LastCertNo, Cal = ${d10('r.LastCalDate')}
+      FROM dbo.Qt_QuotationItem i
+      JOIN @pend p ON p.QNNo = i.QNNo
+      LEFT JOIN dbo.v_Rc_RecallList r ON r.RecallID = i.RecallID
+      WHERE ISNULL(i.LineStatus, 'SUBMIT') <> 'CANCEL'
+      ORDER BY i.QNNo, i.LineNum;`);
+    const [rows, pending, gear] = r.recordsets;
+    const headCid = new Map((pending || []).map(p => [p.QNNo, String(p.CustomerID || '').trim()]));
+    const byQn = new Map();
+    for (const i of gear || []) {
+      const lineCid = String(i.CustomerID || '').trim();
+      const line = {
+        ln: i.LineNum, calid: i.CalID || '', desc: i.Description || '', manuf: i.Manufacturer || '', model: i.Model || '',
+        sn: i.SerialNo || '', qty: Number(i.Qty) || 0, type: i.ItemType || '-', cert: i.CertType || '',
+        custId: lineCid && lineCid !== (headCid.get(i.QNNo) || '') ? lineCid : '',
+        st: i.LineStatus || 'SUBMIT', due: i.Due || '', oldRn: i.OldRN || '', lastCert: i.Cert || '', calDate: i.Cal || '',
+      };
+      if (!byQn.has(i.QNNo)) byQn.set(i.QNNo, []);
+      byQn.get(i.QNNo).push(line);
+    }
     res.json({
       rows: rows.map(x => ({
         no: x.QNNo, attempt: x.Attempt, date: String(x.ReviewDate).slice(0, 10), by: x.ReviewedBy,
         scope: !!x.InScope, points: !!x.PointsComplete, method: !!x.MethodAgreed, req: !!x.CustomerReqMet,
         cap: !!x.CapabilityOK, result: x.Result, note: x.Note || '',
       })),
-      pending: pending.map(x => ({
-        no: x.QNNo, cust: x.CustomerName || '', st: DB2UI[x.QStatus] || x.QStatus,
-        amount: money(x.QuoPrice) || 0, review: x.Review || '',
-      })),
+      pending: pending.map(x => {
+        const lines = byQn.get(x.QNNo) || [];
+        return {
+          no: x.QNNo, cid: x.CustomerID || '', cust: x.CustomerName || '',
+          contact: x.ContactName ? x.ContactName + (x.ContactTel ? ' (' + x.ContactTel + ')' : '') : '',
+          st: DB2UI[x.QStatus] || x.QStatus,
+          amount: money(x.QuoPrice) || 0, review: x.Review || '', lines,
+          find: lines.map(l => [l.calid, l.desc, l.model, l.manuf, l.sn, l.oldRn, l.custId].join(' ')).join(' '),
+        };
+      }),
     });
   }));
 

@@ -8,8 +8,8 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
-const { need, MANAGERS } = require('../../routes/auth');
-const { scopeOf, MY_CUST, assertMine, onlyAll } = require('../crm/scope');
+const { need, has, MANAGERS } = require('../../routes/auth');
+const { scopeOf, MY_CUST, assertMine, onlyAll, SK } = require('../crm/scope');
 
 const EDIT = need('STAFF', ...MANAGERS);
 const REG = need('SALE', 'STAFF', ...MANAGERS);
@@ -27,8 +27,9 @@ function user50(req) {
   return u ? u.slice(0, 50) : null;
 }
 
-async function snapshot() {
-  const q = await (await pool()).request().query(`
+const mineReg = `(@Me IS NULL OR g.CustomerId IN ${MY_CUST} OR ${SK('g.ReferSaleName')} = @Me)`;
+async function snapshot(me) {
+  const q = await (await pool()).request().input('Me', sql.NVarChar(100), me || null).query(`
     SET NOCOUNT ON;
     SELECT co.CourseId, co.CourseCode, co.CourseName, co.Hours, co.PublicPrice, co.InhousePrice,
            co.DefaultSeats, co.InstCategory, co.Active, co.CertValidYears, co.NextCourseId, nx.CourseCode AS NextCode,
@@ -58,11 +59,13 @@ async function snapshot() {
     JOIN dbo.v_Tr_ClassFinance f ON f.ClassNo = s.ClassNo
     ORDER BY s.StartDate;
     SELECT g.RegId, g.ClassNo, g.CustomerId, p.AccountName, g.Amount, g.Source, g.ReferSaleName, g.PayStatus,
+           g.DiscountStatus, g.AskAmount, g.VatAmt, g.WhtAmt,
            D = CONVERT(CHAR(10), g.RegDate, 23), g.InvoiceNo, InvDate = CONVERT(CHAR(10), g.InvoiceDate, 23),
            PaidDate = CONVERT(CHAR(10), g.PaidDate, 23), g.ReceiptNo,
            Pax = (SELECT COUNT(*) FROM dbo.Tr_Attendee x WHERE x.RegId = g.RegId)
     FROM dbo.Tr_Registration g
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
+    WHERE ${mineReg}
     ORDER BY g.RegId DESC;
     SELECT s.AttendeeId, s.FullName, s.Position, s.CustomerId, p.AccountName, s.ClassNo, s.CourseCode, s.CourseName,
            StartDate = CONVERT(CHAR(10), s.StartDate, 23), s.Attended, s.Score, s.CertNo,
@@ -71,6 +74,8 @@ async function snapshot() {
     JOIN dbo.Tr_Attendee x ON x.AttendeeId = s.AttendeeId
     JOIN dbo.Tr_Course co ON co.CourseId = s.CourseId
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
+    WHERE (@Me IS NULL OR s.CustomerId IN ${MY_CUST} OR EXISTS (
+          SELECT 1 FROM dbo.Tr_Registration rg WHERE rg.RegId = x.RegId AND ${SK('rg.ReferSaleName')} = @Me))
     ORDER BY s.StartDate DESC, s.AttendeeId DESC;
     SELECT tc.TrainerId, tc.CourseId, co.CourseCode, co.CourseName
     FROM dbo.Tr_TrainerCourse tc JOIN dbo.Tr_Course co ON co.CourseId = tc.CourseId;
@@ -82,6 +87,7 @@ async function snapshot() {
     FROM dbo.v_Tr_Leads l
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = CONVERT(NVARCHAR(20), l.CustomerId)
     LEFT JOIN dbo.Tr_Course co ON co.CourseId = l.CourseId
+    WHERE @Me IS NULL OR CONVERT(NVARCHAR(20), l.CustomerId) IN ${MY_CUST}
     UNION ALL
     SELECT d.LeadType, CONVERT(NVARCHAR(20), d.CustomerId), p.AccountName, d.CourseId,
            CASE WHEN d.Interest = 'CAL' THEN NULL ELSE co.CourseCode END,
@@ -91,10 +97,16 @@ async function snapshot() {
     FROM dbo.v_Tr_LeadsFromEvaluation d
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = CONVERT(NVARCHAR(20), d.CustomerId)
     LEFT JOIN dbo.Tr_Course co ON co.CourseId = d.CourseId AND d.CourseId > 0
-    LEFT JOIN dbo.Tr_LeadFollow f ON f.LeadType = 'D' AND f.CustomerId = d.CustomerId AND f.CourseId = d.CourseId;
-    SELECT AttendeeId, ScoreContent, ScoreTrainer, ScoreVenue, Interest, Comment FROM dbo.Tr_Evaluation;
+    LEFT JOIN dbo.Tr_LeadFollow f ON f.LeadType = 'D' AND f.CustomerId = d.CustomerId AND f.CourseId = d.CourseId
+    WHERE @Me IS NULL OR CONVERT(NVARCHAR(20), d.CustomerId) IN ${MY_CUST};
+    SELECT e.AttendeeId, e.ScoreContent, e.ScoreTrainer, e.ScoreVenue, e.Interest, e.Comment
+    FROM dbo.Tr_Evaluation e
+    WHERE @Me IS NULL OR e.AttendeeId IN (
+          SELECT ax.AttendeeId FROM dbo.Tr_Attendee ax
+          JOIN dbo.Tr_Registration g ON g.RegId = ax.RegId
+          WHERE ${mineReg});
     SELECT SettingKey, SettingValue FROM dbo.Tr_Setting
-    WHERE SettingKey IN ('TargetGrowthPct', 'PassScore', 'CertExpireWarnDays');
+    WHERE SettingKey IN ('TargetGrowthPct', 'PassScore', 'CertExpireWarnDays', 'AttendPct', 'CancelFreeDays');
     /* ค้างชำระ : รุ่นจบแล้วยังไม่รับเงิน หรือวางบิลแล้ว (รวมรุ่นที่ยังไม่จบ) พร้อมวันครบกำหนดและการทวงจาก v_Ac_OpenInvoice */
     SELECT g.RegId, g.ClassNo, g.CustomerId, p.AccountName, g.Amount, g.PayStatus, co.CourseName,
            StartDate = CONVERT(CHAR(10), c.StartDate, 23), g.InvoiceNo, InvDate = CONVERT(CHAR(10), g.InvoiceDate, 23),
@@ -107,6 +119,7 @@ async function snapshot() {
     LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.Biz = 'TRN'
          AND o.InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))
     WHERE c.Status <> 'CANCEL' AND ISNULL(g.PayStatus, '') <> 'PAID' AND (c.Status = 'DONE' OR g.PayStatus = 'INV')
+      AND ${mineReg}
     ORDER BY c.StartDate;
   `);
   const byTrainer = (rows, pick) => {
@@ -163,6 +176,7 @@ async function snapshot() {
     regs: q.recordsets[3].map(r => ({
       id: r.RegId, classNo: t(r.ClassNo), cid: t(r.CustomerId), cust: t(r.AccountName), amount: n(r.Amount),
       source: t(r.Source), refer: t(r.ReferSaleName), pay: t(r.PayStatus) || '', date: d(r.D), pax: n(r.Pax),
+      discount: t(r.DiscountStatus), ask: r.AskAmount == null ? null : n(r.AskAmount), vat: n(r.VatAmt), wht: n(r.WhtAmt),
       invoice: t(r.InvoiceNo), invDate: d(r.InvDate), paidDate: d(r.PaidDate), receipt: t(r.ReceiptNo),
     })),
     attendees: q.recordsets[4].map(r => ({
@@ -184,6 +198,8 @@ async function snapshot() {
       pass: Number(set.PassScore) || 60,
       growth: set.TargetGrowthPct == null ? 10 : Number(set.TargetGrowthPct),
       warnDays: Number(set.CertExpireWarnDays) || 90,
+      attend: Number(set.AttendPct) || 80,
+      cancelDays: Number(set.CancelFreeDays) || 7,
     },
     unpaid: q.recordsets[11].map(r => ({
       id: r.RegId, classNo: t(r.ClassNo), cid: t(r.CustomerId), cust: t(r.AccountName),
@@ -196,8 +212,8 @@ async function snapshot() {
 }
 /* ข้อมูลของหน้า training ตามสิทธิ์ผู้ใช้ */
 async function forUser(req) {
-  const D = await snapshot();
   const sc = scopeOf(req);
+  const D = await snapshot(sc.seeAll ? null : sc.me);
   if (sc.seeAll) return D;
   const mine = new Set((await (await pool()).request().input('Me', sql.NVarChar(100), sc.me)
     .query(`SELECT CustomerNo FROM ${MY_CUST} x`)).recordset.map(r => String(r.CustomerNo || '').trim()));
@@ -215,11 +231,6 @@ async function forUser(req) {
   D.trainers.forEach(x => { x.fee = null; });
   return D;
 }
-router.get('/data', wrap(async (req, res) => {
-  const sc = scopeOf(req);
-  res.json({ ...(await forUser(req)), seeAll: sc.seeAll });
-}));
-
 router.get('/targets', onlyAll, wrap(async (req, res) => {
   const year = num(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
   const db = await pool();
@@ -343,13 +354,17 @@ router.post('/register', REG, wrap(async (req, res) => {
   await assertMine(req, customer);
   const source = str(b.source, 5) || 'TEAM';
   if (!['SALE', 'TEAM', 'WEB'].includes(source)) bad('ที่มาของผู้สมัครไม่ถูกต้อง');
+  /* Sale ที่ไม่ใช่เจ้าหน้าที่หรือผู้จัดการ ได้เครดิตผู้แนะนำเป็นชื่อตัวเอง ยอดคิดจากราคาของรุ่นเสมอ */
+  const office = has(req.user, 'STAFF', 'ADMIN', ...MANAGERS);
+  const refer = office ? str(b.refer, 100) : (req.user.saleName || userOf(req));
   const r = await (await pool()).request()
     .input('ClassNo', sql.VarChar(20), classNo)
     .input('CustomerId', sql.VarChar(20), customer)
     .input('Names', sql.NVarChar(sql.MAX), JSON.stringify(names))
     .input('Source', sql.VarChar(5), source)
-    .input('ReferSaleName', sql.NVarChar(100), str(b.refer, 100))
-    .input('Amount', sql.Decimal(12, 2), num(b.amount, 'ยอด', 0))
+    .input('ReferSaleName', sql.NVarChar(100), refer)
+    .input('Amount', sql.Decimal(12, 2), null)
+    .input('AllowOverdue', sql.Bit, has(req.user, 'ADMIN', ...MANAGERS) && b.allowOverdue ? 1 : 0)
     .output('RegId', sql.Int)
     .execute('dbo.sp_Tr_Register');
   res.json({ ok: true, id: r.output.RegId });
@@ -451,16 +466,375 @@ router.post('/pay', PAY, wrap(async (req, res) => {
   const status = str(b.status, 5) || '';
   if (!id) bad('ต้องระบุการลงทะเบียน');
   /* วางบิล : เลขและวันที่ใบแจ้งหนี้  รับเงิน : วันรับเงินและเลขใบเสร็จ (sp_Tr_SetBilling ใน Database/Finance_Collect.sql) */
+  const received = num(b.received, 'ยอดที่รับ', 0);
   await (await pool()).request()
     .input('RegId', sql.Int, id)
-    .input('PayStatus', sql.VarChar(5), status)
+    .input('PayStatus', sql.VarChar(5), received > 0 && status === 'PAID' ? 'INV' : status)
     .input('InvoiceNo', sql.VarChar(30), str(b.invoice, 30))
     .input('InvoiceDate', sql.Date, date(b.invoiceDate, 'วันที่ใบแจ้งหนี้'))
     .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน'))
     .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('VatAmt', sql.Decimal(12, 2), num(b.vat, 'ภาษีขาย', 0))
+    .input('WhtAmt', sql.Decimal(12, 2), num(b.wht, 'หัก ณ ที่จ่าย', 0))
     .execute('dbo.sp_Tr_SetBilling');
+  if (received > 0) {
+    const row = (await (await pool()).request().input('Id', sql.Int, id).query(`
+      SELECT InvoiceNo, Amount, WhtAmt FROM dbo.Tr_Registration WHERE RegId = @Id`)).recordset[0];
+    if (!row || !row.InvoiceNo) bad('รับบางส่วนต้องวางบิลและมีเลขใบแจ้งหนี้ก่อน');
+    await (await pool()).request()
+      .input('Biz', sql.Char(3), 'TRN')
+      .input('InvoiceNo', sql.NVarChar(30), String(row.InvoiceNo).trim())
+      .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน') || new Date().toISOString().slice(0, 10))
+      .input('Amount', sql.Decimal(18, 2), received)
+      .input('Discount', sql.Decimal(18, 2), 0)
+      .input('Fee', sql.Decimal(18, 2), 0)
+      .input('Wht', sql.Decimal(18, 2), num(b.wht, 'หัก ณ ที่จ่าย', 0) || 0)
+      .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
+      .input('WhtCertNo', sql.NVarChar(40), str(b.cert, 40))
+      .input('WhtCertDate', sql.Date, date(b.certDate, 'วันที่หนังสือ'))
+      .input('Note', sql.NVarChar(400), 'อบรม')
+      .input('UserName', sql.NVarChar(100), userOf(req))
+      .output('CashId', sql.Int)
+      .execute('dbo.sp_Ac_SaveCashIn');
+    const paid = Number(row.Amount) - received <= 0.009;
+    if (status === 'PAID' || paid) {
+      await (await pool()).request()
+        .input('RegId', sql.Int, id)
+        .input('PayStatus', sql.VarChar(5), 'PAID')
+        .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน'))
+        .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
+        .input('UserName', sql.NVarChar(100), userOf(req))
+        .execute('dbo.sp_Tr_SetBilling');
+    }
+  }
   res.json({ ok: true });
+}));
+
+router.post('/class-save', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const classNo = str(b.classNo, 20);
+  const start = date(b.start, 'วันเริ่ม');
+  if (!classNo || !start) bad('ต้องมีรุ่นและวันเริ่ม');
+  await (await pool()).request()
+    .input('ClassNo', sql.VarChar(20), classNo)
+    .input('StartDate', sql.Date, start)
+    .input('Days', sql.TinyInt, num(b.days, 'จำนวนวัน', 1, 30) || 1)
+    .input('Venue', sql.NVarChar(200), str(b.venue, 200))
+    .input('TrainerId', sql.Int, num(b.trainerId, 'วิทยากร', 1))
+    .input('Seats', sql.SmallInt, num(b.seats, 'ที่นั่ง', 1, 500))
+    .input('Price', sql.Decimal(12, 2), num(b.price, 'ราคา', 0))
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Tr_SaveClass');
+  res.json({ ok: true });
+}));
+
+router.post('/class-cancel', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const classNo = str(b.classNo, 20);
+  const reason = str(b.reason, 200);
+  if (!classNo || !reason) bad('ต้องมีรุ่นและเหตุผล');
+  const r = await (await pool()).request()
+    .input('ClassNo', sql.VarChar(20), classNo)
+    .input('Reason', sql.NVarChar(200), reason)
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_CancelClass');
+  const row = r.recordset && r.recordset[0];
+  res.json({ ok: true, moved: row ? n(row.Moved) : 0, left: row ? n(row.LeftBehind) : 0, next: row ? t(row.NextClass) : null });
+}));
+
+router.post('/attendee', REG, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'ผู้เข้าอบรม', 1);
+  const action = str(b.action, 10);
+  if (!id || !action) bad('ต้องระบุผู้เรียนและสิ่งที่แก้');
+  const own = await (await pool()).request().input('Id', sql.Int, id).query(`
+    SELECT g.CustomerId FROM dbo.Tr_Attendee x JOIN dbo.Tr_Registration g ON g.RegId = x.RegId WHERE x.AttendeeId = @Id`);
+  if (!own.recordset.length) bad('ไม่พบผู้เข้าอบรม');
+  await assertMine(req, t(own.recordset[0].CustomerId));
+  if (action.toUpperCase() !== 'NAME' && !has(req.user, 'STAFF', 'ADMIN', ...MANAGERS)) bad('ย้ายรุ่นหรือถอนตัวทำได้โดยเจ้าหน้าที่');
+  await (await pool()).request()
+    .input('AttendeeId', sql.Int, id)
+    .input('Action', sql.VarChar(10), action)
+    .input('FullName', sql.NVarChar(150), str(b.name, 150))
+    .input('Position', sql.NVarChar(100), str(b.position, 100))
+    .input('Email', sql.VarChar(150), str(b.email, 150))
+    .input('ToClass', sql.VarChar(20), str(b.toClass, 20))
+    .input('Reason', sql.NVarChar(200), str(b.reason, 200))
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_ChangeAttendee');
+  res.json({ ok: true });
+}));
+
+router.post('/attendance', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const classNo = str(b.classNo, 20);
+  const day = num(b.day, 'วันที่', 1, 30);
+  const rows = Array.isArray(b.rows) ? b.rows.map(x => ({ id: num(x.id, 'ผู้เข้าอบรม', 1), present: x.present ? '1' : '0' })).filter(x => x.id) : [];
+  if (!classNo || !day || !rows.length) bad('ต้องมีรุ่น วันที่ และรายชื่อ');
+  await (await pool()).request()
+    .input('ClassNo', sql.VarChar(20), classNo)
+    .input('DayNo', sql.TinyInt, day)
+    .input('Rows', sql.NVarChar(sql.MAX), JSON.stringify(rows))
+    .execute('dbo.sp_Tr_SaveAttendance');
+  res.json({ ok: true });
+}));
+
+router.get('/attendance', wrap(async (req, res) => {
+  const classNo = str(req.query.classNo, 20);
+  if (!classNo) bad('ต้องระบุรุ่น');
+  const q = await (await pool()).request().input('C', sql.VarChar(20), classNo).query(`
+    SELECT d.AttendeeId, d.DayNo, d.Present
+    FROM dbo.Tr_AttendDay d
+    JOIN dbo.Tr_Attendee x ON x.AttendeeId = d.AttendeeId
+    JOIN dbo.Tr_Registration g ON g.RegId = x.RegId
+    WHERE g.ClassNo = @C`);
+  res.json({ rows: q.recordset.map(r => ({ id: r.AttendeeId, day: n(r.DayNo), present: !!r.Present })) });
+}));
+
+router.post('/void-cert', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'ผู้เข้าอบรม', 1);
+  const reason = str(b.reason, 200);
+  if (!id || !reason) bad('ต้องมีผู้เรียนและเหตุผล');
+  await (await pool()).request()
+    .input('AttendeeId', sql.Int, id)
+    .input('Reason', sql.NVarChar(200), reason)
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_VoidCertificate');
+  res.json({ ok: true });
+}));
+
+router.post('/discount', REG, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'การลงทะเบียน', 1);
+  const amount = num(b.amount, 'ยอดหลังลด', 0);
+  const reason = str(b.reason, 200);
+  if (!id || amount == null || !reason) bad('ต้องมีการลงทะเบียน ยอด และเหตุผล');
+  const own = await (await pool()).request().input('Id', sql.Int, id).query(`SELECT CustomerId FROM dbo.Tr_Registration WHERE RegId = @Id`);
+  if (!own.recordset.length) bad('ไม่พบการลงทะเบียน');
+  await assertMine(req, t(own.recordset[0].CustomerId));
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('Amount', sql.Decimal(12, 2), amount)
+    .input('Reason', sql.NVarChar(200), reason)
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_AskDiscount');
+  res.json({ ok: true });
+}));
+
+router.post('/discount-approve', need(...MANAGERS), wrap(async (req, res) => {
+  const id = num((req.body || {}).id, 'การลงทะเบียน', 1);
+  if (!id) bad('ต้องระบุการลงทะเบียน');
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_ApproveDiscount');
+  res.json({ ok: true });
+}));
+
+router.post('/eval-link', EDIT, wrap(async (req, res) => {
+  const classNo = str((req.body || {}).classNo, 20);
+  if (!classNo) bad('ต้องระบุรุ่น');
+  const r = await (await pool()).request().input('ClassNo', sql.VarChar(20), classNo).output('Token', sql.Char(32)).execute('dbo.sp_Tr_EvalLink');
+  res.json({ ok: true, token: t(r.output.Token), href: '/training/eval.html?token=' + encodeURIComponent(t(r.output.Token) || '') });
+}));
+
+router.get('/eval-public', wrap(async (req, res) => {
+  const token = str(req.query.token, 32);
+  if (!token) bad('ไม่พบลิงก์');
+  const q = await (await pool()).request().input('T', sql.Char(32), token).query(`
+    SELECT c.ClassNo, co.CourseName, StartDate = CONVERT(CHAR(10), c.StartDate, 23), l.Expires
+    FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Class c ON c.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE);
+    SELECT x.AttendeeId, x.FullName
+    FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Registration g ON g.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.Status = 'A'
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE)
+    ORDER BY x.FullName`);
+  if (!q.recordsets[0].length) bad('ลิงก์หมดอายุหรือไม่ถูกต้อง');
+  const c = q.recordsets[0][0];
+  res.json({
+    classNo: t(c.ClassNo), course: t(c.CourseName), start: d(c.StartDate),
+    people: q.recordsets[1].map(r => ({ id: r.AttendeeId, name: t(r.FullName) })),
+  });
+}));
+
+router.post('/eval-public', wrap(async (req, res) => {
+  const b = req.body || {};
+  const token = str(b.token, 32);
+  const id = num(b.id, 'ผู้เข้าอบรม', 1);
+  if (!token || !id) bad('ต้องมีลิงก์และชื่อ');
+  const ok = await (await pool()).request().input('T', sql.Char(32), token).input('Id', sql.Int, id).query(`
+    SELECT 1 AS ok FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Registration g ON g.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.AttendeeId = @Id AND x.Status = 'A'
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE)`);
+  if (!ok.recordset.length) bad('ลิงก์หมดอายุหรือไม่ใช่ผู้เรียนของรุ่นนี้');
+  await (await pool()).request()
+    .input('AttendeeId', sql.Int, id)
+    .input('Content', sql.TinyInt, num(b.content, 'คะแนนเนื้อหา', 1, 5))
+    .input('Trainer', sql.TinyInt, num(b.trainer, 'คะแนนวิทยากร', 1, 5))
+    .input('Venue', sql.TinyInt, num(b.venue, 'คะแนนสถานที่', 1, 5))
+    .input('Interest', sql.VarChar(3), str(b.interest, 3) || '')
+    .input('Comment', sql.NVarChar(1000), str(b.comment, 1000))
+    .execute('dbo.sp_Tr_SaveEvaluation');
+  res.json({ ok: true });
+}));
+
+router.get('/cert-public', wrap(async (req, res) => {
+  const no = str(req.query.no, 20);
+  if (!no) bad('ต้องมีเลขใบประกาศ');
+  const q = await (await pool()).request().input('N', sql.VarChar(20), no).query(`
+    SELECT x.FullName, co.CourseName, Issue = CONVERT(CHAR(10), x.CertIssueDate, 23),
+           Expire = CONVERT(CHAR(10), x.CertExpireDate, 23), x.CertNo
+    FROM dbo.Tr_Attendee x
+    JOIN dbo.Tr_Registration g ON g.RegId = x.RegId
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE x.CertNo = @N`);
+  const row = q.recordset[0];
+  if (!row) { res.json({ ok: true, found: false }); return; }
+  const exp = d(row.Expire);
+  const today = new Date().toISOString().slice(0, 10);
+  res.json({
+    ok: true, found: true, no: t(row.CertNo), name: t(row.FullName), course: t(row.CourseName),
+    issue: d(row.Issue), expire: exp, valid: exp >= today,
+  });
+}));
+
+router.post('/cert-mail', EDIT, wrap(async (req, res) => {
+  const id = num((req.body || {}).id, 'ผู้เข้าอบรม', 1);
+  if (!id) bad('ต้องระบุผู้เรียน');
+  const q = await (await pool()).request().input('Id', sql.Int, id).query(`
+    SELECT x.FullName, x.Email, x.CertNo, co.CourseName, Expire = CONVERT(CHAR(10), x.CertExpireDate, 23)
+    FROM dbo.Tr_Attendee x
+    JOIN dbo.Tr_Registration g ON g.RegId = x.RegId
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE x.AttendeeId = @Id AND x.CertNo IS NOT NULL`);
+  const row = q.recordset[0];
+  if (!row) bad('ยังไม่มีใบประกาศ');
+  if (!row.Email) bad('ผู้เรียนคนนี้ไม่มีอีเมล');
+  const { deliver } = require('../../tools/outbound');
+  const link = (req.get('origin') || '') + '/training/cert.html?no=' + encodeURIComponent(String(row.CertNo).trim());
+  const sent = await deliver({
+    to: String(row.Email).trim(),
+    subject: 'ใบประกาศอบรม ' + String(row.CertNo).trim(),
+    text: `${row.FullName}\nผ่านการอบรม ${row.CourseName}\nเลขที่ ${String(row.CertNo).trim()} หมดอายุ ${d(row.Expire)}\nตรวจสอบใบประกาศได้ที่ ${link}\n`,
+  });
+  res.json({ ok: true, mailed: sent.length > 0, channels: sent });
+}));
+
+router.post('/remind', EDIT, wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SELECT x.Email, x.FullName, c.ClassNo, co.CourseName, c.Venue, StartDate = CONVERT(CHAR(10), c.StartDate, 23)
+    FROM dbo.Tr_Class c
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    JOIN dbo.Tr_Registration g ON g.ClassNo = c.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.Status = 'A'
+    WHERE c.Status = 'OPEN' AND c.StartDate = DATEADD(DAY, 3, CAST(GETDATE() AS DATE))
+      AND NULLIF(LTRIM(x.Email), '') IS NOT NULL`);
+  const { deliver } = require('../../tools/outbound');
+  let nSent = 0;
+  for (const r of q.recordset) {
+    const sent = await deliver({
+      to: String(r.Email).trim(),
+      subject: 'ยืนยันการอบรม ' + t(r.ClassNo),
+      text: `${t(r.FullName)}\nอบรม ${t(r.CourseName)} วันที่ ${d(r.StartDate)}\nสถานที่ ${t(r.Venue) || '-'}\nรุ่น ${t(r.ClassNo)}\n`,
+    });
+    if (sent.length) nSent += 1;
+  }
+  res.json({ ok: true, people: q.recordset.length, mailed: nSent });
+}));
+
+router.get('/today', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @pass DECIMAL(5,1) = ISNULL((SELECT TRY_CAST(SettingValue AS DECIMAL(5,1)) FROM dbo.Tr_Setting WHERE SettingKey = 'PassScore'), 60);
+    SELECT c.ClassNo, co.CourseName, StartDate = CONVERT(CHAR(10), c.StartDate, 23), c.Venue, s.Pax, c.Seats
+    FROM dbo.Tr_Class c
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    JOIN dbo.v_Tr_ClassSummary s ON s.ClassNo = c.ClassNo
+    WHERE c.Status = 'OPEN' AND c.StartDate BETWEEN @today AND DATEADD(DAY, 7, @today)
+    ORDER BY c.StartDate;
+    SELECT c.ClassNo, co.CourseName, EndDate = CONVERT(CHAR(10), c.EndDate, 23),
+           Pending = SUM(CASE WHEN x.Attended IS NULL THEN 1 ELSE 0 END)
+    FROM dbo.Tr_Class c
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    JOIN dbo.Tr_Registration g ON g.ClassNo = c.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.Status = 'A'
+    WHERE c.Status = 'OPEN' AND c.EndDate < @today
+    GROUP BY c.ClassNo, co.CourseName, c.EndDate
+    HAVING SUM(CASE WHEN x.Attended IS NULL THEN 1 ELSE 0 END) > 0;
+    SELECT c.ClassNo, co.CourseName, Missing = SUM(CASE WHEN x.Attended = 1 AND x.Score >= @pass AND x.CertNo IS NULL THEN 1 ELSE 0 END)
+    FROM dbo.Tr_Class c
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    JOIN dbo.Tr_Registration g ON g.ClassNo = c.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.Status = 'A'
+    WHERE c.Status <> 'CANCEL' AND c.EndDate <= @today
+    GROUP BY c.ClassNo, co.CourseName
+    HAVING SUM(CASE WHEN x.Attended = 1 AND x.Score >= @pass AND x.CertNo IS NULL THEN 1 ELSE 0 END) > 0;
+    SELECT f.ClassNo, co.CourseName, f.Pax, f.BreakEvenPax, StartDate = CONVERT(CHAR(10), f.StartDate, 23)
+    FROM dbo.v_Tr_ClassFinance f
+    JOIN dbo.Tr_Course co ON co.CourseId = (SELECT CourseId FROM dbo.Tr_Class WHERE ClassNo = f.ClassNo)
+    WHERE f.Status = 'OPEN' AND f.BreakEvenPax IS NOT NULL AND f.Pax < f.BreakEvenPax
+      AND f.StartDate BETWEEN @today AND DATEADD(DAY, 7, @today);
+  `);
+  const map = (rows, fn) => (rows || []).map(fn);
+  res.json({
+    asof: new Date().toISOString().slice(0, 10),
+    starting: map(q.recordsets[0], r => ({ no: t(r.ClassNo), course: t(r.CourseName), start: d(r.StartDate), venue: t(r.Venue), pax: n(r.Pax), seats: n(r.Seats) })),
+    unchecked: map(q.recordsets[1], r => ({ no: t(r.ClassNo), course: t(r.CourseName), end: d(r.EndDate), pending: n(r.Pending) })),
+    certs: map(q.recordsets[2], r => ({ no: t(r.ClassNo), course: t(r.CourseName), missing: n(r.Missing) })),
+    fill: map(q.recordsets[3], r => ({ no: t(r.ClassNo), course: t(r.CourseName), pax: n(r.Pax), need: n(r.BreakEvenPax), start: d(r.StartDate) })),
+  });
+}));
+
+router.get('/data', wrap(async (req, res) => {
+  const sc = scopeOf(req);
+  const part = str(req.query.part, 12);
+  if (!part) {
+    res.json({ ...(await forUser(req)), seeAll: sc.seeAll });
+    return;
+  }
+  const me = sc.seeAll ? null : sc.me;
+  const db = await pool();
+  const reqs = db.request().input('Me', sql.NVarChar(100), me);
+  if (part === 'boot') {
+    const q = await reqs.query(`
+      SELECT co.CourseId, co.CourseCode, co.CourseName, co.Hours, co.PublicPrice, co.InhousePrice, co.DefaultSeats, co.InstCategory, co.Active, co.CertValidYears, co.NextCourseId
+      FROM dbo.Tr_Course co ORDER BY co.CourseCode;
+      SELECT t.TrainerId, t.TrainerName, t.Active, t.TrainerType FROM dbo.Tr_Trainer t ORDER BY t.TrainerName;
+      SELECT s.ClassNo, StartDate = CONVERT(CHAR(10), s.StartDate, 23), EndDate = CONVERT(CHAR(10), s.EndDate, 23),
+             s.ClassType, s.Status, s.CourseCode, s.CourseName, s.Venue, s.TrainerName, s.Seats, s.Pax, s.Revenue, s.LowFillWarning,
+             c.TrainerId, c.CourseId, c.Days, c.Price
+      FROM dbo.v_Tr_ClassSummary s JOIN dbo.Tr_Class c ON c.ClassNo = s.ClassNo ORDER BY s.StartDate;
+      SELECT SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleName;
+      SELECT SettingKey, SettingValue FROM dbo.Tr_Setting WHERE SettingKey IN ('PassScore', 'AttendPct', 'CancelFreeDays');`);
+    const set = {};
+    q.recordsets[4].forEach(r => { set[t(r.SettingKey)] = t(r.SettingValue); });
+    res.json({
+      seeAll: sc.seeAll,
+      courses: q.recordsets[0].map(r => ({ id: r.CourseId, code: t(r.CourseCode), name: t(r.CourseName), hours: n(r.Hours), publicPrice: n(r.PublicPrice), inhousePrice: n(r.InhousePrice), seats: n(r.DefaultSeats), active: !!r.Active })),
+      trainers: q.recordsets[1].map(r => ({ id: r.TrainerId, name: t(r.TrainerName), active: !!r.Active, type: t(r.TrainerType) || 'I', courses: [], quals: [], fee: null })),
+      classes: q.recordsets[2].map(r => ({
+        no: t(r.ClassNo), start: d(r.StartDate), end: d(r.EndDate), type: t(r.ClassType), st: t(r.Status),
+        code: t(r.CourseCode), name: t(r.CourseName), venue: t(r.Venue), trainer: t(r.TrainerName),
+        seats: n(r.Seats), pax: n(r.Pax), revenue: sc.seeAll ? n(r.Revenue) : null, lowFill: !!r.LowFillWarning,
+        trainerId: r.TrainerId == null ? null : n(r.TrainerId), courseId: n(r.CourseId), days: n(r.Days) || 1, price: n(r.Price),
+        cost: null, profit: null, breakEven: null, costTrainer: null, costVenue: null, costFood: null, costDoc: null, costOther: null, warns: [],
+      })),
+      sales: q.recordsets[3].map(r => t(r.SaleName)).filter(Boolean),
+      settings: { pass: Number(set.PassScore) || 60, attend: Number(set.AttendPct) || 80, cancelDays: Number(set.CancelFreeDays) || 7 },
+    });
+    return;
+  }
+  res.json({ ...(await forUser(req)), seeAll: sc.seeAll });
 }));
 
 router.post('/target', TARGET, wrap(async (req, res) => {

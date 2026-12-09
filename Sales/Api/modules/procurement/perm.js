@@ -10,4 +10,5 @@ module.exports = {
   RECEIVE: need('STAFF', 'ACCOUNT', ...MANAGERS),
   PAY: need('ACCOUNT', ...MANAGERS),
   SETTING: need('GM', 'MD'),
+  ASK: need('SALE', 'STAFF', 'TECH', 'ACCOUNT', ...MANAGERS),
 };

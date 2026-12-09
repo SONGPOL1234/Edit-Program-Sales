@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmt = ListView.num, fmtM = ListView.money, fdate = ListView.date;
 const POST = {
   DRAFT: ["ร่าง", "neutral"], WAITAPP: ["รออนุมัติ", "warning"], APPROVED: ["อนุมัติแล้ว", "teal"], SENT: ["ส่งแล้ว", "info"],
-  PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CANCEL: ["ยกเลิก", "neutral"],
+  PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CLOSED: ["ปิดยอดค้าง", "neutral"], CANCEL: ["ยกเลิก", "neutral"],
 };
 const LEVEL = ["ไม่เกินวงเงิน อนุมัติอัตโนมัติ", "ผู้จัดการอนุมัติ", "GM / MD อนุมัติ"];
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -79,6 +79,11 @@ const dm = ListView($("dmList"), {
     { k: "rd", t: "", type: "badge", tones: { Y: ["พร้อมส่ง", "success"], N: ["ของไม่พอ", "danger"] } }],
   title: "ใบเสนอราคาสินค้าที่ได้ PO แล้ว ยังไม่ออก Invoice", unit: "บรรทัด", csvName: "Waiting_Customers", sort: { k: "poDate" },
   empty: "ไม่มีลูกค้ารอของ (หรือชื่อสินค้าในใบเสนอราคายังไม่ได้จับคู่กับ SKU)",
+  onRow: x => {
+    if (!can.buy || !x.id || !x.supplier || x.ready) return;
+    if (!confirm("สร้างใบสั่งร่าง " + (x.sku || x.name || "") + " จำนวน " + x.qty + (x.no ? " ผูก " + x.no : "") + " ?")) return;
+    run(null, () => pro("demand-order", { id: x.id, supplier: x.supplier, qty: x.qty, qn: x.no }));
+  },
 });
 const sup = ListView($("supList"), {
   search: { ph: "รหัส ชื่อ ผู้ติดต่อ", keys: ["code", "name", "contact", "tel", "email"] },
@@ -92,7 +97,7 @@ const sup = ListView($("supList"), {
   onRow: s => openSup(s),
 });
 
-let D, recv = [], cur = null, recvNo = null;
+let D, recv = [], cur = null, recvNo = null, costVar = 5;
 function paintReceipts() {
   const rows = D.receipts || [];
   $("lcSum").innerHTML = rows.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>วันที่</th><th>ใบสั่ง</th><th>เอกสาร</th><th>ผู้ขาย</th><th class="r">อัตรา</th><th class="r">สินค้า</th><th class="r">ขนส่ง</th><th class="r">ประกัน</th><th class="r">พิธีการ</th><th class="r">อื่น</th><th class="r">ภาษี</th><th class="r">ต้นทุนรวม</th><th>ครบกำหนดจ่าย</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(fdate(r.date || ""))}</td><td>${esc(r.no)}</td><td>${esc(r.doc || "")}</td><td>${esc(r.supplier || "")}</td><td class="r">${fmt(r.fx)}</td><td class="r">${fmtM(r.goods)}</td><td class="r">${fmtM(r.freight)}</td><td class="r">${fmtM(r.insurance)}</td><td class="r">${fmtM(r.clearance)}</td><td class="r">${fmtM(r.other)}</td><td class="r">${fmtM(r.duty)}</td><td class="r">${fmtM(r.landed)}</td><td>${r.paid ? "จ่ายแล้ว " + esc(fdate(r.paid)) : esc(fdate(r.due || ""))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">ยังไม่มีการรับของ ค่าขนส่ง ประกัน พิธีการ และภาษีจะถูกบันทึกตอนกดรับของ</p>`;
@@ -188,9 +193,28 @@ $("dReject").onclick = () => {
 };
 $("dSend").onclick = () => act(() => pro("purchase-orders/send", { no: cur.no, date: today() }));
 $("dCancel").onclick = () => {
-  const reason = prompt(cur.st === "PARTIAL" ? "เหตุผลที่ยกเลิกยอดค้าง (ของที่รับแล้วยังอยู่)" : "เหตุผลที่ยกเลิก");
+  const reason = prompt(cur.st === "PARTIAL" ? "เหตุผลที่ปิดยอดค้าง (ของที่รับแล้วยังอยู่ ใบจะเป็นปิดยอดค้าง)" : "เหตุผลที่ยกเลิก");
   if (reason == null) return;
   act(() => pro("purchase-orders/cancel", { no: cur.no, reason }));
+};
+function unpaidReceipt() {
+  return (D.receipts || []).find(r => r.no === cur.no && !r.paid);
+}
+$("dVoid").onclick = () => {
+  const last = unpaidReceipt();
+  if (!last) return alert("ไม่มีใบรับที่ยังไม่จ่าย");
+  const reason = prompt("เหตุผลยกเลิกใบรับ " + (last.doc || last.id) + " กลับสต็อกและต้นทุน");
+  if (!reason) return;
+  act(() => pro("receipt-void", { id: last.id, reason }));
+};
+$("dBack").onclick = () => {
+  const last = unpaidReceipt();
+  if (!last) return alert("ไม่มีใบรับที่ยังไม่จ่าย");
+  const qty = prompt("จำนวนที่คืนผู้ขาย จากใบ " + (last.doc || last.id) + " บรรทัด 1");
+  if (!qty) return;
+  const reason = prompt("เหตุผลใบลดหนี้");
+  if (!reason) return;
+  act(() => pro("receipt-return", { id: last.id, line: 1, qty: +qty, reason }));
 };
 $("dPrint").onclick = () => window.open("po-print.html?no=" + encodeURIComponent(cur.no), "_blank");
 $("dRecv").onclick = () => { dD.close(); openRecv(cur); };
@@ -201,7 +225,7 @@ function readRecv() {
     const q = document.querySelector(`#rLines input[data-qty="${l.line}"]`);
     const d = document.querySelector(`#rLines input[data-duty="${l.line}"]`);
     const c = document.querySelector(`#rLines input[data-cost="${l.line}"]`);
-    return { line: l.line, sku: l.sku, cost: c ? +c.value || 0 : l.cost, left: l.left, qty: q ? +q.value || 0 : l.left, duty: d ? +d.value || 0 : l.duty };
+    return { line: l.line, sku: l.sku, cost: c ? +c.value || 0 : l.cost, order: l.order || 0, left: l.left, qty: q ? +q.value || 0 : l.left, duty: d ? +d.value || 0 : l.duty };
   }).filter(l => l.qty > 0);
 }
 function preview() {
@@ -211,36 +235,43 @@ function preview() {
   const tot = rows.reduce((a, l) => a + l.thb, 0);
   rows.forEach(l => { l.dutyAmt = l.thb * l.duty / 100; l.share = tot > 0 ? ch * l.thb / tot : 0; l.unit = l.qty > 0 ? (l.thb + l.share + l.dutyAmt) / l.qty : l.cost; });
   const over = rows.filter(l => l.qty > l.left);
+  const hot = rows.filter(l => l.order > 0 && Math.abs(l.cost - l.order) * 100 > l.order * costVar);
   $("rSum").textContent = over.length ? "รับเกินยอดค้าง: " + over.map(l => l.sku).join(", ")
     : rows.length ? "ต้นทุนต่อหน่วยหลังรับเข้า: " + rows.map(l => l.sku + " " + fmtM(l.unit)).join(" · ") + " · รวม " + fmtM(rows.reduce((a, l) => a + l.qty * l.unit, 0))
+      + (hot.length ? " · ราคาต่างจากใบสั่งเกิน " + costVar + "% จะค้างรอผู้จัดการ ยังไม่เข้าสต็อก" : "")
     : "ระบุจำนวนที่รับอย่างน้อยหนึ่งบรรทัด";
 }
 function openRecv(o) {
   recvNo = o.no;
-  recv = o.lines.filter(l => l.qty > l.received).map(l => ({ line: l.line, sku: l.sku, cost: l.orderCost, left: Math.round((l.qty - l.received) * 100) / 100, duty: l.duty || 0 }));
+  recv = o.lines.filter(l => l.qty > l.received).map(l => ({ line: l.line, sku: l.sku, cost: l.orderCost, order: l.orderCost || 0, left: Math.round((l.qty - l.received) * 100) / 100, duty: l.duty || 0 }));
   $("rTitle").textContent = "รับของ " + o.no;
   $("rDate").value = today(); $("rDate").max = today(); $("rDate").min = o.date;
   $("rDoc").value = ""; $("rInv").value = "";
-  $("rFx").value = o.fx || 1; ["rFr", "rIn", "rCl", "rOt"].forEach(id => { $(id).value = 0; });
+  $("rFx").value = o.fx || 1; ["rFr", "rIn", "rCl", "rOt", "rVat", "rWht"].forEach(id => { $(id).value = 0; });
+  ["rFrWho", "rDuWho", "rClWho"].forEach(id => { $(id).value = ""; });
   $("rLines").innerHTML = recv.length ? recv.map(l => `<div class="rline"><div><label>${esc(l.sku)} ค้าง ${fmt(l.left)}</label></div><div><label>จำนวนรับ</label><input data-qty="${l.line}" type="number" min="0" max="${l.left}" step="0.01" value="${l.left}"></div><div><label>ราคาจริง/หน่วย</label><input data-cost="${l.line}" type="number" min="0" step="0.0001" value="${l.cost}"></div><div><label>ภาษี %</label><input data-duty="${l.line}" class="duty" type="number" min="0" max="100" step="0.01" value="${l.duty}"></div></div>`).join("") : `<p class="note">รับครบแล้ว</p>`;
   preview();
   dR.open();
 }
 $("rLines").addEventListener("input", preview);
-["rFx", "rFr", "rIn", "rCl", "rOt"].forEach(id => $(id).addEventListener("input", preview));
-$("rOk").onclick = () => run(dR, () => {
+["rFx", "rFr", "rIn", "rCl", "rOt", "rVat", "rWht"].forEach(id => $(id).addEventListener("input", preview));
+$("rOk").onclick = () => run(dR, async () => {
   const lines = readRecv();
   if (!recvNo || !lines.length) throw new Error("ระบุจำนวนที่รับ");
-  return api("receive-po", {
+  const r = await api("receive-po", {
     no: recvNo, doc: $("rDoc").value, date: $("rDate").value, invoice: $("rInv").value, fx: +$("rFx").value || 1,
     freight: +$("rFr").value || 0, insurance: +$("rIn").value || 0, clearance: +$("rCl").value || 0, other: +$("rOt").value || 0,
+    vat: +$("rVat").value || 0, wht: +$("rWht").value || 0,
+    freightPayee: $("rFrWho").value, dutyPayee: $("rDuWho").value, clearPayee: $("rClWho").value,
     lines: lines.map(l => ({ line: l.line, qty: l.qty, cost: l.cost, duty: l.duty })),
   });
+  if (r.hold) alert("ราคาต่างจากใบสั่งเกิน " + costVar + "% รายการค้างรอผู้จัดการ ยังไม่เข้าสต็อกและยังไม่คิดต้นทุนเฉลี่ย");
 });
 
 async function reload() {
   const [p, d] = await Promise.all([api("purchase"), pro("demand").catch(() => ({ rows: [], unmapped: 0 }))]);
   D = p;
+  costVar = (p.settings && p.settings.costVar) || 5;
   qtyOf.clear();
   D.orders.forEach(o => { o.skus = o.lines.map(l => l.sku + " × " + fmt(l.qty)).join(", "); });
   D.suggest.forEach(x => { x.urg = x.urgent ? 1 : 0; });

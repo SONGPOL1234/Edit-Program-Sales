@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แบบประเมินหลังอบรม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+</head>
+<body>
+<header><h1>แบบประเมินหลังอบรม</h1><span class="asof" id="asof"></span></header>
+<main>
+  <div class="panel"><div class="form">
+    <div class="w4"><p id="who" class="note">กำลังโหลด…</p></div>
+    <div class="w2"><label>ชื่อผู้เรียน</label><select id="whoId"></select></div>
+    <div><label>เนื้อหา (1–5)</label><input id="content" type="number" min="1" max="5" value="5"></div>
+    <div><label>วิทยากร (1–5)</label><input id="trainer" type="number" min="1" max="5" value="5"></div>
+    <div><label>สถานที่ (1–5)</label><input id="venue" type="number" min="1" max="5" value="5"></div>
+    <div><label>สนใจเพิ่ม</label><select id="interest"><option value="">ไม่ระบุ</option><option value="IH">สนใจ In-house</option><option value="CAL">สนใจบริการสอบเทียบ</option></select></div>
+    <div class="w4"><label>ความเห็น</label><textarea id="comment"></textarea></div>
+    <div class="w4"><button class="btn primary" id="b" type="button">ส่งแบบประเมิน</button><p class="err" id="err"></p></div>
+  </div></div>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get("token") || "";
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  try {
+    const r = await fetch("/api/training/eval-public?token=" + encodeURIComponent(token));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("asof").textContent = d.classNo + " · " + d.start;
+    $("who").textContent = d.course;
+    $("whoId").innerHTML = d.people.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  } catch (e) { $("who").textContent = e.message; $("b").disabled = true; }
+  $("b").onclick = async () => {
+    $("err").textContent = "";
+    try {
+      const r = await fetch("/api/training/eval-public", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        token, id: +$("whoId").value, content: +$("content").value, trainer: +$("trainer").value, venue: +$("venue").value, interest: $("interest").value, comment: $("comment").value,
+      }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("err").textContent = "บันทึกแล้ว ขอบคุณ";
+    } catch (e) { $("err").textContent = e.message; }
+  };
+})();
+</script>
+</body>
+</html>

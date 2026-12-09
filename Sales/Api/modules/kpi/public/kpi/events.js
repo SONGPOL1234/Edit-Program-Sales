@@ -22,7 +22,7 @@ const lv = ListView($("list"), {
   cols: [{ k: "date", t: "วันที่", type: "date" }, { k: "topic", t: "หัวข้อ" }, { k: "sale", t: "ชื่อ", wrap: true },
     { k: "result", t: "ผล", type: "badge", tones: { OK: ["ครบ", "success"], MISS: ["ไม่ครบ", "danger"], RET: ["คืนสินค้า", "warning"] } },
     { k: "ref", t: "อ้างอิง" }, { k: "note", t: "หมายเหตุ", wrap: true },
-    { t: "", csv: false, sort: false, html: x => `<button class="btn sm danger" data-id="${x.id}">ลบ</button>` }],
+    { t: "", csv: false, sort: false, html: x => `<button class="btn sm danger" data-id="${x.id}">ยกเลิก</button>` }],
   title: "เหตุการณ์ที่บันทึก", unit: "รายการ", csvName: "Kpi_Events", empty: "ยังไม่มีรายการในปีนี้", sort: { k: "date", desc: true },
   actions: [{ t: "+ บันทึกเหตุการณ์", cls: "primary", on: openNew }],
 });
@@ -45,7 +45,7 @@ function openNew() {
 async function load() {
   pack = await api("/api/kpi/process-log?year=" + $("year").value);
   if (!$("code").options.length) {
-    $("code").innerHTML = pack.topics.map(t => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join("");
+    $("code").innerHTML = pack.topics.filter(t => !t.auto).map(t => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join("");
     $("code").onchange = fillPeople;
   }
   const name = new Map(pack.topics.map(t => [t.code, t.name]));
@@ -69,8 +69,10 @@ $("bSave").onclick = async () => {
 };
 $("list").addEventListener("click", async e => {
   const b = e.target.closest("button[data-id]");
-  if (!b || !confirm("ลบรายการนี้? คะแนนของหัวข้อนี้จะคำนวณใหม่")) return;
-  try { await api("/api/kpi/process-log/remove", { id: +b.dataset.id }); await load(); } catch (err) { alert(err.message); }
+  if (!b) return;
+  const reason = prompt("เหตุผลที่ยกเลิกรายการนี้");
+  if (!reason || !reason.trim()) return;
+  try { await api("/api/kpi/process-log/remove", { id: +b.dataset.id, reason: reason.trim() }); await load(); } catch (err) { alert(err.message); }
 });
 load().catch(e => { $("asof").textContent = "โหลดไม่ได้: " + e.message; });
 })();

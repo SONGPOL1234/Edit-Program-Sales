@@ -11,7 +11,7 @@ const { bad, str, wrap } = require('./util');
 
 const IDLE_H = 9, ABS_D = 7;
 const COOKIE = 'sid';
-const ROLES = ['SALE', 'SALES_MGR', 'GM', 'MD', 'ACCOUNT', 'STAFF', 'ADMIN'];
+const ROLES = ['SALE', 'SALES_MGR', 'GM', 'MD', 'ACCOUNT', 'STAFF', 'TECH', 'ADMIN'];
 const MANAGERS = ['SALES_MGR', 'GM', 'MD'];
 
 /* ---------- รหัสผ่าน ---------- */
@@ -89,8 +89,8 @@ async function loadSession(token) {
 const has = (user, ...roles) => !!user && user.roles.some(r => roles.includes(r));
 
 /* ---------- middleware ---------- */
-const PUBLIC_API = new Set(['/api/auth/login', '/api/health']);
-const PUBLIC_FILE = /^\/(login\.html|shared\/(sales\.css|auth\.js)|favicon\.ico)$/;
+const PUBLIC_API = new Set(['/api/auth/login', '/api/health', '/api/training/eval-public', '/api/training/cert-public']);
+const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert)\.html|shared\/(sales\.css|auth\.js|listview\.js)|favicon\.ico)$/;
 
 async function authenticate(req, res, next) {
   try {
@@ -124,7 +124,7 @@ const need = (...roles) => (req, res, next) => (has(req.user, 'ADMIN', ...roles)
 const needStrict = (...roles) => (req, res, next) => (has(req.user, ...roles) ? next() : deny(res, roles));
 /* เฉพาะคำขอ POST ของ router ทั้งชุด */
 const needForWrite = (...roles) => (req, res, next) => (req.method === 'GET' || req.method === 'HEAD' ? next() : need(...roles)(req, res, next));
-const ROLE_TEXT = { SALE: 'Sale', SALES_MGR: 'ผู้จัดการฝ่ายขาย', GM: 'GM', MD: 'MD', ACCOUNT: 'บัญชี', STAFF: 'เจ้าหน้าที่', ADMIN: 'ผู้ดูแลระบบ' };
+const ROLE_TEXT = { SALE: 'Sale', SALES_MGR: 'ผู้จัดการฝ่ายขาย', GM: 'GM', MD: 'MD', ACCOUNT: 'บัญชี', STAFF: 'เจ้าหน้าที่', TECH: 'ช่างซ่อม', ADMIN: 'ผู้ดูแลระบบ' };
 
 /* ---------- API /api/auth ---------- */
 const router = express.Router();

@@ -8,7 +8,7 @@ try {
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || r.status);
   d.types.forEach(x => { x.group = x.type === "Calibration" ? "G1" : "G2"; x.rate = x.openN + x.wonN ? Math.round(x.wonN / (x.openN + x.wonN) * 1000) / 10 : null; });
-  $("asof").textContent = "ข้อมูล ณ " + (d.asof || "") + " · ใบที่ยังเปิด " + d.openQuote + " · งาน Recall ที่ค้าง " + d.dueRecall;
+  $("asof").textContent = "ข้อมูล ณ " + window.fmtDate(d.asof) + " · ใบที่ยังเปิด " + d.openQuote + " · งาน Recall ที่ค้าง " + d.dueRecall;
   ListView($("typeList"), {
     selects: [{ k: "group", label: "กลุ่ม", all: "ทุกกลุ่ม", text: v => G[v][0] }],
     kpis: [

@@ -15,8 +15,9 @@ try {
       { l: "ภาษีขาย", tone: "warning", v: s("vat"), money: true, s: () => "คำนวณ " + d.vatRate + "%" },
       { l: "รวมภาษี", tone: "teal", v: s("total"), money: true, s: rs => s("n")(rs) + " ใบ" },
     ],
-    cols: [{ k: "month", t: "เดือน", type: "key" }, { k: "n", t: "จำนวนใบ", type: "num" }, { k: "amount", t: "ฐานภาษี", type: "money" },
-      { k: "vat", t: "ภาษีขาย", type: "money" }, { k: "total", t: "รวมภาษี", type: "money" }],
+    cols: [{ k: "month", t: "เดือน", type: "key" }, { k: "n", t: "จำนวนใบ", type: "num" },
+      { k: "cal", t: "สอบเทียบ", type: "money" }, { k: "prd", t: "สินค้า", type: "money" }, { k: "trn", t: "อบรม", type: "money" },
+      { k: "amount", t: "ฐานภาษี", type: "money" }, { k: "vat", t: "ภาษีขาย", type: "money" }, { k: "total", t: "รวมภาษี", type: "money" }],
     title: "ภาษีขายรายเดือน", unit: "เดือน", sum: "vat", sumText: "ภาษีขาย", csvName: "Sales_VAT", sort: { k: "month", desc: true },
     empty: "ยังไม่มีใบแจ้งหนี้", rows: d.rows,
   });

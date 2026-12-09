@@ -28,26 +28,25 @@
 </header>
 <main>
   <div class="utabs" id="tabs">
-    <button data-t="req">ใบแจ้งซ่อม</button>
-    <button data-t="ov">ภาพรวม</button>
-    <button data-t="st">บอร์ดสถานะ</button>
-    <button data-t="late">ค้างเกินเกณฑ์</button>
-    <button data-t="hist">ประวัติ</button>
-    <button data-t="lab">ในแล็บ</button>
-    <button data-t="site">นอกสถานที่</button>
-    <button data-t="part">รออะไหล่</button>
-    <button data-t="recv">รับเครื่อง</button>
-    <button data-t="queue">คิวช่าง</button>
-    <button data-t="send">ส่งผู้รับเหมา</button>
-    <button data-t="back">รับคืน</button>
-    <button data-t="rep">รายงานเวลาซ่อม</button>
+    <button data-t="today">งานวันนี้</button>
+    <button data-t="req">ใบซ่อม</button>
+    <button data-t="st">บอร์ด</button>
+    <button data-t="send">ผู้รับเหมา</button>
+    <button data-t="rep">รายงาน</button>
   </div>
 
-  <section id="req">
+  <section id="today">
+    <div id="todayK"></div>
+    <div class="split">
+      <div class="panel"><h3>รอลูกค้า</h3><div id="todayQuote"></div></div>
+      <div class="panel"><h3>ซ่อมเสร็จ รอรับเครื่อง</h3><div id="todayDone"></div></div>
+    </div>
+    <p class="note">ในแล็บ นอกสถานที่ รออะไหล่ รับเครื่อง และคิวช่าง เป็นตัวกรองของรายการใบซ่อม · ช่างเปิดคิวของตัวเองที่ <a href="tech.html">หน้าช่าง</a></p>
+  </section>
+  <section id="req" hidden>
     <div id="list"></div>
-    <p class="note">ใบเสนอราคาชนิด Repair เปิดต่อใน Quotation ได้ ขั้นงาน : รับเครื่อง → ตรวจเช็ค → รอลูกค้าอนุมัติราคา → กำลังซ่อม / รออะไหล่ → ซ่อมเสร็จ → ส่งคืน → วางบิล
-      · เริ่มซ่อมได้เมื่อได้ PO หรือรับงานแล้ว · ใบที่ไม่เคยบันทึกขั้นงานแต่ออก Invoice ครบแล้วนับเป็นวางบิล ใบที่แพ้งาน / ยกเลิกไม่นับเป็นงานเปิด
-      · ซ่อมซ้ำ = เครื่องเดิม (S/N หรือ Cal. ID ลูกค้าเดียวกัน) กลับมาภายในระยะรับประกันหลังส่งคืน · บันทึกขั้นงานได้เฉพาะเจ้าหน้าที่และผู้จัดการ</p>
+    <p class="note">เดินทีละขั้น รับเครื่องต้องมี S/N หรือ Cal. ID พร้อมอาการและชื่อผู้ส่ง · ส่งคืนได้หลังซ่อมเสร็จและไม่มีเครื่องค้างที่ผู้รับเหมา
+      · วางบิลได้เมื่อออก Invoice แล้ว · ซ่อมซ้ำในประกันต้องเลือกซ่อมฟรีหรือคิดเงินก่อนส่งราคา · ใบที่ปิดเกิน 18 เดือนไม่แสดงในรายการนี้</p>
   </section>
   <section id="ov" hidden>
     <div id="ovK"></div>
@@ -93,15 +92,31 @@
     <div class="mcont"><p class="hint" id="sNow"></p><div class="form">
       <div class="w4"><label>ใบซ่อม</label><input id="qn" readonly></div>
       <div class="w2"><label>สถานะงาน</label><select id="stage"></select></div>
-      <div class="w2"><label>ช่าง</label><input id="tech" maxlength="100"></div>
+      <div class="w2"><label>ช่าง</label><input id="tech" maxlength="100" list="techList"><datalist id="techList"></datalist></div>
       <div class="w4"><label>หมายเหตุ (ถอยสถานะต้องใส่เหตุผล)</label><input id="note" maxlength="400"></div>
       <div class="w2"><label>รุ่น / ยี่ห้อเครื่อง</label><input id="sModel" maxlength="120"></div>
       <div><label>S/N</label><input id="sSerial" maxlength="60"></div>
       <div><label>Cal. ID</label><input id="sCalid" maxlength="30"></div>
+      <div><label>วันรับเครื่อง</label><input id="sReceived" type="date"></div>
       <div><label>นัดส่งคืนลูกค้า</label><input id="sReturn" type="date"></div>
+      <div class="w2"><label>อาการที่ลูกค้าแจ้ง</label><input id="sSymptom" maxlength="400"></div>
+      <div class="w2"><label>อุปกรณ์ที่มากับเครื่อง</label><input id="sAcc" maxlength="400"></div>
+      <div class="w2"><label>สภาพภายนอก</label><input id="sCond" maxlength="200"></div>
+      <div class="w2"><label>ชื่อผู้ส่งเครื่อง</label><input id="sSender" maxlength="100"></div>
+      <div class="w2"><label>หมายเหตุรูปถ่าย</label><input id="sPhotoNote" maxlength="400"></div>
+      <div><label>รูปเครื่อง</label><input id="sPhoto" type="file" accept="image/*"></div>
+      <div><label>รูปลายเซ็นผู้ส่ง</label><input id="sSign" type="file" accept="image/*"></div>
+      <div class="w2" id="sWarBox"><label>ซ่อมซ้ำในประกัน</label><select id="sWar"><option value="">ยังไม่เลือก</option><option value="F">ซ่อมฟรีในประกัน</option><option value="C">คิดเงิน</option></select></div>
+      <div class="w2"><label>เหตุผลที่คิดเงิน</label><input id="sWarWhy" maxlength="200"></div>
+      <div class="w4" id="sInst"></div>
       <div class="w4"><p class="note" id="stHint"></p></div>
     </div></div>
-    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bStage">บันทึกสถานะ</button></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
+      <button class="btn" type="button" id="bAssessOpen">ผลตรวจ + เสนอราคา</button>
+      <button class="btn" type="button" id="bCal">เปิดใบสอบเทียบต่อ</button>
+      <button class="btn" type="button" id="bStore">คิดค่าฝาก</button>
+      <a class="btn" id="bTech" href="tech.html">หน้าช่าง</a>
+      <button class="btn" data-close>ปิด</button><button class="btn primary" id="bStage">บันทึกสถานะ</button></div>
   </div></div>
   <div class="mback" id="dlgSend"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3>ส่งผู้รับเหมา</h3><button class="btn x" data-close>✕</button></div>
@@ -110,21 +125,35 @@
       <div class="w2"><label>ผู้ขาย *</label><select id="sendSup"></select></div>
       <div><label>วันที่ส่ง</label><input id="sendDate" type="date"></div>
       <div><label>ค่าซ่อม (ใส่ภายหลังได้)</label><input id="sendCost" type="number" min="0" step="0.01"></div>
+      <div class="w2"><label>ใบสั่งซื้อที่มีอยู่ (ว่างไว้ = เปิดใบสั่งร่างให้)</label><input id="sendPo" maxlength="20"></div>
       <div class="w2"><label>หมายเหตุ</label><input id="sendNote"></div>
       <div class="w4"><p class="note" id="sendHint"></p></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSend">บันทึกการส่ง</button></div>
   </div></div>
+  <div class="mback" id="dlgA"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>ผลตรวจ + เสนอราคา</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>อาการที่พบ</label><input id="aFound" maxlength="400"></div>
+      <div class="w2"><label>ประเภท</label><select id="aKind"><option value="REPAIR">ซ่อม (ค่าแรง + อะไหล่ที่บันทึกแล้ว)</option><option value="CHECK">ไม่ซ่อม คิดค่าตรวจเช็ค</option><option value="RETURN">ไม่ซ่อม คิดค่าคืนเครื่อง</option></select></div>
+      <div><label>ค่าแรง</label><input id="aLabor" type="number" min="0" step="0.01" value="0"></div>
+      <div><label>ค่าตรวจ / ค่าคืน</label><input id="aFee" type="number" min="0" step="0.01" value="0"></div>
+      <div class="w4"><p class="note">ใช้ตอนอยู่ขั้นตรวจเช็ค บันทึกแล้วราคาในใบเสนอราคาเปลี่ยนและขั้นงานเป็นรอลูกค้าอนุมัติ ซ่อมฟรีในประกันราคาเป็น 0</p></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bAssess">บันทึกและส่งราคา</button></div>
+  </div></div>
   <div class="mback" id="dlgCost"><div class="mbox" style="max-width:860px">
     <div class="mhead"><h3 id="cTitle">ต้นทุนจริง</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont tall"><div id="cBody"></div>
       <div class="form" id="cAdd">
-        <div class="w2"><label>อะไหล่ / ค่าใช้จ่าย *</label><input id="pDesc" maxlength="200"></div>
+        <div class="w2"><label>สินค้าในคลัง (ว่าง = พิมพ์เอง ไม่ตัดสต็อก)</label><select id="pProduct"><option value="">ไม่ตัดสต็อก</option></select></div>
+        <div class="w2"><label>อะไหล่ / ค่าใช้จ่าย</label><input id="pDesc" maxlength="200"></div>
         <div><label>จำนวน</label><input id="pQty" type="number" min="0.01" step="0.01" value="1"></div>
-        <div><label>ราคาต่อหน่วย *</label><input id="pUnit" type="number" min="0" step="0.01"></div>
-        <div class="w4"><button class="btn" type="button" id="bPart">+ เพิ่มรายการ</button></div>
+        <div><label>ราคาต่อหน่วย</label><input id="pUnit" type="number" min="0" step="0.01"></div>
+        <div><label>ชั่วโมงช่าง</label><input id="pHours" type="number" min="0" step="0.25"></div>
+        <div class="w4"><button class="btn" type="button" id="bPart">+ เพิ่มรายการ</button> <button class="btn" type="button" id="bHours">บันทึกชั่วโมง</button></div>
       </div>
-      <p class="note">ต้นทุนจริง = ค่าผู้รับเหมา + อะไหล่ / ค่าใช้จ่ายที่บันทึกที่นี่ ใช้คิดกำไรจริงของใบซ่อมและการ์ด "กำไรงานซ่อม" ในหน้าการเงิน</p>
+      <p class="note">ต้นทุนจริง = ค่าผู้รับเหมา + อะไหล่ + ชั่วโมง × อัตราใน Qt_RepairSetting วางบิลแล้วแก้ไม่ได้ ยกเลิกรายการต้องใส่เหตุผลและเก็บชื่อผู้ทำ</p>
     </div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button></div>
   </div></div>

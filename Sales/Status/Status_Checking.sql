@@ -314,11 +314,14 @@ CREATE OR ALTER PROCEDURE dbo.sp_St_ApproveWriteOff
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status = 'P')
-        THROW 50445, N'อนุมัติได้เฉพาะคำขอที่ยังรออยู่', 1;
+    DECLARE @by NVARCHAR(100);
+    SELECT @by = RequestedBy FROM dbo.St_WriteOff WHERE WriteOffId = @WriteOffId AND Status = 'P';
+    IF @by IS NULL THROW 50445, N'อนุมัติได้เฉพาะคำขอที่ยังรออยู่', 1;
+    IF NULLIF(LTRIM(@UserName), N'') IS NOT NULL AND LTRIM(@by) = LTRIM(@UserName)
+        THROW 50446, N'อนุมัติคำขอของตัวเองไม่ได้', 1;
     UPDATE dbo.St_WriteOff
     SET Status = 'A', ApprovedAt = SYSDATETIME(), ApprovedBy = @UserName
-    WHERE WriteOffId = @WriteOffId;
+    WHERE WriteOffId = @WriteOffId AND Status = 'P';
 END;
 GO
 
@@ -364,6 +367,9 @@ BEGIN
     IF NULLIF(LTRIM(@Payee), N'') IS NULL THROW 50451, N'กรุณาระบุผู้รับเงิน', 1;
     IF NULLIF(LTRIM(@Title), N'') IS NULL THROW 50452, N'กรุณาใส่รายการ', 1;
     IF @Amount IS NULL OR @Amount < 0 THROW 50453, N'ยอดจ่ายต้องไม่ติดลบ', 1;
+    IF OBJECT_ID('dbo.Ac_KpiClose') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM dbo.Ac_KpiClose WHERE KpiYear = YEAR(@ExpenseDate) AND KpiMonth = MONTH(@ExpenseDate))
+        THROW 50490, N'เดือนนี้ปิดแล้ว บันทึกย้อนหลังไม่ได้', 1;
     IF NULLIF(LTRIM(@QNNo), N'') IS NOT NULL AND NULLIF(LTRIM(@ClassNo), '') IS NOT NULL
         THROW 50454, N'ผูกได้ใบเสนอราคาหรือรุ่นอบรมอย่างใดอย่างหนึ่ง', 1;
     IF NULLIF(LTRIM(@QNNo), N'') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo)
@@ -379,8 +385,10 @@ CREATE OR ALTER PROCEDURE dbo.sp_Ac_VoidExpense @ExpenseId INT, @UserName NVARCH
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM dbo.Ac_Expense WHERE ExpenseId = @ExpenseId AND IsActive = 1)
-        THROW 50457, N'ไม่พบรายจ่ายที่ยกเลิกได้', 1;
+    DECLARE @D DATE;
+    SELECT @D = ExpenseDate FROM dbo.Ac_Expense WHERE ExpenseId = @ExpenseId AND IsActive = 1;
+    IF @D IS NULL THROW 50457, N'ไม่พบรายจ่ายที่ยกเลิกได้', 1;
+    IF OBJECT_ID('dbo.sp_Ac_AssertOpen') IS NOT NULL EXEC dbo.sp_Ac_AssertOpen @D;
     UPDATE dbo.Ac_Expense SET IsActive = 0, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME() WHERE ExpenseId = @ExpenseId;
 END;
 GO

@@ -181,6 +181,20 @@ function init() {
       .then(() => load())
       .catch(err => { $("tErr").textContent = err.message; });
   };
+  $("aClose").onclick = () => {
+    const month = Number($("vMonth").value);
+    if (!confirm("ปิดสกอร์การ์ดบัญชีของเดือนนี้")) return;
+    post("/account-kpi/close", { year: Number($("aYear").value), month, reason: "ปิดเดือน" })
+      .then(() => { $("aCloseErr").textContent = "ปิดแล้ว"; return load(); })
+      .catch(err => { $("aCloseErr").textContent = err.message; });
+  };
+  $("aReopen").onclick = () => {
+    const reason = prompt("เหตุผลที่เปิดเดือนบัญชี");
+    if (!reason || !reason.trim()) return;
+    post("/account-kpi/reopen", { year: Number($("aYear").value), month: Number($("vMonth").value), reason: reason.trim() })
+      .then(() => { $("aCloseErr").textContent = "เปิดแล้ว"; return load(); })
+      .catch(err => { $("aCloseErr").textContent = err.message; });
+  };
   $("aErrLog").tBodies[0].onclick = e => {
     const b = e.target.closest("[data-del]"); if (!b) return;
     $("eErr").textContent = "";

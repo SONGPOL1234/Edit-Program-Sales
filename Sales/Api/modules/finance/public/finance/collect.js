@@ -81,8 +81,19 @@ ListView($("agList"), {
     { k: "days", t: "เกิน (วัน)", type: "num" }, { k: "band", t: "อายุหนี้", type: "badge", tones: AGE }, { k: "amount", t: "ยอด", type: "money" },
     { k: "sale", t: "Sale" },
     { k: "last", t: "ทวงล่าสุด", wrap: true, csv: x => x.last ? x.last + " " + (RES[x.result] || RES.OTHER)[0] : "", html: lastCell },
-    { k: "promise", t: "นัดจ่าย", type: "date", html: promiseCell }],
+    { k: "promise", t: "นัดจ่าย", type: "date", html: promiseCell },
+    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-letter="${esc(x.invoice)}">จดหมาย</button>` }],
   title: "ใบที่ต้องทวง (คลิกเพื่อบันทึกการทวง)", unit: "ใบ", sum: "amount", csvName: "AR_Aging", sort: { k: "days", desc: true }, empty: "ไม่มีใบที่เกินกำหนด", rows: D.chase || [],
+});
+$("agList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-letter]");
+  if (!b) return;
+  e.stopPropagation();
+  const r = await fetch("/api/account/collect-letter", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invoice: b.dataset.letter }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(j.error || r.status); return; }
+  const w = window.open("", "_blank");
+  if (w) { w.document.write("<pre style='font:16px sans-serif;white-space:pre-wrap'>" + j.text.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</pre>"); w.print(); }
 });
 const BK = { OVER: ["เกินกำหนดแล้ว", "danger"], D30: ["ภายใน 30 วัน", "warning"], D60: ["31–60 วัน", "info"], LATER: ["หลังจากนั้น", "brand"] };
 const fc = Object.keys(BK).map(k => Object.assign({ bucket: k, n: 0, amount: 0 }, (D.forecast || []).find(x => x.bucket === k) || {}));

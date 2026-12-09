@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
+<script src="../shared/pcal.js"></script>
 </head>
 <body>
 <header>
@@ -25,6 +26,10 @@
       <div class="w4"><label>เหตุผล *</label><input id="reason" placeholder="กำไรต่ำกว่า 30% หรือยอดตั้งแต่ 500,000"></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bAsk">ขออนุมัติ</button></div>
+  </div></div>
+  <div class="mback" id="dlgPrev"><div class="mbox" style="max-width:920px">
+    <div class="mhead"><h3>ใบที่ลูกค้าจะเห็น</h3><button class="btn x" data-close>ปิด</button></div>
+    <div class="mcont" id="prevBody"></div>
   </div></div>
   <div class="mback" id="dlgDec"><div class="mbox" style="max-width:600px">
     <div class="mhead"><h3>ตัดสิน</h3><button class="btn x" data-close>✕</button></div>

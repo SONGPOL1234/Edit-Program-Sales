@@ -6,7 +6,7 @@ const DAY = 86400000;
 const $ = id => document.getElementById(id);
 const fmtN = n => (+n||0).toLocaleString("en-US");
 const fmtM = n => (+n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-const fmtD = s => s ? s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4) : "";
+const fmtD = s => window.fmtDate(s);
 const isoLocal = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const addDays = (s,n) => { const d=new Date(s+"T00:00:00"); d.setDate(d.getDate()+n); return isoLocal(d); };
 const daysBetween = (a,b) => Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/DAY);
@@ -33,28 +33,12 @@ const CHANNEL = {PHONE:"โทรศัพท์",EMAIL:"อีเมล",LINE:"
 let REASON = {};
 const FRESULT = {CONSIDER:"ลูกค้ากำลังพิจารณา",BUDGET_WAIT:"รออนุมัติงบ",PO_SOON:"จะออก PO เร็ว ๆ นี้",REVISE:"ขอแก้ไข / ต่อราคา",NO_ANSWER:"ติดต่อไม่ได้",PO_RECEIVED:"ได้รับ PO",LOST:"ไม่ได้งาน"};
 
-/* ---------- API ---------- */
-const USER_KEY = "quotation_user";      // ชื่อผู้ใช้ที่เลือกในช่อง "ผู้ใช้งาน" (ใช้ร่วมกับหน้า Quotation Calibration)
-async function api(path, body){
-  const o = {headers:{"X-User":encodeURIComponent(localStorage.getItem(USER_KEY)||"")}};
-  if (body !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
-  const r = await fetch("/api/quotation/"+path, o);
-  const j = await r.json().catch(()=>({error:"เซิร์ฟเวอร์ตอบผิดรูปแบบ (HTTP "+r.status+")"}));
-  if (!r.ok) throw new Error(j.error || "HTTP "+r.status);
-  return j;
-}
+/* ---------- API (public/shared/api.js ชื่อผู้บันทึกมาจาก session) ---------- */
+const api = window.quotationApi;
 const busy = on => document.body.classList.toggle("busy", on);
 /* แนบไฟล์ (PO / ใบขอลูกค้า) : ส่งตัวไฟล์ไปเก็บที่ server  รับ PDF / PNG / JPG ไม่เกิน 10 MB */
 const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
-async function upload(no, kind, file){
-  if (!file) throw new Error("ยังไม่ได้เลือกไฟล์");
-  if (file.size > 10*1024*1024) throw new Error("ไฟล์ใหญ่เกิน 10 MB");
-  const r = await fetch(`/api/quotation/file?no=${encodeURIComponent(no)}&kind=${kind}&name=${encodeURIComponent(file.name)}`,
-    {method:"POST", headers:{"Content-Type":"application/octet-stream","X-User":encodeURIComponent(localStorage.getItem(USER_KEY)||"")}, body:file});
-  const j = await r.json().catch(()=>({error:"HTTP "+r.status}));
-  if (!r.ok) throw new Error(j.error || "HTTP "+r.status);
-  return j;
-}
+const upload = window.quotationUpload;
 /* บันทึกแล้วโหลดข้อมูลใหม่ทั้งหมด (ข้อมูลในหน้าจอตรงกับฐานเสมอ) */
 async function save(path, body){
   busy(true);
@@ -146,7 +130,6 @@ $("fType").insertAdjacentHTML("beforeend", QTYPE.map(t=>`<option>${t}</option>`)
 /* ผู้ใช้งาน : มาจากการเข้าระบบ (shared/auth.js)  Sale เห็นเฉพาะ QN ของตัวเอง / ผู้จัดการ บัญชี เห็นทั้งหมด */
 const AU = await window.authReady;
 const ME = AU.canSeeAll || !AU.saleName ? {n:"ทุกคน", sale:""} : {n:AU.saleName, sale:AU.saleName};
-$("uSel").closest("label").style.display = "none";
 const applyUser = ()=>{ $("fSale").value = ME.sale; $("fSale").disabled = !!ME.sale; };
 applyUser();
 const ST_DEFAULT = new Set(["DRAFT","WAIT","PARTIAL","PO","JOB","INV"]);
@@ -162,13 +145,14 @@ const QUICK = [
   ["ราคาหมดอายุ ยังไม่ได้ PO", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp==="X"; }],
   ["ร่างที่ยังไม่ส่ง", ()=>{ setSt(["DRAFT"]); $("fYear").value=""; }],
   ["ออกจาก Recall", ()=>{ $("fSrc").value="R"; $("fYear").value=""; setSt(ST_ORDER); }],
-  ["ล้างตัวกรอง", ()=>{ ["fCid","fCust","fQn","fPo","fText","fModel","fManuf","fFrom","fTo","fInv"].forEach(id=>$(id).value=""); $("fType").value=""; $("fSale").value=""; $("fSrc").value=""; $("fYear").value=years.includes(ASOF.slice(2,4))?ASOF.slice(2,4):""; applyUser(); setSt([...ST_DEFAULT]); }],
+  ["ล้างตัวกรอง", ()=>{ ["fFind","fCid","fCust","fQn","fPo","fText","fModel","fManuf","fFrom","fTo","fInv"].forEach(id=>$(id).value=""); $("fType").value=""; $("fSale").value=""; $("fSrc").value=""; $("fYear").value=years.includes(ASOF.slice(2,4))?ASOF.slice(2,4):""; applyUser(); setSt([...ST_DEFAULT]); }],
 ];
 function setSt(arr){ document.querySelectorAll("#fStatus input").forEach(c=>c.checked=arr.includes(c.value)); }
 $("quick").innerHTML = QUICK.map((q,i)=>`<button class="btn" data-q="${i}">${q[0]}</button>`).join("");
 $("quick").addEventListener("click", e=>{ const b=e.target.closest("[data-q]"); if(!b) return; extra=null; QUICK[+b.dataset.q][1](); page=1; render(); });
 
 function filtered(ignoreStatus){
+  const find = $("fFind").value.trim().toUpperCase();
   const cids = $("fCid").value.split(/[,\s]+/).map(s=>s.trim().toUpperCase()).filter(Boolean);
   const cust = $("fCust").value.trim().toLowerCase();
   const yr = $("fYear").value, qn = $("fQn").value.trim().toUpperCase(), po = $("fPo").value.trim().toUpperCase();
@@ -177,6 +161,7 @@ function filtered(ignoreStatus){
   const from = $("fFrom").value, to = $("fTo").value, typ = $("fType").value, inv = $("fInv").value;
   const sts = new Set([...document.querySelectorAll("#fStatus input:checked")].map(c=>c.value));
   return Q.filter(q=>{
+    if (find && !(q.search.includes(find) || q.cust.toUpperCase().includes(find) || q.cid.toUpperCase().includes(find))) return false;
     if (cids.length && !cids.some(c=>q.cid.toUpperCase().includes(c))) return false;
     if (cust && !q.cust.toLowerCase().includes(cust)) return false;
     if (yr && !inv && q.year!==yr) return false;
@@ -199,22 +184,22 @@ function filtered(ignoreStatus){
 
 /* ---------- grid ---------- */
 const COLS = [
-  ["no","Quo. No.",q=>`<b>${esc(q.no)}</b>`, q=>q.year+q.no],
+  ["no","เลขที่",q=>`<b>${esc(q.no)}</b>`, q=>q.year+q.no],
   ["src","ที่มา",q=>`<span class="badge src-${q.src}">${SRC[q.src]}</span>`],
   ["st","สถานะ",q=>`<span class="badge s-${q.st}">${ST[q.st].t}</span>`+waitAge(q)+blockMark(q), q=>ST_ORDER.indexOf(q.st)],
   ["fu","ติดตาม",q=>fuBadge(q), q=>q.fu?(q.fu.due?2:1)*1000+q.fu.age:-1],
-  ["cid","Customer ID",q=>`<span class="cid">${esc(q.cid)}</span>`],
-  ["cust","Customer Name",q=>esc(q.cust),null,"cn"],
-  ["type","Type",q=>esc(q.type)],
-  ["sub","Submit Date",q=>fmtD(q.sub)],
+  ["cid","รหัสลูกค้า",q=>`<span class="cid">${esc(q.cid)}</span>`],
+  ["cust","ชื่อลูกค้า",q=>esc(q.cust),null,"cn"],
+  ["type","ประเภท",q=>esc(q.type)],
+  ["sub","วันที่ส่ง",q=>fmtD(q.sub)],
   ["validTo","ยืนราคาถึง",q=>validCell(q), q=>q.validTo||""],
   ["reqNo","Request No. (RN)",q=>esc(q.reqNo)||(q.src==="R"?`<span class="age">RN เดิม ${esc(q.oldRns.slice(0,2).join(", "))}${q.oldRns.length>2?" …":""}</span>`:"")],
   ["nItems","เครื่อง",q=>q.nItems?fmtN(q.nItems):"-",null,"r"],
-  ["po","PO No.",q=>esc(q.po)+(q.poDate?`<span class="age">${fmtD(q.poDate)}</span>`:"")],
-  ["amount","Quo. Price",q=>fmtM(q.amount)+(q.curr!=="THB"?" "+q.curr:""),null,"r"],
-  ["order","Order Received (฿)",q=>q.order?fmtM(q.order):"-",null,"r"],
-  ["inv","Invoice",q=>q.invNo?esc(q.invNo)+`<span class="age">${fmtD(q.invDate)}</span>`:"", q=>q.invDate||""],
-  ["sale","Control By",q=>esc(q.sale)],
+  ["po","เลข PO",q=>esc(q.po)+(q.poDate?`<span class="age">${fmtD(q.poDate)}</span>`:"")],
+  ["amount","ยอดเสนอ",q=>fmtM(q.amount)+(q.curr!=="THB"?" "+q.curr:""),null,"r"],
+  ["order","ยอดที่ได้ (฿)",q=>q.order?fmtM(q.order):"-",null,"r"],
+  ["inv","ใบแจ้งหนี้",q=>q.invNo?esc(q.invNo)+`<span class="age">${fmtD(q.invDate)}</span>`:"", q=>q.invDate||""],
+  ["sale","Sale",q=>esc(q.sale)],
   ["remark","Remarks",q=>esc(q.remarkShow),null,"rm"],
 ];
 const saleKey = s => String(s || "").toLowerCase().replace(/[\s.]+/g, "");
@@ -240,7 +225,8 @@ function validCell(q){
   if (!q.validTo) return "";
   const d = q.validLeft;
   const tag = d < 0 ? `<span class="age late">หมดอายุแล้ว ${-d} วัน</span>` : d <= EXP_SOON ? `<span class="badge t-amber">อีก ${d} วัน</span>` : "";
-  return fmtD(q.validTo) + tag + (q.validEst ? `<span class="age" title="ใบนี้ไม่มี Due Date : ประมาณจากวันส่ง + ${VALID_DAYS} วัน">ประมาณ</span>` : "");
+  const renew = d < 0 && q.st === "WAIT" ? ` <button class="btn sm" data-renew="${esc(q.no)}">ต่ออายุ</button>` : "";
+  return fmtD(q.validTo) + tag + renew + (q.validEst ? `<span class="age" title="ใบนี้ไม่มี Due Date : ประมาณจากวันส่ง + ${VALID_DAYS} วัน">ประมาณ</span>` : "");
 }
 function waitAge(q){
   if (q.waitDays == null) return "";
@@ -249,7 +235,7 @@ function waitAge(q){
 }
 function fuBadge(q){
   if (!q.fu) return "";
-  if (q.fu.due) return `<span class="fu fu-due" title="แจ้งเตือน Sale">⏰ ${esc(q.fu.why)}</span>`;
+  if (q.fu.due) return `<span class="fu fu-due" title="แจ้งเตือน Sale">${esc(q.fu.why)}</span> <button class="btn sm" data-fu="${esc(q.no)}">ติดตามแล้ว</button>`;
   if (q.fu.next) return `<span class="fu fu-next">นัด ${fmtD(q.fu.next)}</span>`;
   return q.nLogs ? `<span class="fu fu-ok">ติดตามแล้ว ${q.nLogs} ครั้ง</span>` : `<span class="fu fu-ok">ยังไม่ถึงรอบ</span>`;
 }
@@ -304,11 +290,16 @@ function renderKpi(){
 $("kpis").addEventListener("click", e=>{ const k=e.target.closest("[data-k]"); if(!k) return; extra=null;
   const v=k.dataset.k; if(v==="FU"){ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.due; }
   else if(v==="EXPS"||v==="EXPX"){ const c=v==="EXPS"?"S":"X"; setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp===c; } else if(v==="ALL") setSt(ST_ORDER); else if(v==="RC"){ $("fSrc").value="R"; setSt(ST_ORDER); } else setSt(ST_GROUP[v]||[v]); page=1; render(); });
-["fCid","fCust","fQn","fPo","fText","fModel","fManuf"].forEach(id=>$(id).addEventListener("input", debounce(()=>{page=1;render();},250)));
+["fFind","fCid","fCust","fQn","fPo","fText","fModel","fManuf"].forEach(id=>$(id).addEventListener("input", debounce(()=>{page=1;render();},250)));
 ["fYear","fSale","fSrc","fFrom","fTo","fType","fInv"].forEach(id=>$(id).addEventListener("change", ()=>{page=1;render();}));
 $("fStatus").addEventListener("change", ()=>{page=1;render();});
 $("moreBtn").onclick = ()=>{ page++; render(); };
-$("gbody").addEventListener("click", e=>{ if (e.target.closest("a")) return; const tr=e.target.closest("tr[data-no]"); if(tr) openQ(tr.dataset.no); });
+$("gbody").addEventListener("click", e=>{
+  if (e.target.closest("a")) return;
+  const fu = e.target.closest("[data-fu]"); if (fu) { e.stopPropagation(); followNow(fu.dataset.fu); return; }
+  const rn = e.target.closest("[data-renew]"); if (rn) { e.stopPropagation(); renewNow(rn.dataset.renew); return; }
+  const tr=e.target.closest("tr[data-no]"); if(tr) openQ(tr.dataset.no);
+});
 function debounce(f,ms){ let t; return ()=>{ clearTimeout(t); t=setTimeout(f,ms); }; }
 
 /* ---------- modal helpers ---------- */
@@ -317,6 +308,46 @@ function closeModal(){ $("modal").classList.remove("show"); }
 $("modal").addEventListener("click", e=>{ if(e.target.id==="modal" || e.target.closest("[data-close]")) closeModal(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeModal(); });
 function alertBox(msg){ showModal(`<h3>แจ้งเตือน</h3>`, `<div class="mcont">${esc(msg)}</div>`); }
+function followNow(no){
+  const q = findQ(no); if (!q) return;
+  showModal(`<h3>ติดตามแล้ว · ${esc(q.no)}</h3>`, `<div class="mcont"><div class="form">
+    <div><label>วันที่ติดต่อ</label><input type="date" id="fuDate" value="${ASOF}"></div>
+    <div><label>ช่องทาง</label><select id="fuCh">${Object.entries(CHANNEL).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+    <div><label>ผล</label><select id="fuRes">${Object.entries(FRESULT).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+    <div><label>นัดครั้งถัดไป</label><input type="date" id="fuNext" value="${addDays(ASOF,7)}"></div>
+    <div class="w2"><label>ผู้ติดต่อฝั่งลูกค้า</label><input type="text" id="fuWho"></div>
+    <div class="w2"><label>บันทึก</label><input type="text" id="fuNote"></div>
+  </div><div class="err" id="fuErr"></div></div>
+  <div class="mfoot"><button class="btn" data-close>ปิด</button><button class="btn primary" id="fuOk">บันทึก</button></div>`);
+  $("fuOk").onclick = async ()=>{
+    try {
+      await save("followup", { no:q.no, date:$("fuDate").value, ch:$("fuCh").value, res:$("fuRes").value, next:$("fuNext").value, who:$("fuWho").value.trim(), note:$("fuNote").value.trim() });
+      closeModal();
+    } catch (e) { $("fuErr").textContent = e.message; }
+  };
+}
+async function renewNow(no){
+  const q = findQ(no); if (!q) return;
+  showModal(`<h3>ต่ออายุ ${esc(q.no)}</h3>`, `<div class="mcont"><p>เก็บฉบับเดิมเป็น revision แล้วเลื่อนวันยืนราคาอีก ${VALID_DAYS} วัน ใบนี้ยังไม่ถูกปิดเป็นไม่ได้งาน</p><div class="err" id="rnErr"></div></div>
+    <div class="mfoot"><button class="btn" data-close>ปิด</button><button class="btn primary" id="rnOk">ต่ออายุ</button></div>`);
+  $("rnOk").onclick = async ()=>{
+    try { await save("renew", { no:q.no }); closeModal(); openQ(q.no); }
+    catch (e) { $("rnErr").textContent = e.message; }
+  };
+}
+function mailDlg(q){
+  showModal(`<h3>ส่งอีเมล · ${esc(q.no)}</h3>`, `<div class="mcont"><div class="form">
+    <div class="w2"><label>ถึง</label><input type="email" id="mTo" placeholder="customer@example.com"></div>
+    <div class="w2"><label><input type="checkbox" id="mClock" checked> ใช้วันนี้เป็นวันส่งของรอบติดตาม</label></div>
+  </div><p class="note">อีเมลเป็นสรุปรายการในใบ ระบบบันทึกผู้รับและเวลาเมื่อส่งสำเร็จ</p><div class="err" id="mErr"></div></div>
+  <div class="mfoot"><button class="btn" data-close>ปิด</button><button class="btn primary" id="mOk">ส่ง</button></div>`);
+  $("mOk").onclick = async ()=>{
+    try {
+      await api("send", { no:q.no, to:$("mTo").value.trim(), startClock:$("mClock").checked });
+      closeModal(); await reload(); alertBox("ส่งแล้ว และบันทึกผู้รับกับเวลาไว้ในใบ");
+    } catch (e) { $("mErr").textContent = e.message; }
+  };
+}
 
 /* ---------- detail / edit ---------- */
 let NEWQ = null;                     // ใบใหม่ที่ยังไม่บันทึก (ได้เลขจากฐานตอน Save)
@@ -386,7 +417,7 @@ function drawQ(q){
   const items = its.length ? `<div class="subwrap"><table class="sub"><thead><tr><th>#</th><th>Cal. ID</th><th>Description</th><th>Model</th><th>Serial No.</th><th>Cal Date</th><th>Due Date</th><th>RN</th><th>Cert No.</th><th>RN รอบใหม่</th><th>สถานะ</th><th class="r">ราคา</th></tr></thead><tbody>
       ${its.map((x,k)=>`<tr><td>${k+1}</td><td><b>${esc(x.calid)}</b></td><td class="desc">${esc(x.desc)}</td><td>${esc(x.model)}</td><td>${esc(x.sn)}</td><td>${fmtD(x.cal)}</td><td>${fmtD(x.due)}</td><td>${esc(x.rn)}</td><td>${esc(x.cert)}</td><td>${x.newrn?`<span class="badge s-JOB">${esc(x.newrn)}</span>`:"-"}</td><td>${esc(LST[x.lst]||x.lst)}</td><td class="r">${fmtM(x.price)}</td></tr>`).join("")}
       <tr><td colspan="11" class="r"><b>รวม</b></td><td class="r"><b>${fmtM(its.reduce((s,x)=>s+x.price,0))}</b></td></tr></tbody></table></div>`
-    : `<div class="empty">ใบเสนอราคานี้ยังไม่มีรายการ · เพิ่มรายการได้ในหน้า Quotation Calibration</div>`;
+    : `<div class="empty">ใบเสนอราคานี้ยังไม่มีรายการ · เพิ่มรายการได้ในหน้าเขียนใบเสนอราคา</div>`;
   const hist = !q.no ? `<div class="empty">ยังไม่ได้บันทึก</div>` : q.hist==null ? `<div class="empty">กำลังโหลด…</div>`
     : q.hist.length ? `<ul class="tl">${q.hist.slice().reverse().map(h=>`<li><div class="d">${fmtD(h.d)} ${esc(h.by||"")}</div>${esc(h.t)}</li>`).join("")}</ul>`
     : `<div class="empty">ยังไม่มีประวัติการเปลี่ยนสถานะ</div>`;
@@ -407,12 +438,12 @@ function drawQ(q){
       ${L.slice().reverse().map(x=>`<tr><td>${fmtD(x.date)}</td><td>${esc(CHANNEL[x.ch]||x.ch)}</td><td>${esc(FRESULT[x.res]||x.res)}</td><td>${esc(x.who||"")}</td><td style="white-space:normal">${esc(x.note)}</td><td>${fmtD(x.next)}</td><td>${esc(x.by)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">ยังไม่มีบันทึกการติดตาม</div>`}`;
   const body = {info, items, hist, cust, fu:fuHtml}[tab];
-  const acts = e ? `<span class="sp"></span><button class="btn" data-a="cancelEdit">Cancel</button><button class="btn primary" data-a="save">Save</button>`
+  const acts = e ? `<span class="sp"></span><button class="btn" data-a="cancelEdit">ยกเลิก</button><button class="btn primary" data-a="save">บันทึก</button>`
     : `       ${q.st==="DRAFT"?`<button class="btn" data-a="go" data-s="WAIT" ${sendWhy(q)?`disabled title="${esc(sendWhy(q))}"`:""}>ส่งลูกค้าแล้ว → รอ PO</button>`:""}
        ${q.st==="WAIT" && q.unsentRev ? `<button class="btn" data-a="go" ${sendWhy(q)?`disabled title="${esc(sendWhy(q))}"`:""}>ส่งฉบับแก้ไข</button>` : ""}
        ${q.st==="WAIT"||q.st==="PARTIAL"?`<button class="btn ok" data-a="poDlg">บันทึกได้รับ PO</button><button class="btn danger" data-a="lostDlg">ไม่ได้งาน</button>`:""}
        ${q.st==="PO"||q.st==="PARTIAL"?`<button class="btn" data-a="rnDlg">รับเครื่องแล้ว (ใส่ RN)</button>`:""}
-       <span class="sp"></span><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a>${q.hasPo?`<a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a>`:""}<a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดใน Quotation Calibration ↗</a><button class="btn" data-a="print">Print</button><button class="btn primary" data-a="edit">Edit</button>`;
+       <span class="sp"></span><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a>${q.hasPo?`<a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a>`:""}<a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดในหน้าเขียนใบ</a><button class="btn" data-a="mail">ส่งอีเมล</button><button class="btn" data-a="print">พิมพ์</button><button class="btn primary" data-a="edit">แก้ไข</button>`;
   showModal(head, `<div class="mcont"><div class="mtabs">
       <button data-tab="info" class="${tab==="info"?"on":""}">รายละเอียด</button>
       <button data-tab="items" class="${tab==="items"?"on":""}">เครื่องในใบเสนอราคา (${its.length})</button>
@@ -500,6 +531,7 @@ $("mBody").addEventListener("click", async ev=>{
       if(res==="LOST") $("mBody").querySelector('[data-a="lostDlg"]')?.click();
       break; }
     case "print": printQ(q); break;
+    case "mail": mailDlg(q); break;
   }
 });
 function promptDlg(q, title, fields, ok){
@@ -588,15 +620,22 @@ function showMade(title, nos, extraHtml){
 
 /* ---------- ปิดใบหมดอายุยืนราคา เป็นไม่ได้งาน (เหตุผล EXPIRED) ---------- */
 if (!AU.can("SALE","SALES_MGR","GM","MD","ADMIN")) $("bExpire").style.display = "none";
-$("bExpire").onclick = async ()=>{
-  const nos = expiredNow().map(q=>q.no);
-  if (!nos.length) return;
-  if (!confirm(`ปิด ${nos.length} ใบที่หมดอายุยืนราคาแล้วเป็น "ไม่ได้งาน" (เหตุผล: หมดอายุยืนราคา) ?
-ถ้าลูกค้ายังสนใจ ให้ออก Revision แทน`)) return;
-  let r;
-  try { r = await save("expire", { nos }); } catch(e) { alertBox(e.message); return; }
-  showMade(`ปิดใบหมดอายุแล้ว ${r.closed.length} ใบ`, r.closed,
-    (r.skipped.length ? `<div class="hint" style="margin-top:8px">ข้าม ${r.skipped.length} ใบ: ${r.skipped.map(s=>`${esc(s.no)} (${esc(s.why)})`).join(" · ")}</div>` : "") || " ");
+$("bExpire").onclick = ()=>{
+  const rows = expiredNow();
+  if (!rows.length) return;
+  showModal(`<h3>ปิดใบหมดอายุ ${rows.length} ใบ</h3>`, `<div class="mcont">
+    <p>ใบด้านล่างจะถูกปิดเป็นไม่ได้งาน เหตุผลหมดอายุยืนราคา ถ้าลูกค้ายังสนใจ ให้กดต่ออายุในแถวของใบนั้นก่อน</p>
+    <div class="subwrap"><table class="sub"><thead><tr><th>เลขที่</th><th>ลูกค้า</th><th class="r">ยอด</th></tr></thead><tbody>
+      ${rows.map(q=>`<tr><td><b>${esc(q.no)}</b></td><td>${esc(q.cust)}</td><td class="r">${fmtM(q.amount)}</td></tr>`).join("")}
+    </tbody></table></div><div class="err" id="exErr"></div></div>
+    <div class="mfoot"><button class="btn" data-close>ไม่ปิด</button><button class="btn danger" id="exOk">ปิดใบเหล่านี้</button></div>`);
+  $("exOk").onclick = async ()=>{
+    try {
+      const r = await save("expire", { nos: rows.map(q=>q.no) });
+      showMade(`ปิดใบหมดอายุแล้ว ${r.closed.length} ใบ`, r.closed,
+        (r.skipped.length ? `<div class="hint" style="margin-top:8px">ข้าม ${r.skipped.length} ใบ: ${r.skipped.map(s=>`${esc(s.no)} (${esc(s.why)})`).join(" · ")}</div>` : "") || " ");
+    } catch (e) { $("exErr").textContent = e.message; }
+  };
 };
 
 /* ---------- import drafts made on the Recall screen (Rc_NewQuotation) ---------- */
@@ -731,4 +770,5 @@ function applyHash(){
 window.addEventListener("hashchange", applyHash);
 started = true;
 render(); applyHash();
+if (location.hash === "#form" || location.hash.indexOf("#form&") === 0) $("bForm").click();
 })();

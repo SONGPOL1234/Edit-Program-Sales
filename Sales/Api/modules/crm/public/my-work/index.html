@@ -7,14 +7,19 @@
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
 <script src="../shared/collectlog.js"></script>
+<script src="../shared/activitylog.js"></script>
 </head>
 <body>
 <header>
   <h1>งานของฉัน</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a></span>
+  <span class="nav">ระบบขาย · <a href="../crm/">crm</a> · <a href="../home/">เมนู</a> · <a href="../quotation/">ใบเสนอราคา</a> · <a href="../sales/">งานที่ค้าง</a></span>
   <span class="asof" id="asof"></span>
 </header>
 <main>
+  <section class="panel" id="kpiGap" hidden>
+    <h2>สกอร์การ์ดเดือนนี้</h2>
+    <p class="note" id="kpiText"></p>
+  </section>
   <div class="utabs" id="tabs"><button data-t="due">วันนี้ต้องทำ</button><button data-t="open">ใบที่ยังเปิด</button><button data-t="train">อบรมที่ส่งต่อมา</button></div>
   <section id="due"><div id="dueList"></div></section>
   <section id="open" hidden><div id="openList"></div></section>

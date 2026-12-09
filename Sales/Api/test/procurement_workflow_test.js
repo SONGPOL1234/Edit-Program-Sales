@@ -155,8 +155,10 @@ const yesterday = addDays(today, -1);
     r = await PO(B, 'GM').act('approve');
     o = await order(B);
     ok(r.status === 200 && o.st === 'APPROVED' && o.approved2, 'GM อนุมัติ', o);
-    r = await get('procurement/purchase-orders/' + encodeURIComponent(B) + '/print', 'SALE');
+    r = await get('procurement/purchase-orders/' + encodeURIComponent(B) + '/print', 'STAFF');
     ok(r.status === 200 && r.body.supplierInfo && r.body.supplierInfo.taxId === '0105555000001' && r.body.lines.length === 1, 'ข้อมูลพิมพ์ใบสั่งมีผู้ขายครบ', r.body.supplierInfo);
+    r = await get('procurement/purchase-orders/' + encodeURIComponent(B) + '/print', 'SALE');
+    ok(r.status === 200 && r.body.lines.length === 1 && !(r.body.supplierInfo && r.body.supplierInfo.taxId) && r.body.lines[0].cost == null, 'Sale ไม่เห็นต้นทุนและเลขภาษีผู้ขาย', r.body.supplierInfo);
     await PO(B, 'STAFF').act('send', { date: today });
     await p.request().input('No', sql.VarChar(20), B).query(`UPDATE dbo.Pd_PurchaseOrder SET PODate = DATEADD(DAY, -20, PODate), SentDate = DATEADD(DAY, -20, SentDate), ETA = DATEADD(DAY, -5, CAST(GETDATE() AS DATE)) WHERE VendorPONo = @No`);
     const late = (await get('procurement/late', 'SALE')).body.rows.find(x => x.no === B);
@@ -183,33 +185,79 @@ const yesterday = addDays(today, -1);
       INSERT dbo.Qt_RepairSend (QNNo, SupplierCode, SentDate, Status, ReceivedDate, Cost, UpdatedBy)
       VALUES (@Q, @S, DATEADD(DAY, -12, CAST(GETDATE() AS DATE)), 'BACK', DATEADD(DAY, -4, CAST(GETDATE() AS DATE)), 1500, N'ทดสอบจัดซื้อ'),
              (@Q, @S, DATEADD(DAY, -30, CAST(GETDATE() AS DATE)), 'SENT', NULL, NULL, N'ทดสอบจัดซื้อ');`);
-    const sc = (await get('procurement/supplier-evaluation', 'SALE')).body.rows.find(x => x.code === SUP);
+    const sc = (await get('procurement/supplier-evaluation', 'STAFF')).body.rows.find(x => x.code === SUP);
     ok(sc && sc.done === 1 && sc.onTimePct === 100 && sc.avgLead === 0 && sc.priceVar === 5, 'ใบรับครบตรงเวลา 100% ราคาเบี่ยง +5%', sc);
     ok(sc && sc.repairSends === 2 && sc.repairBack === 1 && sc.repairDays === 8 && sc.repairOnTimePct === 100 && sc.repairLate === 1 && sc.repairCost === 1500,
       'ผู้รับเหมาซ่อม : ส่ง 2 กลับ 1 ใช้ 8 วัน ค้างเกินกำหนด 1', sc);
+    const scSale = (await get('procurement/supplier-evaluation', 'SALE')).body.rows.find(x => x.code === SUP);
+    ok(scSale && scSale.done === 1 && scSale.priceVar == null && scSale.repairCost == null && scSale.name == null, 'Sale ไม่เห็นต้นทุนผู้ขาย', scSale);
 
     console.log('เจ้าหนี้และเงินออก');
     const ap = (await get('account/payable', 'ACCOUNT')).body.rows.filter(x => x.supplier === SUP);
     ok(ap.length === 2 && ap.every(x => !x.isPaid && x.amount === 25200 || x.amount === 37800), 'รับของ 2 ครั้ง = เจ้าหนี้ 2 ใบ', ap.map(x => x.amount));
     const one = ap.find(x => x.id === rc1);
-    r = await post('account/payable', { id: rc1, paid: addDays(today, 1) }, 'ACCOUNT');
+    const rc2 = ap.find(x => x.id !== rc1).id;
+    r = await post('account/payable', { id: rc1, paid: addDays(today, 1) }, 'GM');
     ok(r.status === 400, 'วันจ่ายเป็นวันอนาคตไม่ได้', r.body);
     const before = ((await get('finance/cash-flow', 'ACCOUNT')).body.rows.find(x => x.id === today.slice(0, 7)) || { supplier: 0 }).supplier;
     r = await post('account/payable', { id: rc1, invoice: 'INV-A1', paid: today, ref: 'โอน 001' }, 'ACCOUNT');
+    ok(r.status === 400 && /ตัวเอง/.test((r.body && r.body.error) || ''), 'คนรับของจ่ายใบตัวเองไม่ได้', r.body);
+    r = await post('account/payable', { id: rc1, invoice: 'INV-A1', paid: today, ref: 'โอน 001' }, 'GM');
     const paid = (await get('account/payable', 'ACCOUNT')).body.rows.find(x => x.id === rc1);
     ok(r.status === 200 && paid.isPaid && paid.paid === today && paid.ref === 'โอน 001', 'บัญชีบันทึกจ่าย', paid);
     const after = ((await get('finance/cash-flow', 'ACCOUNT')).body.rows.find(x => x.id === today.slice(0, 7)) || { supplier: 0 }).supplier;
     ok(Math.round((after - before) * 100) === Math.round(one.amount * 100), 'ยอดจ่ายเป็นเงินออกเดือนนี้', { before, after, amount: one.amount });
     const board = (await get('account/board', 'ACCOUNT')).body.payable;
     ok(board && board.open >= 37800, 'แดชบอร์ดการเงินมียอดเจ้าหนี้ค้างจ่าย', board);
-    r = await post('account/payable', { id: rc1, paid: '' }, 'ACCOUNT');
-    ok(r.status === 200 && !(await get('account/payable', 'ACCOUNT')).body.rows.find(x => x.id === rc1).isPaid, 'ยกเลิกการจ่ายได้', r.body);
+    r = await post('account/payable', { id: rc1, paid: '' }, 'GM');
+    ok(r.status === 400, 'ยกเลิกการจ่ายต้องมีเหตุผล', r.body);
+    r = await post('account/payable', { id: rc1, paid: '', reason: 'บันทึกผิด' }, 'GM');
+    ok(r.status === 200 && !(await get('account/payable', 'ACCOUNT')).body.rows.find(x => x.id === rc1).isPaid, 'ยกเลิกการจ่ายพร้อมเหตุผล', r.body);
+    const voids = (await p.request().input('Id', sql.Int, rc1).query(`SELECT n = COUNT(*) FROM dbo.Pd_PoPayLog WHERE ReceiptId = @Id AND Action = 'VOID'`)).recordset[0].n;
+    ok(voids === 1, 'มีประวัติการยกเลิกจ่าย', voids);
+    r = await post('account/payable', { id: rc2, invoice: 'INV-A1', paid: today, ref: 'ซ้ำ' }, 'GM');
+    ok(r.status === 400 && /ใบแจ้งหนี้/.test((r.body && r.body.error) || ''), 'เลขใบแจ้งหนี้ซ้ำในผู้ขายเดียวกันไม่ได้', r.body);
+    r = await post('account/payable', { id: rc2, invoice: 'INV-A2', paid: today, amount: 1 }, 'GM');
+    ok(r.status === 400 && /ไม่ใกล้/.test((r.body && r.body.error) || ''), 'ยอดใบแจ้งหนี้ต้องใกล้ยอดรับ', r.body);
+
+    console.log('ราคาเกินเกณฑ์ ปิดยอดค้าง ประวัติอนุมัติ');
+    const oh0 = (await p.request().input('K', sql.VarChar(20), SKU).query(`SELECT OnHand FROM dbo.Pd_Product WHERE Sku = @K`)).recordset[0].OnHand;
+    r = await post('product/po', { supplier: SUP, lines: [{ id: productId, qty: 1, cost: 6000 }] }, 'STAFF');
+    const V = r.body.no;
+    await PO(V, 'STAFF').act('submit');
+    await PO(V, 'STAFF').act('send', { date: today });
+    r = await post('product/receive-po', { no: V, doc: 'D-VAR', lines: [{ line: 1, qty: 1, cost: 9000 }] }, 'STAFF');
+    const oh1 = (await p.request().input('K', sql.VarChar(20), SKU).query(`SELECT OnHand FROM dbo.Pd_Product WHERE Sku = @K`)).recordset[0].OnHand;
+    ok(r.status === 200 && r.body.hold && Number(oh1) === Number(oh0), 'ราคาเกิน 5% ค้างรอ ไม่เข้าสต็อก', { body: r.body, oh0, oh1 });
+    const hid = r.body.id;
+    r = await post('procurement/receipt-approve', { id: hid }, 'STAFF');
+    ok(r.status === 403, 'เจ้าหน้าที่อนุมัติส่วนต่างไม่ได้', r.status);
+    r = await post('procurement/receipt-approve', { id: hid }, 'GM');
+    const oh2 = (await p.request().input('K', sql.VarChar(20), SKU).query(`SELECT OnHand FROM dbo.Pd_Product WHERE Sku = @K`)).recordset[0].OnHand;
+    ok(r.status === 200 && Number(oh2) === Number(oh0) + 1, 'ผู้จัดการอนุมัติแล้วของเข้าสต็อก', { oh0, oh2 });
+    r = await post('product/po', { supplier: SUP, lines: [{ id: productId, qty: 2, cost: 6000 }] }, 'STAFF');
+    const P = r.body.no;
+    await PO(P, 'STAFF').act('submit');
+    await PO(P, 'STAFF').act('send', { date: today });
+    r = await post('product/receive-po', { no: P, doc: 'D-CLOSE', lines: [{ line: 1, qty: 1, cost: 6000 }] }, 'STAFF');
+    ok(r.status === 200 && (await order(P)).st === 'PARTIAL', 'รับบางส่วนก่อนปิดยอด', r.body);
+    r = await PO(P, 'STAFF').act('cancel', { reason: 'ไม่เอาที่เหลือ' });
+    o = await order(P);
+    ok(r.status === 200 && o.st === 'CLOSED' && o.open === 0 && o.received === 1, 'ปิดยอดค้าง ไม่ยกเลิกของที่รับแล้ว', o);
+    const rej = (await p.request().input('No', sql.VarChar(20), C).query(`SELECT n = COUNT(*) FROM dbo.Pd_PoApproveLog WHERE VendorPONo = @No AND Action = 'REJECT'`)).recordset[0].n;
+    ok(rej >= 1, 'ตีกลับยังมีประวัติผู้อนุมัติ', rej);
   } catch (e) {
     ok(false, 'ข้อผิดพลาดระหว่างทดสอบ', e.stack);
   } finally {
     try {
       await p.request().input('S', sql.VarChar(10), SUP).input('K', sql.VarChar(20), SKU).input('No', sql.NVarChar(30), qn).query(`
         DELETE dbo.Qt_RepairSend WHERE SupplierCode = @S;
+        DELETE g FROM dbo.Pd_PoPayLog g JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = g.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
+        DELETE c FROM dbo.Pd_PoCredit c JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = c.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
+        DELETE ch FROM dbo.Pd_PoCharge ch JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = ch.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
+        DELETE a FROM dbo.Pd_PoApproveLog a JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = a.VendorPONo WHERE h.SupplierCode = @S;
+        DELETE sp FROM dbo.Pd_SupplierPrice sp JOIN dbo.Pd_Product p ON p.ProductId = sp.ProductId WHERE p.Sku = @K;
+        DELETE dbo.Pd_PurchaseRequest WHERE RequestedBy LIKE N'ทดสอบจัดซื้อ%';
         DELETE rl FROM dbo.Pd_PoReceiptLine rl JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = rl.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
         DELETE r FROM dbo.Pd_PoReceipt r JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
         DELETE l FROM dbo.Pd_PurchaseOrderLine l JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo WHERE h.SupplierCode = @S;

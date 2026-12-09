@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmt = ListView.num, fmtM = ListView.money;
 const POST = {
   DRAFT: ["ร่าง", "neutral"], WAITAPP: ["รออนุมัติ", "warning"], APPROVED: ["อนุมัติแล้ว", "teal"], SENT: ["ส่งแล้ว", "info"],
-  PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CANCEL: ["ยกเลิก", "neutral"],
+  PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CLOSED: ["ปิดยอดค้าง", "neutral"], CANCEL: ["ยกเลิก", "neutral"],
 };
 const goPo = o => { location.href = "../product/purchase.html#po&no=" + encodeURIComponent(o.no); };
 

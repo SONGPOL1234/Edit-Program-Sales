@@ -9,6 +9,8 @@ const { sql, pool } = require('../../db');
 const { bad, BadRequest, userOf, str, date, num, inTran, wrap } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
 const { scopeOf, saleKey, MY_CUST, SK, assertMine } = require('../crm/scope');
+const { checkSave, SETTABLE } = require('./quoteSave');
+const outbound = require('../../tools/outbound');
 
 /* ขอบเขตใบเสนอราคาของ Sale (เหมือน crm) : ลูกค้าของฉัน หรือเป็น Control By / ผู้แนะนำในใบ  @Me = NULL เห็นทั้งหมด */
 const QT_MINE = a => `(@Me IS NULL OR ${a}.CustomerID IN ${MY_CUST} OR ${SK(a + '.ControlBy')} = @Me OR ${SK(a + '.ReferSaleName')} = @Me)`;
@@ -50,7 +52,7 @@ const isMgr = req => has(req.user, ...MANAGERS);
 const DB2UI = { DRAFT: 'DRAFT', WAIT_PO: 'WAIT', PARTIAL_PO: 'PARTIAL', PO_RECEIVED: 'PO', JOB_RECEIVED: 'JOB', INVOICED: 'INV', LOST: 'LOST', CANCELLED: 'CANCEL' };
 const UI2DB = Object.fromEntries(Object.entries(DB2UI).map(([d, u]) => [u, d]));
 UI2DB.SUBMIT = 'WAIT_PO';                       // หน้า Calibration เรียก "ส่งแล้ว รอ PO" ว่า SUBMIT
-const SETTABLE = ['DRAFT', 'WAIT', 'PO', 'JOB', 'LOST', 'CANCEL'];   // PARTIAL / INV คำนวณจากรายบรรทัด
+/* SETTABLE อยู่ใน quoteSave.js  PARTIAL / INV คำนวณจากรายบรรทัด */
 const LINE_ST  = ['SUBMIT', 'PO', 'JOB', 'INV', 'LOST', 'CANCEL'];
 const CHANNELS = ['PHONE', 'EMAIL', 'LINE', 'VISIT', 'OTHER'];
 const FRESULTS = ['CONSIDER', 'BUDGET_WAIT', 'PO_SOON', 'REVISE', 'NO_ANSWER', 'PO_RECEIVED', 'LOST'];
@@ -73,7 +75,6 @@ async function assertCredit(db, customerNo, extra, action) {
   await r.execute('dbo.sp_Cus_AssertCredit');
 }
 const money = v => (v == null ? null : Number(v));
-const splitRN = s => [...new Set(String(s || '').split(/[,\s]+/).map(x => x.trim()).filter(Boolean))];
 const toInt = v => (v == null || v === '' ? null : Math.round(Number(v)) || 0);
 
 /* ---------------------------------------------------------------------
@@ -352,21 +353,8 @@ function histRow(h) {
 router.post('/save', wrap(async (req, res) => {
   const b = req.body || {};
   const no = b.no ? qn(b.no) : null;
-  const st = b.st || 'DRAFT'; if (!SETTABLE.includes(st)) bad('สถานะไม่ถูกต้อง');
-  const f = {
-    CustomerID: str(b.custId, 20), CustomerName: str(b.custName, 255) || bad('กรุณาระบุลูกค้า'),
-    InquiryDate: date(b.inq, 'Received Inquiry Date'), SubmitDate: date(b.sub, 'Submit Date'), DueDate: date(b.due, 'Due Date'),
-    QuotationType: str(b.type, 30) || 'Calibration', Subject: str(b.subject, 255),
-    QuoPrice: num(b.amount, 'Quotation Price', 0) || 0, CurrencyCode: str(b.curr, 3) || 'THB',
-    ControlBy: str(b.sale, 100), PONo: str(b.po, 50), PODate: date(b.poDate, 'PO Date'),
-    OrderReceived: num(b.order, 'Order Received', 0) || null, OrderNo: str(b.orderNo, 50), Remarks: str(b.remark, 1000),
-    ContactName: str(b.contact, 150), ContactTel: str(b.tel, 50), InvoiceNo: str(b.invNo, 30), InvoiceDate: date(b.invDate, 'Invoice Date'),
-  };
-  const rns = splitRN(b.reqNo); if (rns.some(x => x.length > 30)) bad('เลข RN ยาวเกิน 30 ตัวอักษร');
-  if (st === 'PO' && !f.PONo) bad("สถานะ 'ได้ PO แล้ว' ต้องใส่ PO No.");
-  if (st === 'JOB' && !rns.length) bad("สถานะ 'รับงานแล้ว' ต้องใส่ Request No. (RN)");
-  const work = { st, po: f.PONo, advanceReason: str(b.advanceReason, 300), advanceBy: str(b.advanceBy, 100) };
-  const reason = st === 'LOST' ? (str(b.lostReason, 20) || bad('กรุณาเลือกเหตุผลที่ไม่ได้งาน')) : null;
+  const { st, f, rns, reason, advanceReason } = checkSave(b);
+  const work = { st, po: f.PONo, advanceReason, advanceBy: str(b.advanceBy, 100) };
   const user = userOf(req);
   if (no) await assertQuote(req, no); else await assertOpenCust(req, f.CustomerID);
   f.ControlBy = await ownerFor(req, no, f.ControlBy);
@@ -625,8 +613,11 @@ router.get('/doc', wrap(async (req, res) => {
                                  OR h.Note LIKE N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision) + N' · %'))
                        THEN 1 ELSE 0 END
     FROM dbo.Qt_Quotation q WHERE q.QNNo = @No;
-    SELECT i.*, DueD = ${d10('i.DueDate')}, POD = ${d10('i.PODate')}, FcD = ${d10('i.ForecastDate')}, InvD = ${d10('i.InvoiceDate')}
-    FROM dbo.Qt_QuotationItem i WHERE i.QNNo = @No ORDER BY i.LineNum;
+    SELECT i.*, DueD = ${d10('i.DueDate')}, POD = ${d10('i.PODate')}, FcD = ${d10('i.ForecastDate')}, InvD = ${d10('i.InvoiceDate')},
+           CertNo = r.LastCertNo, CalD = ${d10('r.LastCalDate')}
+    FROM dbo.Qt_QuotationItem i
+    LEFT JOIN dbo.v_Rc_RecallList r ON r.RecallID = i.RecallID
+    WHERE i.QNNo = @No ORDER BY i.LineNum;
     SELECT D = ${d10('ContactDate')}, Channel, ResultCode, NextD = ${d10('NextFollowDate')}, ContactName, Note, CreatedBy
     FROM dbo.Qt_FollowUpLog WHERE QNNo = @No ORDER BY ContactDate, LogID;
     SELECT D = ${d10('ChangedAt')}, FromStatus, ToStatus, Note, ChangedBy FROM dbo.Qt_StatusHist WHERE QNNo = @No ORDER BY ChangedAt, HistID;
@@ -648,15 +639,20 @@ router.get('/doc', wrap(async (req, res) => {
     contact: h.ContactName ? h.ContactName + (h.ContactTel ? ' (' + h.ContactTel + ')' : '') : '',
     addr: h.CustAddress || '', telC: h.CustTel || '', email: h.CustEmail || '', reference: h.CustomerRef || '',
     credit: CREDIT_UI[h.CreditTerm] || 'Credit', due: h.DueD || '', term: h.TermOfPayment || '',
-    discPerItem: !!h.DiscountPerItem, special: n(h.SpecialDiscount), curr: (h.CurrencyCode || 'THB').trim(),
+    discPerItem: !!h.DiscountPerItem, special: n(h.SpecialDiscount),
+    specialMode: h.SpecialDiscountPct == null ? 'baht' : 'pct',
+    specialPct: h.SpecialDiscountPct == null ? 0 : n(h.SpecialDiscountPct),
+    curr: (h.CurrencyCode || 'THB').trim(),
     cnFile: h.CustomerReqFile || '', poFile: h.POFile || '', remark: h.RemarkReport || '', noteItem: h.NoteInItem || '',
     internalRemark: h.Remarks || '', amount: n(h.QuoPrice), hasCost: !!c,
     review: h.Review || '', approval: h.Approval || '', below: !!h.Below, revStale: !!h.RevStale, unsentRev: !!h.UnsentRev, high: h.Gate != null && n(h.QuoPrice) >= n(h.Gate), openDisc: n(h.OpenDisc),
     lines: lines.map(l => ({ ln: l.LineNum, k: l.RecallID || null,
       rc: l.RecallID ? { calid: l.CalID || '', due: l.DueD || '', rn: l.OldReceiveNo || '', oldqn: l.OldQNNo || '' } : null,
+      calid: l.CalID || '', due: l.DueD || '', oldRn: l.OldReceiveNo || '', lastCert: l.CertNo || '', calDate: l.CalD || '',
       desc: l.Description || '', manuf: l.Manufacturer || '', model: l.Model || '', sn: l.SerialNo || '',
       disc: n(l.DiscountPct), qty: n(l.Qty), up: n(l.UnitPrice), last: l.LastPrice == null ? null : n(l.LastPrice),
       tisi: l.TISI || 'Not', anab: l.ANAB || 'ANAB', type: l.ItemType || '-', cert: l.CertType || 'Not',
+      custId: l.CustomerID && String(l.CustomerID).trim() !== String(h.CustomerID || '').trim() ? String(l.CustomerID).trim() : '',
       st: l.LineStatus, po: l.PONo || '', poDate: l.POD || '', fc: l.FcD || '', inv: l.InvoiceNo || '', invDate: l.InvD || '',
       rn: l.NewReceiveNo || '', lost: l.LostReasonCode || '' })),
     cost: {
@@ -695,9 +691,15 @@ router.post('/doc', wrap(async (req, res) => {
     ContactName: str(cm ? cm[1] : contact, 150), ContactTel: str(cm ? cm[2] : '', 50),
     CustAddress: str(h.addr, 500), CustTel: str(h.telC, 100), CustEmail: str(h.email, 150), CustomerRef: str(h.reference, 255),
     CreditTerm: CREDIT[h.credit] || null, TermOfPayment: str(h.term, 50), DiscountPerItem: h.discPerItem === false ? 0 : 1,
-    SpecialDiscount: num(h.special, 'Special Discount', 0) || 0, CurrencyCode: str(h.curr, 3) || 'THB',
+    SpecialDiscount: 0, CurrencyCode: str(h.curr, 3) || 'THB',
     CustomerReqFile: str(h.cnFile, 500), POFile: str(h.poFile, 500), RemarkReport: str(h.remark, 2000), NoteInItem: str(h.noteItem, 2000),
   };
+  if (H.ReferSaleName) {
+    const known = await (await pool()).request().input('Name', sql.NVarChar(100), H.ReferSaleName).query(`
+      SELECT 1 AS x FROM dbo.Kpi_SalesPerson
+      WHERE IsActive = 1 AND REPLACE(REPLACE(LOWER(SaleName), N' ', N''), N'.', N'') = REPLACE(REPLACE(LOWER(@Name), N' ', N''), N'.', N'')`);
+    if (!known.recordset.length) bad('ผู้แนะนำต้องเป็นเซลล์ที่ยังอยู่ในทะเบียน');
+  }
   const L = b.lines.map((l, i) => ({
     OrigLine: l.ln == null ? null : toInt(l.ln), RecallID: l.k == null ? null : toInt(l.k),
     Description: str(l.desc, 255), Manufacturer: str(l.manuf, 100), Model: str(l.model, 100), SerialNo: str(l.sn, 100),
@@ -705,6 +707,17 @@ router.post('/doc', wrap(async (req, res) => {
     UnitPrice: num(l.up, `ราคาบรรทัด ${i + 1}`, 0) || 0, LastPrice: num(l.last, 'ราคาครั้งก่อน', 0),
     TISI: str(l.tisi, 10), ANAB: str(l.anab, 10), ItemType: str(l.type, 30), CertType: str(l.cert, 20),
   }));
+  const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
+  const sub = round2(L.reduce((s, l) => s + round2((l.Qty || 0) * (l.UnitPrice || 0) * (1 - (l.DiscountPct || 0) / 100)), 0));
+  let specialPct = null;
+  if (h.specialMode === 'pct') {
+    specialPct = num(h.specialPct, 'ส่วนลดทั้งใบ %', 0, 100) || 0;
+    H.SpecialDiscount = round2(sub * specialPct / 100);
+  } else {
+    const special = num(h.special, 'ส่วนลดทั้งใบ', 0) || 0;
+    if (special > sub + 0.001) bad('ส่วนลดทั้งใบมากกว่ายอดหลังส่วนลดรายการ');
+    H.SpecialDiscount = round2(special);
+  }
   let C = null;
   if (b.cost) {
     const c = b.cost, nn = (v, k) => num(v, 'Cost ' + k, 0) || 0;
@@ -733,7 +746,16 @@ router.post('/doc', wrap(async (req, res) => {
     .input('CostJson', sql.NVarChar(sql.MAX), C ? JSON.stringify(C) : null)
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Qt_SaveDocument');
-  res.json({ ok: true, no: r.output.QNNo });
+  const savedNo = r.output.QNNo;
+  const lineCust = JSON.stringify((b.lines || []).map((l, i) => ({ Ord: i + 1, CustomerID: str(l.custId, 20) || H.CustomerID })));
+  await (await pool()).request().input('No', sql.NVarChar(30), savedNo).input('Pct', sql.Decimal(5, 2), specialPct)
+    .input('Lines', sql.NVarChar(sql.MAX), lineCust)
+    .query(`UPDATE dbo.Qt_Quotation SET SpecialDiscountPct = @Pct WHERE QNNo = @No;
+            UPDATE i SET CustomerID = NULLIF(j.CustomerID, N'')
+            FROM dbo.Qt_QuotationItem i
+            JOIN OPENJSON(@Lines) WITH (Ord INT, CustomerID NVARCHAR(20)) j ON j.Ord = i.LineNum
+            WHERE i.QNNo = @No`);
+  res.json({ ok: true, no: savedNo });
 }));
 
 /* POST /api/quotation/lines   { no, lines:[LineNum], st, po, poDate, fc, inv, rn, reason }   ปุ่ม Update ในแท็บ Status */
@@ -811,30 +833,38 @@ router.get('/customer', wrap(async (req, res) => {
 
 /* GET /api/quotation/catalog?desc=&model=&manuf=   Description มาตรฐาน + ราคาล่าสุด (ส่วนล่างของแท็บ Calculation Items) */
 router.get('/catalog', wrap(async (req, res) => {
-  const d = str(req.query.desc, 100), m = str(req.query.model, 100), f = str(req.query.manuf, 100);
+  /* q = ช่องค้นหาเดียว : ตรงกับชื่อเครื่อง รุ่น หรือยี่ห้อ อย่างใดอย่างหนึ่ง */
+  const d = str(req.query.desc, 100), m = str(req.query.model, 100), f = str(req.query.manuf, 100), q = str(req.query.q, 100);
   const r = await (await pool()).request().input('D', sql.NVarChar(100), d).input('M', sql.NVarChar(100), m).input('F', sql.NVarChar(100), f)
-    .input('Top', sql.Int, d || m || f ? 200 : 50).query(`
+    .input('Q', sql.NVarChar(100), q)
+    .input('Top', sql.Int, d || m || f || q ? 200 : 50).query(`
     SELECT TOP (@Top) Description, Manufacturer, Model, LastPrice, UsedCount FROM dbo.v_Qt_DescriptionCatalog
     WHERE (@D IS NULL OR Description LIKE N'%' + @D + N'%') AND (@M IS NULL OR Model LIKE N'%' + @M + N'%')
       AND (@F IS NULL OR Manufacturer LIKE N'%' + @F + N'%')
+      AND (@Q IS NULL OR Description LIKE N'%' + @Q + N'%' OR Model LIKE N'%' + @Q + N'%' OR Manufacturer LIKE N'%' + @Q + N'%')
     ORDER BY UsedCount DESC, Description`);
   res.json(r.recordset.map(x => ({ desc: x.Description || '', manuf: x.Manufacturer || '', model: x.Model || '', price: money(x.LastPrice), n: x.UsedCount })));
 }));
 
-/* GET /api/quotation/price-history?model=&desc=   ประวัติราคาตามรุ่น (ไม่พบรุ่น = ตามชื่อเครื่อง) ปุ่ม 📈 */
+/* GET /api/quotation/price-history?model=&desc=   ประวัติราคาตามรุ่น (ไม่พบรุ่น = ตามชื่อเครื่อง) รวมส่วนลดรายการและส่วนลดทั้งใบ */
 router.get('/price-history', wrap(async (req, res) => {
   const model = str(req.query.model, 100), desc = str(req.query.desc, 255);
   const key = String(model || '').toUpperCase().replace(/[\s\-_.\/]/g, '');
   const byModel = key.length >= 2;
   if (!byModel && !desc) return res.json({ by: 'model', rows: [] });
   const r = await (await pool()).request().input('K', sql.NVarChar(100), byModel ? key : null).input('D', sql.NVarChar(255), byModel ? null : desc).query(`
-    SELECT TOP (500) QNNo, D = ${d10('QuoDate')}, CustomerID, CustomerName, ControlBy, Description, Model, ManufStd, NetPrice, Result
-    FROM dbo.v_Qt_PriceHistory
-    WHERE Result <> 'CANCEL' AND ((@K IS NOT NULL AND ModelKey = @K) OR (@D IS NOT NULL AND (Description = @D OR Description LIKE @D + N'  %')))
-    ORDER BY QuoDate DESC, QNNo DESC`);
+    SELECT TOP (500) h.QNNo, D = ${d10('h.QuoDate')}, h.CustomerID, h.CustomerName, h.ControlBy, h.Description, h.Model, h.ManufStd,
+           h.UnitPrice, h.DiscountPct, h.NetPrice, h.Result, q.SpecialDiscount, q.SpecialDiscountPct
+    FROM dbo.v_Qt_PriceHistory h
+    JOIN dbo.Qt_Quotation q ON q.QNNo = h.QNNo
+    WHERE h.Result <> 'CANCEL' AND ((@K IS NOT NULL AND h.ModelKey = @K) OR (@D IS NOT NULL AND (h.Description = @D OR h.Description LIKE @D + N'  %')))
+    ORDER BY h.QuoDate DESC, h.QNNo DESC`);
   const RES = { WON: 0, WAIT: 1, LOST: 2 };
   res.json({ by: byModel ? 'model' : 'desc', rows: r.recordset.map(x => ({ qn: x.QNNo, date: x.D, cid: x.CustomerID || '', cust: x.CustomerName || '',
-    sale: x.ControlBy || '', desc: x.Description || '', model: x.Model || '', manuf: x.ManufStd || '', price: money(x.NetPrice), res: RES[x.Result] ?? 1 })) });
+    sale: x.ControlBy || '', desc: x.Description || '', model: x.Model || '', manuf: x.ManufStd || '',
+    up: money(x.UnitPrice), disc: money(x.DiscountPct) || 0, price: money(x.NetPrice),
+    doc: money(x.SpecialDiscount) || 0, docPct: x.SpecialDiscountPct == null ? null : money(x.SpecialDiscountPct),
+    res: RES[x.Result] ?? 1 })) });
 }));
 
 /* ---------------------------------------------------------------------
@@ -894,7 +924,38 @@ router.post('/form', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-require('./quoteRev').mount(router, { wrap, sql, pool, userOf, qn, assertQuote, assertCredit, money });
+/* ส่งใบถึงลูกค้าทางอีเมล บันทึกผู้รับและเวลา  วันส่งของรอบติดตามเลื่อนเมื่อ startClock เป็นจริง */
+router.post('/send', wrap(async (req, res) => {
+  const no = qn(req.body.no);
+  await assertQuote(req, no);
+  const to = str(req.body.to, 200);
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) bad('อีเมลไม่ถูกต้อง');
+  if (!process.env.SMTP_HOST) bad('ยังไม่ได้ตั้ง SMTP จึงยังไม่บันทึกว่าส่งแล้ว');
+  const q = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
+    SELECT q.QNNo, q.CustomerName, q.QuoPrice, q.CurrencyCode, q.Subject, q.PriceValidity,
+           D = CONVERT(CHAR(10), COALESCE(q.SubmitDate, q.InquiryDate), 23)
+    FROM dbo.Qt_Quotation q WHERE q.QNNo = @No;
+    SELECT TOP (40) i.Description, i.Qty, i.UnitPrice FROM dbo.Qt_QuotationItem i WHERE i.QNNo = @No ORDER BY i.LineNum`);
+  const h = q.recordsets[0][0];
+  if (!h) bad('ไม่พบใบเสนอราคา');
+  const lines = q.recordsets[1].map(i => `- ${String(i.Description || '').trim()}  ${i.Qty} x ${i.UnitPrice}`).join('\n');
+  const subject = `ใบเสนอราคา ${h.QNNo}`;
+  const text = [`ใบเสนอราคา ${h.QNNo}`, h.CustomerName || '', h.Subject || '',
+    `ยอด ${h.QuoPrice} ${String(h.CurrencyCode || '').trim()}`, h.PriceValidity ? `ยืนราคา ${h.PriceValidity}` : '',
+    lines].filter(Boolean).join('\n');
+  await outbound.deliver({ to, subject, text });
+  const user = userOf(req);
+  const start = req.body.startClock === true || req.body.startClock === 1 || req.body.startClock === '1';
+  await (await pool()).request().input('No', sql.NVarChar(30), no).input('To', sql.NVarChar(200), to)
+    .input('By', sql.NVarChar(100), user).input('Sub', sql.NVarChar(300), subject)
+    .input('Start', sql.Bit, start ? 1 : 0).query(`
+      INSERT dbo.Qt_QuoteMail (QNNo, SentTo, SentBy, Subject) VALUES (@No, @To, @By, @Sub);
+      IF @Start = 1
+        UPDATE dbo.Qt_Quotation SET SubmitDate = CAST(GETDATE() AS DATE) WHERE QNNo = @No;`);
+  res.json({ ok: true });
+}));
+
+require('./quoteRev').mount(router, { wrap, sql, pool, userOf, qn, assertQuote, assertCredit, money, bad });
 require('./quoteApprove').mount(router, { wrap, sql, pool, userOf, str, date, num, bad, qn, bit, money, DB2UI, QT_MINE, CHANNELS, d10, assertQuote, scopeOf });
 require('./quoteFile').mount(router, { wrap, sql, pool, userOf, bad, qn, num, assertQuote, d10, DB2UI });
 

@@ -29,5 +29,11 @@ IF OBJECT_ID(N'dbo.sp_Sys_RefreshNotify') IS NULL
 IF OBJECT_ID(N'dbo.sp_Sys_BackupDatabase') IS NULL
     THROW 50907, N'ยังไม่มี sp_Sys_BackupDatabase : รัน Backup_Plan.sql', 1;
 
+IF OBJECT_ID(N'dbo.Crm_Activity') IS NULL
+    THROW 50908, N'ยังไม่มี Crm_Activity : รัน Crm_Activity.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Actual')) NOT LIKE N'%Crm_Activity%'
+    THROW 50909, N'sp_Kpi_Actual ไม่นับ Crm_Activity ใน KPI ACTIVITY : รัน Sales_KPI.sql ใหม่', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

@@ -47,24 +47,24 @@ function paintBooks(ar, bank, wo, budget) {
   $("books").innerHTML = bankTile + woTile + budTile;
 }
 try {
-  const [arRes, bRes, bank, wo, budget] = await Promise.all([
-    fetch("/api/account/data"), fetch("/api/account/board"),
-    opt("/api/account/bank"), opt("/api/account/writeoff"), opt("/api/account/budget"),
+  const [todayRes, bRes, bank, wo, budget, income] = await Promise.all([
+    fetch("/api/account/today"), fetch("/api/account/board"),
+    opt("/api/account/bank"), opt("/api/account/writeoff"), opt("/api/account/budget"), opt("/api/account/income"),
   ]);
-  const ar = await arRes.json();
+  const today = await todayRes.json();
   const b = await bRes.json();
-  if (!arRes.ok) throw new Error(ar.error || arRes.status);
+  if (!todayRes.ok) throw new Error(today.error || todayRes.status);
   if (!bRes.ok) throw new Error(b.error || bRes.status);
-  const F = {}; ar.fields.forEach((f, i) => F[f] = i);
-  const rows = ar.rows.map(r => ({ st: r[F.Status], amount: r[F.Amount], days: r[F.Days], over: r[F.Over] === "1", tax: r[F.TaxInvoiceDate] || "" }));
-  const month = (ar.asof || "").slice(0, 7);
-  const open = rows.filter(x => x.st !== "PAID");
-  const over = open.filter(x => x.over);   /* ตามเครดิตเทอมของลูกค้า (v_Ac_OpenInvoice) เหมือนหน้าทวงหนี้ */
-  const paid = rows.filter(x => x.st === "PAID");
-  const paidMonth = paid.filter(x => x.tax.slice(0, 7) === month);
   const sum = list => list.reduce((a, x) => a + x.amount, 0);
-  $("asof").textContent = "ลูกหนี้ ณ " + (ar.asof || "");
-  paintBooks(ar, bank, wo, budget);
+  $("asof").textContent = "ลูกหนี้ ณ " + window.fmtDate(today.asof);
+  $("today").innerHTML = [
+    tile("collect.html#aging", "เลยกำหนดหรือเลยวันนัด", String(today.overN + today.promiseN), "เกินกำหนด " + today.overN + " ใบ · ถึงวันนัด " + today.promiseN, today.overN || today.promiseN ? "danger" : "success"),
+    tile("writeoff.html", "คำขอตัดหนี้รออนุมัติ", String(today.writeOffN), "ผู้จัดการอนุมัติ และห้ามอนุมัติของตัวเอง", today.writeOffN ? "warning" : "success"),
+    tile("payable.html", "เจ้าหนี้ครบใน 7 วัน", String(today.payableN), "รวมใบที่เลยกำหนดแล้ว", today.payableN ? "warning" : "neutral"),
+    tile("bank.html", "เดินบัญชียังไม่จับคู่", String(today.bankN), "จับกับ RV รายจ่าย หรือเจ้าหนี้", today.bankN ? "warning" : "success"),
+    tile("collect.html", "หนังสือ 50 ทวิ ยังไม่ได้รับ", String(today.whtN), "บันทึกตอนรับเงิน ถ้ามีหัก ณ ที่จ่าย", today.whtN ? "warning" : "neutral"),
+  ].join("");
+  paintBooks({ asof: today.asof }, bank, wo, budget);
   b.jobs.forEach(x => { x.band = x.gpPct == null ? "" : x.gpPct < 0 ? "LOSS" : x.gpPct < 30 ? "LOW" : "OK"; });
   const BAND = { OK: ["GP 30% ขึ้นไป", "success"], LOW: ["GP ต่ำกว่า 30%", "warning"], LOSS: ["ขาดทุน", "danger"] };
   ListView($("jobList"), {
@@ -72,9 +72,9 @@ try {
     selects: [{ k: "type", label: "ธุรกิจ", all: "ทุกประเภท" }],
     chips: { k: "band", label: "กำไร", tones: BAND },
     kpis: [
-      { l: "ค้างชำระ", tone: "warning", v: () => sum(open), money: true, s: () => open.length + " ใบ" },
-      { l: "เกินกำหนด", tone: "danger", v: () => sum(over), money: true, s: () => over.length + " ใบ" },
-      { l: "รับเดือนนี้", tone: "success", v: () => sum(paidMonth), money: true, s: () => paidMonth.length + " ใบ · ทั้งก้อน " + money(sum(paid)) },
+      { l: "ค้างชำระ", tone: "warning", v: () => today.openAmt, money: true, s: () => today.openN + " ใบ" },
+      { l: "เกินกำหนด", tone: "danger", v: () => today.overAmt, money: true, s: () => today.overN + " ใบ" },
+      { l: "รับเดือนนี้", tone: "success", v: () => (income && income.thisMonth) || 0, money: true, s: () => "สอบเทียบ สินค้า และอบรม ตามวันรับเงิน" },
       { l: "กำไรจากงานที่มีต้นทุน", tone: "brand", v: s("gp"), money: true, s: rs => "ยอด " + money(s("sales")(rs)) },
       { l: "กำไรสินค้า", tone: "teal", v: () => b.product.gp, money: true, s: () => "จากรายการที่ขายแล้ว" },
       { l: "กำไรงานซ่อม (ต้นทุนจริง)", tone: "violet", v: () => (b.repair || {}).gp || 0, money: true,

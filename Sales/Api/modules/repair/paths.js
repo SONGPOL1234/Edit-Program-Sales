@@ -9,11 +9,13 @@
    การบันทึกสถานะใช้ POST /stage (หรือ /api/crm/repair-stage เดิม)
    สิทธิ์ : อ่านได้ทุกคน (Sale เห็นเฉพาะลูกค้าตัวเอง)  บันทึกขั้นงาน ส่ง / รับคืนผู้รับเหมา อะไหล่ = เจ้าหน้าที่และผู้จัดการ */
 const { wrap } = require('../../routes/util');
+const { deprecate } = require('../../routes/deprecate');
 const { need, MANAGERS } = require('../../routes/auth');
 const D = require('./data');
 const { one, stageLogs, sends, saveSend, setSend } = D;
 const snapshot = D.snapshot;
-const EDIT = need('STAFF', ...MANAGERS);
+const EDIT = need('STAFF', 'TECH', ...MANAGERS);
+const old = deprecate('/repair/');
 
 const STEP = [
   ['NONE', 'ยังไม่รับเครื่อง'], ['RECV', 'รับเครื่อง'], ['CHECK', 'ตรวจเช็ค'], ['QUOTE', 'รอลูกค้าอนุมัติ'],
@@ -89,18 +91,18 @@ module.exports = function mount(router) {
     res.json({ ok: true, ...row });
   }));
 
-  router.get('/phase3/api/rep-requests/{*id}', wrap(async (req, res) => {
+  router.get('/phase3/api/rep-requests/{*id}', old, wrap(async (req, res) => {
     const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     res.json({ ok: true, ...row });
   }));
-  router.get('/phase3/api/rep-work-orders/{*id}/print.pdf', wrap(async (req, res) => {
+  router.get('/phase3/api/rep-work-orders/{*id}/print.pdf', old, wrap(async (req, res) => {
     const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     const q = encodeURIComponent(row.no);
     res.json({ ok: true, no: row.no, print: '/quotation/jobcard.html#qn=' + q, jobcard: '/api/quotation/jobcard?no=' + q });
   }));
-  router.get('/phase3/api/rep-work-orders/{*id}/lifecycle', wrap(async (req, res) => {
+  router.get('/phase3/api/rep-work-orders/{*id}/lifecycle', old, wrap(async (req, res) => {
     const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     const at = STEP.findIndex(([k]) => k === (row.shop === 'PART' ? 'FIX' : row.shop));
@@ -109,7 +111,7 @@ module.exports = function mount(router) {
       steps: STEP.map(([code, name], i) => ({ code, name, done: i <= at })),
     });
   }));
-  router.get('/phase3/api/rep-work-orders/{*id}', wrap(async (req, res) => {
+  router.get('/phase3/api/rep-work-orders/{*id}', old, wrap(async (req, res) => {
     const row = await one(req, keyOf(req));
     if (!row) return miss(res);
     res.json({ ok: true, ...row });
@@ -151,7 +153,33 @@ module.exports = function mount(router) {
     res.json({ ok: true, ...(await D.report(req)), limits: await D.setting() });
   }));
 
-  router.get('/phase3/api/rep-history/{*id}', wrap(async (req, res) => {
+  router.post('/hours', EDIT, wrap(async (req, res) => { await D.saveHours(req); res.json({ ok: true }); }));
+  router.post('/assess', EDIT, wrap(async (req, res) => { await D.assess(req); res.json({ ok: true }); }));
+  router.post('/storage', EDIT, wrap(async (req, res) => { await D.storageFee(req); res.json({ ok: true }); }));
+  router.post('/cal-quote', EDIT, wrap(async (req, res) => { res.json({ ok: true, no: await D.openCalQuote(req) }); }));
+  router.get('/techs', wrap(async (req, res) => { res.json({ ok: true, rows: await D.techs() }); }));
+  router.get('/products', wrap(async (req, res) => { res.json({ ok: true, rows: await D.products() }); }));
+  router.get('/job', wrap(async (req, res) => {
+    const row = await one(req, String(req.query.no || ''));
+    if (!row) return miss(res);
+    res.json({ ok: true, ...row });
+  }));
+  router.get('/instrument', wrap(async (req, res) => {
+    const r = await D.instrument(req, String(req.query.no || ''));
+    if (!r) return miss(res);
+    res.json({ ok: true, rows: r.rows });
+  }));
+  router.post('/photo', EDIT, wrap(async (req, res) => { res.json({ ok: true, file: await D.savePhoto(req) }); }));
+  router.get('/photo', wrap(async (req, res) => {
+    const r = await D.instrument(req, String(req.query.no || ''));
+    if (!r) return miss(res);
+    const name = req.query.kind === 'sign' ? r.job.sign : r.job.photo;
+    const file = D.photoPath(name);
+    if (!file) return miss(res);
+    res.sendFile(file);
+  }));
+
+  router.get('/phase3/api/rep-history/{*id}', old, wrap(async (req, res) => {
     const row = await one(req, keyOf(req));
     if (!row || row.shop === 'NONE') return miss(res);
     res.json({ ok: true, no: row.no, shop: row.shop, shopNote: row.shopNote, shopBy: row.shopBy, shopAt: row.shopAt });

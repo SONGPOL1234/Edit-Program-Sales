@@ -26,7 +26,7 @@ ALTER TABLE dbo.Qt_Quotation ADD
     ApprovedBy      NVARCHAR(100)  NULL,
     IsReference     BIT            NOT NULL CONSTRAINT DF_Qt_IsRef DEFAULT 0,   -- QN Type: Reference
     RefQNNo         NVARCHAR(30)   NULL,                                        -- QN ที่อ้างอิง/คัดลอกมา
-    FeeType         NVARCHAR(30)   NULL,                                        -- Calibration Fee / Repair Fee / Rental Fee / Training Fee / Product Sale
+    FeeType         NVARCHAR(30)   NULL,                                        -- Calibration Fee / Repair Fee / Repair + Calibration / Training Fee / Product Sale / Sale + Calibration / Rental Fee
     Project         NVARCHAR(255)  NULL,
     PriceValidity   NVARCHAR(30)   NULL,
     DeliveryTime    NVARCHAR(30)   NULL,
@@ -43,6 +43,11 @@ ALTER TABLE dbo.Qt_Quotation ADD
     CustAddress     NVARCHAR(500)  NULL,                                        -- ที่อยู่ลูกค้าบนใบเสนอราคา
     CustTel         NVARCHAR(100)  NULL,
     CustEmail       NVARCHAR(150)  NULL;
+GO
+/* ส่วนลดทั้งใบแบบเปอร์เซ็นต์ : NULL = จำนวนเงินใน SpecialDiscount, มีค่า = % ของยอดหลังส่วนลดรายการ */
+IF COL_LENGTH('dbo.Qt_Quotation','SpecialDiscountPct') IS NULL
+  ALTER TABLE dbo.Qt_Quotation ADD SpecialDiscountPct DECIMAL(5,2) NULL
+    CONSTRAINT CK_Qt_SpDiscPct CHECK (SpecialDiscountPct IS NULL OR SpecialDiscountPct BETWEEN 0 AND 100);
 GO
 
 /* ข้อความสำเร็จรูปของช่อง "Used in note" */
@@ -83,6 +88,10 @@ ALTER TABLE dbo.Qt_QuotationItem ADD
 GO
 IF COL_LENGTH('dbo.Qt_QuotationItem','LineTotal') IS NULL
     ALTER TABLE dbo.Qt_QuotationItem ADD LineTotal AS ROUND(UnitPrice * Qty * (1 - DiscountPct / 100), 2) PERSISTED;
+GO
+/* รหัสลูกค้าของแต่ละบรรทัด : ว่าง = ใช้รหัสบนหัวใบ */
+IF COL_LENGTH('dbo.Qt_QuotationItem','CustomerID') IS NULL
+    ALTER TABLE dbo.Qt_QuotationItem ADD CustomerID NVARCHAR(20) NULL;
 GO
 
 /* สถานะหัวใบเพิ่ม 2 ค่า */
@@ -284,15 +293,15 @@ BEGIN
     INSERT dbo.Qt_Quotation (QNNo, CustomerID, CustomerName, InquiryDate, DueDate, QuotationType, Subject, QuoPrice, CurrencyCode, ControlBy,
                              ContactName, ContactTel, QStatus, SourceType, Remarks, CreatedBy, UpdatedBy,
                              Branch, Sender, ApprovedBy, IsReference, RefQNNo, FeeType, Project, PriceValidity, DeliveryTime, DeliverTo,
-                             CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem, CustAddress, CustTel, CustEmail)
+                             CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, SpecialDiscountPct, NoteInItem, CustAddress, CustTel, CustEmail)
     SELECT @NewQNNo, CustomerID, CustomerName, CAST(GETDATE() AS DATE), DATEADD(DAY, 30, CAST(GETDATE() AS DATE)), QuotationType, Subject, QuoPrice, CurrencyCode, ControlBy,
            ContactName, ContactTel, 'DRAFT', 'M', NULL, @UserName, @UserName,
            Branch, Sender, ApprovedBy, 1, @FromQNNo, FeeType, Project, PriceValidity, DeliveryTime, DeliverTo,
-           CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, NoteInItem, CustAddress, CustTel, CustEmail
+           CreditTerm, TermOfPayment, DiscountPerItem, SpecialDiscount, SpecialDiscountPct, NoteInItem, CustAddress, CustTel, CustEmail
     FROM dbo.Qt_Quotation WHERE QNNo = @FromQNNo;
     IF @@ROWCOUNT = 0 THROW 50020, N'ไม่พบใบเสนอราคา', 1;
-    INSERT dbo.Qt_QuotationItem (QNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, LastPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType)
-    SELECT @NewQNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, UnitPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType
+    INSERT dbo.Qt_QuotationItem (QNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, LastPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType, CustomerID)
+    SELECT @NewQNNo, LineNum, CalID, Description, Manufacturer, Model, SerialNo, UnitPrice, UnitPrice, Qty, DiscountPct, TISI, ANAB, ItemType, CertType, CustomerID
     FROM dbo.Qt_QuotationItem WHERE QNNo = @FromQNNo;           -- ไม่คัดลอก RecallID / สถานะ / PO
     INSERT dbo.Qt_StatusHist (QNNo, ToStatus, Note, ChangedBy) VALUES (@NewQNNo, 'DRAFT', N'คัดลอกจาก ' + @FromQNNo, @UserName);
     COMMIT;
@@ -606,7 +615,8 @@ BEGIN
         SubmitDate  = CASE WHEN q.QStatus = 'DRAFT' THEN q.SubmitDate ELSE ISNULL(h.QuoteDate, q.SubmitDate) END,
         DueDate     = ISNULL(h.DueDate, DATEADD(DAY, 30, ISNULL(h.QuoteDate, @today))),
         QuotationType = CASE h.FeeType WHEN N'Repair Fee' THEN N'Repair' WHEN N'Training Fee' THEN N'Training'
-                                       WHEN N'Product Sale' THEN N'Product' WHEN N'Rental Fee' THEN N'Rental' ELSE N'Calibration' END,
+                                       WHEN N'Product Sale' THEN N'Product' WHEN N'Rental Fee' THEN N'Rental'
+                                       ELSE N'Calibration' END,
         Subject = ISNULL(NULLIF(h.FeeType, N''), N'Calibration Fee'), FeeType = NULLIF(h.FeeType, N''),
         QuoPrice = ISNULL((SELECT SUM(LineTotal) FROM dbo.Qt_QuotationItem WHERE QNNo = @QNNo), 0) - ISNULL(h.SpecialDiscount, 0),
         CurrencyCode = ISNULL(NULLIF(h.CurrencyCode, ''), 'THB'), ControlBy = h.ControlBy,

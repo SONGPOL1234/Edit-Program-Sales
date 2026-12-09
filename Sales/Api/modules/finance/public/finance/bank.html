@@ -19,7 +19,7 @@
   </div></div>
   <div class="kpis" id="tiles"></div>
   <div id="list"></div>
-  <p class="note">บันทึกรายการจากใบเดินบัญชีเอง เงินเข้าใส่ยอดเป็นบวก เงินออกใส่ยอดเป็นลบ หน้านี้เทียบยอดรวมกับเลข RV ค่าอบรมที่รับแล้ว รายจ่าย และการจ่ายเจ้าหนี้ ยังไม่จับคู่ทีละรายการ</p>
+  <p class="note">เงินเข้าของระบบมาจากรายรับทุกธุรกิจ นำเข้า CSV เป็น วันที่,ยอด,รายการ,เลขอ้างอิง แล้วจับคู่ทีละแถวกับ RV รายจ่าย เจ้าหนี้ หรือรับเงิน เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3>บันทึกรายการเดินบัญชี</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
@@ -30,6 +30,11 @@
       <div><label>หมายเหตุ</label><input id="note"></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกรายการ</button></div>
+  </div></div>
+  <div class="mback" id="dlgCsv"><div class="mbox">
+    <div class="mhead"><h3>นำเข้า CSV</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><label>หนึ่งแถวต่อรายการ : วันที่,ยอด,รายการ,เลขอ้างอิง</label><textarea id="csv" rows="8"></textarea></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCsv">นำเข้า</button></div>
   </div></div>
 </main>
 <script src="bank.js"></script>

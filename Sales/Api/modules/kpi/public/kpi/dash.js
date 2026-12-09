@@ -444,7 +444,12 @@ $("feeStrip").onclick = e => {
   render();
 };
 $("presets").onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; preset = +b.dataset.p; applyPreset(); render(); };
-["fFrom", "fTo"].forEach(id => $(id).onchange = () => { preset = -1; paintPresets(); render(); });
+["fFrom", "fTo"].forEach(id => $(id).onchange = () => {
+  preset = -1; paintPresets();
+  const from = $("fFrom").value, to = $("fTo").value;
+  if (D && D.from && (from < D.from || to > D.to)) location.search = "?from=" + from + "&to=" + to;
+  else render();
+});
 $("fSale").onchange = () => { selSale = $("fSale").value; render(); };
 $("fSrc").onchange = render;
 $("tSale").tHead.onclick = e => { const th = e.target.closest("th"); if (!th) return; const k = th.dataset.k; if (sortK === k) sortDesc = !sortDesc; else { sortK = k; sortDesc = k !== "sale"; } render(); };
@@ -469,7 +474,7 @@ window.addEventListener("resize", () => { if (!$("vDash").hidden) drawChart(last
 
 await window.authReady;
 try {
-  const r = await fetch("/api/kpi/sales-dashboard");
+  const r = await fetch("/api/kpi/sales-dashboard" + location.search);
   D = await r.json();
   if (!r.ok || D.ok === false) throw new Error(D.error || r.status);
   ASOF = D.asof;
@@ -492,7 +497,7 @@ try {
     $("fFrom").value = qFrom; $("fTo").value = qTo; preset = -1; paintPresets();
   } else applyPreset();
   render();
-  $("foot").textContent = "รวมคือทุกค่าบริการ · Sales กลุ่ม 1 คือ Calibration Fee · Sales กลุ่ม 2 คือ Product Sale, Repair Fee และ Training Fee · Rental แยกเป็นปุ่มของตัวเองและยังนับอยู่ในรวม · อัตราได้ PO = ได้งาน ÷ (ได้งาน + ไม่ได้งาน) ไม่นับใบที่ยังรอ · ได้งานคือได้ PO บางส่วน ได้ PO รับงาน หรือวางบิลแล้ว · มูลค่าได้ใช้ยอด PO ถ้ามี ไม่งั้นใช้ยอดในใบ · แผนกสอบเทียบจัดจากชื่อเครื่องมือในรายการ เพราะใบไม่ได้เก็บแผนก รายการที่จัดไม่ได้ไปอยู่ที่ อื่น ๆ";
+  $("foot").textContent = "แสดงใบตั้งแต่ " + (D.from || "") + " ถึง " + (D.to || "") + " · รวมคือทุกค่าบริการ · Sales กลุ่ม 1 คือ Calibration Fee · Sales กลุ่ม 2 คือ Product Sale, Repair Fee และ Training Fee · Rental แยกเป็นปุ่มของตัวเองและยังนับอยู่ในรวม · อัตราได้ PO = ได้งาน ÷ (ได้งาน + ไม่ได้งาน) ไม่นับใบที่ยังรอ · ได้งานคือได้ PO บางส่วน ได้ PO รับงาน หรือวางบิลแล้ว · มูลค่าได้ใช้ยอด PO ถ้ามี ไม่งั้นใช้ยอดในใบ · แผนกสอบเทียบใช้ตารางจับคู่คำในชื่อเครื่องมือก่อน ถ้าไม่ตรงจึงเดาจากชื่อ และรายการที่จัดไม่ได้ไปอยู่ที่ อื่น ๆ";
 } catch (e) {
   $("err").textContent = e.message;
   $("asof").textContent = "โหลดไม่ได้";

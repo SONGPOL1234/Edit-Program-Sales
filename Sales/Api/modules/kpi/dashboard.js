@@ -1,7 +1,7 @@
 /* แดชบอร์ดขายของผู้จัดการ : ใบที่ส่งแล้ว สำหรับหน้า /kpi/dashboard.html
    แผนกสอบเทียบจัดจากชื่อเครื่องมือในรายการ เพราะใบไม่ได้เก็บแผนก */
 const express = require('express');
-const { pool } = require('../../db');
+const { sql, pool } = require('../../db');
 const { wrap } = require('../../routes/util');
 
 const router = express.Router();
@@ -19,8 +19,12 @@ function feeOf(type) {
   if (t.startsWith('rent')) return 4;
   return 0;
 }
+let deptRules = [];
 function secOf(desc) {
   const s = text(desc).toLowerCase();
+  for (const r of deptRules) {
+    if (r.pattern && s.includes(r.pattern)) return r.dept;
+  }
   if (/torque|force/.test(s)) return 5;
   if (/balance|weight|scale/.test(s)) return 4;
   if (/thermo|temperature|thermocouple|\brtd\b/.test(s)) return 3;
@@ -34,9 +38,21 @@ function secOf(desc) {
 }
 const ST = { WAIT_PO: 'WAIT', PARTIAL_PO: 'PO', PO_RECEIVED: 'PO', JOB_RECEIVED: 'JOB', INVOICED: 'INV', LOST: 'LOST' };
 
+function iso(d) {
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
 router.get('/sales-dashboard', wrap(async (req, res) => {
   const db = await pool();
-  const q = await db.request().query(`
+  const today = new Date();
+  const defFrom = (today.getFullYear() - 2) + '-01-01';
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : defFrom;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : iso(today);
+  try {
+    const rules = await db.request().query('SELECT Pattern, DeptNo FROM dbo.Kpi_DeptRule ORDER BY SortNo, RuleId');
+    deptRules = rules.recordset.map(r => ({ pattern: text(r.Pattern).toLowerCase(), dept: Number(r.DeptNo) }));
+  } catch (_) { deptRules = []; }
+  const q = await db.request().input('From', sql.Date, from).input('To', sql.Date, to).query(`
     SET NOCOUNT ON;
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23);
     SELECT q.QNNo, q.CustomerID, q.CustomerName,
@@ -54,12 +70,14 @@ router.get('/sales-dashboard', wrap(async (req, res) => {
       SELECT n = COUNT(*), last = MAX(f.ContactDate), nxt = MIN(f.NextFollowDate)
       FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo
     ) fu
-    WHERE q.QStatus NOT IN ('DRAFT', 'CANCELLED');
+    WHERE q.QStatus NOT IN ('DRAFT', 'CANCELLED')
+      AND (q.SubmitDate BETWEEN @From AND @To OR q.PODate BETWEEN @From AND @To OR q.InvoiceDate BETWEEN @From AND @To);
     SELECT Code = ReasonCode, Text = ReasonText FROM dbo.Rc_CancelReason;
     SELECT i.QNNo, i.Description, Amt = SUM(ISNULL(i.UnitPrice, 0))
     FROM dbo.Qt_QuotationItem i
     JOIN dbo.Qt_Quotation q ON q.QNNo = i.QNNo
     WHERE ISNULL(q.QuotationType, N'Calibration') = N'Calibration' AND q.QStatus NOT IN ('DRAFT', 'CANCELLED')
+      AND (q.SubmitDate BETWEEN @From AND @To OR q.PODate BETWEEN @From AND @To OR q.InvoiceDate BETWEEN @From AND @To)
     GROUP BY i.QNNo, i.Description;
   `);
   const secs = new Map();
@@ -71,6 +89,7 @@ router.get('/sales-dashboard', wrap(async (req, res) => {
   }
   res.json({
     ok: true,
+    from, to,
     asof: day(q.recordsets[0][0].AsOf),
     fees: FEES,
     chs: ['User', 'Broker', 'Freelance'],

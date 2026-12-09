@@ -19,10 +19,25 @@
 </header>
 <main>
   <div id="list"></div>
-  <p class="note">ลูกหนี้ของส่วนบัญชี อ่านจากใบแจ้งหนี้ที่ซิงก์แล้ว: งานสอบเทียบจาก <code>St_ItemTrack</code> (รับชำระเมื่อมีเลข RV) และงานสินค้าจาก <code>Pd_SaleLine</code> เมื่อมีการขาย<br>
-  เกินกำหนดใช้เกณฑ์เดียวกับ Status Checking การรับเงินบันทึกที่โปรแกรมเดิมแล้วซิงก์เข้ามา หน้านี้ไม่แก้ยอด</p>
+  <p class="note">ใบที่อนุมัติตัดหนี้แล้วไม่อยู่ในรายการค้าง สอบเทียบปิดเมื่อมีเลข RV สินค้าและรับบางส่วนบันทึกจากใบที่เปิด ยอดรับบวกส่วนลดปิดหนี้ หัก ณ ที่จ่ายเป็นส่วนของยอดที่เงินไม่เข้าธนาคาร ใบ 50 ทวิที่ยังไม่กรอกเลขจะขึ้นในงานบัญชีวันนี้</p>
 </main>
 <div class="mback" id="modal"><div class="mbox"><div class="mhead"><h3 id="mTitle"></h3><span id="mBadge"></span><span class="sp"></span><button class="btn x" data-close>✕</button></div><div class="mcont" id="mBody"></div></div></div>
+<div class="mback" id="dlgCash"><div class="mbox" style="max-width:720px">
+  <div class="mhead"><h3>บันทึกรับเงิน</h3><button class="btn x" data-close>✕</button></div>
+  <div class="mcont"><div class="form">
+    <div class="w2"><label>ใบแจ้งหนี้</label><input id="cInv" disabled></div>
+    <div><label>วันรับเงิน *</label><input id="cDate" type="date"></div>
+    <div><label>ยอดที่รับ</label><input id="cAmt" type="number" min="0" value="0"></div>
+    <div><label>ส่วนลด</label><input id="cDisc" type="number" min="0" value="0"></div>
+    <div><label>ค่าธรรมเนียมโอน</label><input id="cFee" type="number" min="0" value="0"></div>
+    <div><label>หัก ณ ที่จ่าย</label><input id="cWht" type="number" min="0" value="0"></div>
+    <div><label>เลข RV / ใบเสร็จ</label><input id="cRcpt"></div>
+    <div><label>เลข 50 ทวิ</label><input id="cCert"></div>
+    <div><label>วันที่ 50 ทวิ</label><input id="cCertD" type="date"></div>
+    <div class="w4"><label>หมายเหตุ</label><input id="cNote"></div>
+  </div></div>
+  <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCash">บันทึกรับเงิน</button></div>
+</div></div>
 <script src="app.js"></script>
 </body>
 </html>

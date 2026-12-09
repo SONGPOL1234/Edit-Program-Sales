@@ -194,8 +194,10 @@ async function cashMonths() {
     FROM dbo.Ac_Expense WHERE IsActive = 1
     GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);
     IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
-      EXEC (N'SELECT Month = CONVERT(CHAR(7), PaidDate, 23), amt = SUM(GoodsThb) FROM dbo.Pd_PoReceipt
-              WHERE PaidDate IS NOT NULL GROUP BY CONVERT(CHAR(7), PaidDate, 23)');
+      EXEC (N'SELECT Month = CONVERT(CHAR(7), PaidDate, 23), amt = SUM(Amt) FROM (
+                SELECT PaidDate, Amt = GoodsThb + ISNULL(VatAmt,0) - ISNULL(WhtAmt,0) FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL AND Status = ''OK''
+                UNION ALL SELECT PaidDate, Amount FROM dbo.Pd_PoCharge WHERE PaidDate IS NOT NULL) z
+              GROUP BY CONVERT(CHAR(7), PaidDate, 23)');
     ELSE SELECT Month = CAST(NULL AS CHAR(7)), amt = CAST(0 AS DECIMAL(14,2)) WHERE 1 = 0;`);
   const out = new Map(q.recordsets[0].map(r => [t(r.Month), money(r.amt)]));
   const ap = new Map(q.recordsets[1].map(r => [t(r.Month), money(r.amt)]));

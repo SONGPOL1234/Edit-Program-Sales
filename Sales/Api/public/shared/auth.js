@@ -17,6 +17,17 @@
     return r;
   };
   const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /* วันที่จะแสดงเป็น 09-Dec-2026  เวลาต่อท้ายถ้ามี  ช่อง input type=date ยังใช้ค่าปี-เดือน-วัน */
+  window.fmtDate = function (s) {
+    s = s == null ? "" : String(s);
+    const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
+    if (!m) return s;
+    const mon = MON[Number(m[2]) - 1];
+    if (!mon) return s;
+    const clock = /^[T ](\d{2}:\d{2})/.exec(m[4] || "");
+    return m[3] + "-" + mon + "-" + m[1] + (clock ? " " + clock[1] : "");
+  };
   const ready = fn => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn) : fn());
 
   window.authReady = realFetch("/api/auth/me", { credentials: "same-origin" })

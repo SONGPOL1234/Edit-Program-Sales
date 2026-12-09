@@ -79,6 +79,8 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     ok(r.status === 403, 'Sale บันทึกเหตุการณ์ KPI ไม่ได้', r.body);
     r = await call('/process-log', 'SALES_MGR', { code: 'AD_WALK', date: '2026-12-06', sale: 'Ms. Chanida Wautach', passed: true, note: 'ทดสอบเหตุการณ์ KPI' });
     ok(r.status === 400, 'Walk-in บันทึกได้เฉพาะ Admin', r.body);
+    r = await call('/process-log', 'SALES_MGR', { code: 'AD_WALK', date: '2026-12-06', sale: 'ทดสอบเฝ้า SALES_MGR', passed: true, note: 'ทดสอบเหตุการณ์ KPI' });
+    ok(r.status === 400 && /ตัวเอง/.test(r.body.error || ''), 'บันทึกผลให้ตัวเองไม่ได้', r.body);
     r = await call('/process-log', 'SALES_MGR', { code: 'AD_WALK', date: '2026-12-06', sale: 'Ms. Laorrat Changtongkorn', passed: true, note: 'ทดสอบเหตุการณ์ KPI' });
     ok(r.status === 200, 'บันทึก Walk-in ได้', r.body);
     r = await call('/process-log', 'SALES_MGR', { code: 'AD_WALK', date: '2026-12-06', sale: 'Ms. Laorrat Changtongkorn', passed: false, note: 'ทดสอบเหตุการณ์ KPI' });
@@ -87,7 +89,9 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     const logged = (r.body.rows || []).find(x => x.note === 'ทดสอบเหตุการณ์ KPI');
     ok(r.status === 200 && logged && logged.passed && (r.body.topics || []).some(t => t.code === 'RTN_RATE'), 'รายการเหตุการณ์กลับมา', logged);
     r = await call('/process-log/remove', 'SALES_MGR', { id: logged && logged.id });
-    ok(r.status === 200, 'ลบเหตุการณ์ได้', r.body);
+    ok(r.status === 400, 'ยกเลิกเหตุการณ์ต้องมีเหตุผล', r.body);
+    r = await call('/process-log/remove', 'SALES_MGR', { id: logged && logged.id, reason: 'ทดสอบยกเลิก' });
+    ok(r.status === 200, 'ยกเลิกเหตุการณ์ได้', r.body);
     const bank = await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/bank', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent('ทดสอบเฝ้า SALES_MGR'), 'X-Roles': 'SALES_MGR' }, body: JSON.stringify({ date: '2026-12-06', detail: 'ทดสอบเดินบัญชี', amount: 100, note: 'ทดสอบเดินบัญชี' }) }).then(async res => ({ status: res.status, body: await res.json() }));
     ok(bank.status === 200, 'บันทึกเดินบัญชีได้', bank.body);
     const bankList = await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/bank?year=2026', { headers: { 'X-User': encodeURIComponent('ทดสอบเฝ้า SALES_MGR'), 'X-Roles': 'SALES_MGR' } }).then(async res => ({ status: res.status, body: await res.json() }));
@@ -99,11 +103,13 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     r = await call('/sale-group', 'SALE', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-07' });
     ok(r.status === 403, 'Sale ย้ายกลุ่มไม่ได้', r.body);
     r = await call('/sale-group', 'SALES_MGR', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-07' });
+    ok(r.status === 400, 'ย้ายกลุ่มต้องมีเหตุผล', r.body);
+    r = await call('/sale-group', 'SALES_MGR', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-07', reason: 'ทดสอบย้ายกลุ่ม' });
     ok(r.status === 200 && r.body.group === 'G2', 'ผู้จัดการย้ายกลุ่มได้', r.body);
     r = await call('/sale-group', 'SALES_MGR');
     const moved = (r.body.people || []).find(x => x.name === 'ทดสอบย้ายกลุ่ม');
     ok(r.status === 200 && moved && moved.group === 'G2', 'รายชื่อแสดงกลุ่มใหม่', moved);
-    r = await call('/sale-group', 'SALES_MGR', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-08' });
+    r = await call('/sale-group', 'SALES_MGR', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-08', reason: 'ทดสอบย้ายกลุ่ม' });
     ok(r.status === 400, 'ย้ายเข้ากลุ่มเดิมไม่ได้', r.body);
     r = await call('/ar-asof?date=2025-12-07', 'SALE');
     ok(r.status === 403, 'Sale ดูลูกหนี้ย้อนหลังไม่ได้', r.body);
@@ -132,10 +138,29 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     r = await call('/close-month', 'SALES_MGR', true);
     const closed = (r.body.rows || []).find(x => x.code === 'close-month');
     ok(r.status === 200 && closed && closed.status === 'OK', 'ผู้จัดการปิดเดือนได้', closed || r.body);
+    const kpi = (path, roles, post) => fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/kpi' + path, { method: post ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent('ทดสอบเฝ้า ' + roles), 'X-Roles': roles }, body: post ? JSON.stringify(post) : undefined }).then(async res => ({ status: res.status, body: await res.json().catch(() => ({})) }));
+    const own = await kpi('/mine', 'SALE');
+    ok(own.status === 200 && Array.isArray(own.body.lines), 'Sale เปิดสกอร์การ์ดของตัวเองได้', own.body);
+    const again = await kpi('/sales-dashboard', 'SALE');
+    ok(again.status === 403, 'Sale ยังเปิดแดชบอร์ดทั้งแผนกไม่ได้', again.body);
+    let shut = await kpi('/month-close', 'GM', { year: 2019, month: 1 });
+    ok(shut.status === 200, 'ปิดเดือนสกอร์การ์ดได้', shut.body);
+    shut = await kpi('/month-close', 'GM', { year: 2019, month: 1 });
+    ok(shut.status === 400, 'ปิดเดือนซ้ำไม่ได้', shut.body);
+    const card = await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/crm/scorecard?from=2019-01-01&to=2019-01-31', { headers: { 'X-User': encodeURIComponent('ทดสอบเฝ้า GM'), 'X-Roles': 'GM' } }).then(async res => ({ status: res.status, body: await res.json().catch(() => ({})) }));
+    ok(card.status === 200 && card.body.closed === true, 'เดือนที่ปิดแล้วอ่านจากผลที่บันทึก', card.body && card.body.closed);
+    shut = await kpi('/month-reopen', 'SALES_MGR', { year: 2019, month: 1, reason: 'ทดสอบ' });
+    ok(shut.status === 400, 'ผู้จัดการขายเปิดเดือนที่ปิดแล้วไม่ได้', shut.body);
+    shut = await kpi('/month-reopen', 'GM', { year: 2019, month: 1 });
+    ok(shut.status === 400, 'เปิดเดือนต้องมีเหตุผล', shut.body);
+    shut = await kpi('/month-reopen', 'GM', { year: 2019, month: 1, reason: 'ทดสอบเปิดเดือน' });
+    ok(shut.status === 200, 'GM เปิดเดือนพร้อมเหตุผลได้', shut.body);
   } catch (e) { fail++; console.log('ERROR', e); }
   finally {
     await p.request().input('Id', sql.Int, before).query('DELETE dbo.Sys_ModuleCheck WHERE CheckId > @Id');
     await p.request().query(`DELETE dbo.Kpi_ProcessLog WHERE Note = N'ทดสอบเหตุการณ์ KPI'`);
+    await p.request().query(`DELETE dbo.Kpi_SnapshotHist WHERE KpiYear = 2019 AND KpiMonth = 1 AND ReopenReason = N'ทดสอบเปิดเดือน'; DELETE dbo.Kpi_Snapshot WHERE KpiYear = 2019 AND KpiMonth = 1 AND ClosedBy = N'ทดสอบเฝ้า GM'; DELETE dbo.Kpi_MonthGate WHERE KpiYear = 2019 AND KpiMonth = 1 AND (ClosedBy = N'ทดสอบเฝ้า GM' OR ReopenBy = N'ทดสอบเฝ้า GM')`);
+    await p.request().query(`IF OBJECT_ID('dbo.Kpi_GroupMoveLog') IS NOT NULL DELETE dbo.Kpi_GroupMoveLog WHERE SaleName = N'ทดสอบย้ายกลุ่ม'`);
     await p.request().query(`DELETE dbo.Kpi_SalesPersonGroup WHERE SaleName = N'ทดสอบย้ายกลุ่ม'; DELETE dbo.Kpi_SalesPerson WHERE SaleName = N'ทดสอบย้ายกลุ่ม'`);
     await p.request().query(`DELETE dbo.Ac_BankLine WHERE Note = N'ทดสอบเดินบัญชี'`);
     await p.request().query(`DELETE dbo.Ac_KpiEntry WHERE Note = N'ทดสอบบันทึก KPI'`);

@@ -100,6 +100,34 @@ BEGIN
           SELECT MAX(x.LogID) FROM dbo.Ac_CollectLog x
           WHERE x.InvoiceNo = l.InvoiceNo AND x.CustomerID = l.CustomerID);
 
+    /* อบรมอีก 3 วัน : แจ้งเจ้าหน้าที่และผู้จัดการ */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+    SELECT DISTINCT u.LoginName, 'TRAIN_SOON',
+           N'อบรมอีก 3 วัน ' + c.ClassNo,
+           co.CourseName,
+           N'/training/today.html',
+           c.ClassNo,
+           c.StartDate
+    FROM dbo.Tr_Class c
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN ('STAFF', 'SALES_MGR', 'GM', 'MD')
+    WHERE c.Status = 'OPEN' AND c.StartDate = DATEADD(DAY, 3, @today);
+
+    /* ที่นั่งยังไม่ถึงจุดคุ้มทุน ใน 7 วันก่อนเริ่ม */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+    SELECT DISTINCT u.LoginName, 'TRAIN_FILL',
+           N'ที่นั่งยังไม่คุ้มทุน ' + f.ClassNo,
+           N'ต้องมี ' + CONVERT(NVARCHAR(10), f.BreakEvenPax) + N' คน ตอนนี้ ' + CONVERT(NVARCHAR(10), f.Pax),
+           N'/training/today.html',
+           f.ClassNo,
+           f.StartDate
+    FROM dbo.v_Tr_ClassFinance f
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN ('STAFF', 'SALES_MGR', 'GM', 'MD')
+    WHERE f.Status = 'OPEN' AND f.BreakEvenPax IS NOT NULL AND f.Pax < f.BreakEvenPax
+      AND f.StartDate BETWEEN @today AND DATEADD(DAY, 7, @today);
+
     DELETE n
     FROM dbo.Sys_Notify n
     WHERE n.Source = 'JOB' AND n.ReadAt IS NULL

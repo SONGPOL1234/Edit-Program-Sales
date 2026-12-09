@@ -4,7 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { BadRequest, bad, userOf, str, date, inTran, wrap } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK } = require('./scope');
+const { scopeOf, MY_CUST, SK, assertMine, Forbidden } = require('./scope');
 
 const router = express.Router();
 
@@ -12,6 +12,21 @@ const STATUSES = ['OPEN', 'NOTIFIED', 'QUOTED', 'ACCEPTED', 'SCHEDULED', 'CANCEL
 const CHANNELS = ['PHONE', 'EMAIL', 'LINE', 'VISIT', 'OTHER'];
 const RESULTS  = ['INTERESTED', 'REQUEST_QUOTE', 'NOT_READY', 'NO_ANSWER', 'CANCEL'];
 const MODES    = { qn: 'QN', rn: 'RN', item: 'ITEM' };
+
+/* Sale บันทึกได้เฉพาะงาน Recall ของลูกค้าตัวเอง หรือเครื่องที่ตัวเองเป็น Sale (เงื่อนไขเดียวกับตอนอ่านใน /data)
+   ผู้จัดการ บัญชี ผู้ดูแล และบทบาทที่ไม่ใช่ Sale ผ่านทุกงาน  รหัสที่ไม่มีในฐานปล่อยให้ handler ตอบเอง */
+async function assertRecalls(req, list) {
+  const sc = scopeOf(req);
+  if (sc.seeAll || !list.length) return;
+  const r = await (await pool()).request()
+    .input('Me', sql.NVarChar(100), sc.me).input('Ids', sql.NVarChar(sql.MAX), list.join(',')).query(`
+    SELECT n = COUNT(*) FROM STRING_SPLIT(@Ids, ',') s
+    JOIN dbo.Rc_RecallTask t ON t.RecallID = TRY_CAST(s.value AS INT)
+    JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
+    WHERE CASE WHEN EXISTS (SELECT 1 FROM ${MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
+                 OR ${SK('e.SaleName')} = @Me THEN 1 ELSE 0 END = 0`);
+  if (r.recordset[0].n) throw new Forbidden('งาน Recall บางรายการไม่ได้อยู่ในความดูแลของคุณ');
+}
 
 function ids(list) {
   if (!Array.isArray(list) || !list.length) bad('ไม่ได้เลือกเครื่อง');
@@ -150,6 +165,7 @@ router.get('/data', wrap(async (req, res) => {
 router.post('/status', wrap(async (req, res) => {
   const list = ids(req.body.ids), status = String(req.body.status || '');
   if (!STATUSES.includes(status)) bad('สถานะไม่ถูกต้อง');
+  await assertRecalls(req, list);
   const by = userOf(req), remark = str(req.body.remark, 500);
   const done = await inTran(async tx => {
     let n = 0;
@@ -177,6 +193,7 @@ router.post('/status', wrap(async (req, res) => {
    --------------------------------------------------------------------- */
 router.post('/qn', wrap(async (req, res) => {
   const [id] = ids([req.body.id]), qn = str(req.body.qn, 30);
+  await assertRecalls(req, [id]);
   const p = await pool();
   if (qn) {
     await p.request().input('RecallID', sql.Int, id).input('Action', sql.VarChar(12), 'QUOTED')
@@ -192,18 +209,20 @@ router.post('/qn', wrap(async (req, res) => {
 
 /* ---------------------------------------------------------------------
    POST /api/recall/logs   บันทึกการติดตาม
-   { ids, date, by, contactId: 'rc:12' | 'cus:34' | '', newContact:{name,pos,phone,email,recall},
+   { ids, date, contactId: 'rc:12' | 'cus:34' | '', newContact:{name,pos,phone,email,recall},
      ch, res, reason, comp, next, note }
+   ผู้ติดต่อ (ContactBy) = ผู้ที่เข้าระบบ (ชื่อ Sale ถ้ามี ไม่เช่นนั้นชื่อที่แสดง) ไม่รับชื่อจากหน้าจอ
    --------------------------------------------------------------------- */
 router.post('/logs', wrap(async (req, res) => {
   const b = req.body, list = ids(b.ids);
   const d = date(b.date, 'วันที่ติดต่อ') || bad('กรุณาใส่วันที่ติดต่อ');
   const next = date(b.next, 'วันนัดติดตาม');
-  const by = str(b.by, 100) || bad('กรุณาใส่ชื่อผู้ติดต่อ (Sale)');
+  const by = str((req.user && req.user.saleName) || userOf(req), 100) || bad('ไม่ทราบชื่อผู้บันทึก กรุณาเข้าระบบใหม่');
   if (!CHANNELS.includes(b.ch)) bad('ช่องทางไม่ถูกต้อง');
   if (!RESULTS.includes(b.res)) bad('ผลการคุยไม่ถูกต้อง');
   const reason = b.res === 'CANCEL' ? (str(b.reason, 20) || bad('กรุณาเลือกเหตุผลที่ยกเลิก')) : null;
   const comp = b.res === 'CANCEL' && reason === 'COMPETITOR' ? str(b.comp, 150) : null;
+  await assertRecalls(req, list);
 
   const out = await inTran(async tx => {
     /* ลูกค้าของงานแรก ใช้ผูกผู้ติดต่อ */
@@ -231,12 +250,16 @@ router.post('/logs', wrap(async (req, res) => {
       const name = str(n.name, 150) || bad('กรุณาใส่ชื่อผู้ติดต่อใหม่');
       contactId = await addContact({ name, pos: str(n.pos, 100), phone: str(n.phone, 50), email: str(n.email, 200), recall: n.recall !== false });
     } else if (m && m[1] === 'rc') {
+      const c = (await new sql.Request(tx).input('ContactID', sql.Int, +m[2])
+        .query('SELECT CustomerID FROM dbo.Rc_CustomerContact WHERE ContactID = @ContactID')).recordset[0] || bad('ไม่พบผู้ติดต่อ');
+      await assertMine(req, c.CustomerID);
       contactId = +m[2];
     } else if (m && m[1] === 'cus') {
       /* เลือกจากทะเบียนลูกค้า -> คัดลอกเข้า Rc_CustomerContact (ไม่ซ้ำชื่อ) เพื่อผูกกับบันทึก */
       const c = (await new sql.Request(tx).input('ContactID', sql.Int, +m[2]).query(
-        `SELECT ContactName, Position, Phone = LEFT(COALESCE(Mobile, Phone), 50), Email, IsRecall
-         FROM dbo.Cus_Contact WHERE ContactID = @ContactID`)).recordset[0] || bad('ไม่พบผู้ติดต่อ');
+        `SELECT c.ContactName, c.Position, Phone = LEFT(COALESCE(c.Mobile, c.Phone), 50), c.Email, c.IsRecall, p.CustomerNo
+         FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID WHERE c.ContactID = @ContactID`)).recordset[0] || bad('ไม่พบผู้ติดต่อ');
+      await assertMine(req, c.CustomerNo);
       contactId = await addContact({ name: c.ContactName, pos: c.Position, phone: c.Phone, email: c.Email, recall: c.IsRecall });
     }
 
@@ -263,6 +286,7 @@ router.post('/logs', wrap(async (req, res) => {
    --------------------------------------------------------------------- */
 router.post('/quotes', wrap(async (req, res) => {
   const list = ids(req.body.ids), mode = MODES[req.body.mode] || bad('รูปแบบใบเสนอราคาไม่ถูกต้อง');
+  await assertRecalls(req, list);
   const r = await (await pool()).request()
     .input('RecallIDs', sql.NVarChar(sql.MAX), list.join(','))
     .input('SplitMode', sql.VarChar(4), mode)
@@ -273,6 +297,9 @@ router.post('/quotes', wrap(async (req, res) => {
 
 router.post('/quotes/cancel', wrap(async (req, res) => {
   const no = str(req.body.no, 30) || bad('ไม่ระบุเลขที่ใบเสนอราคา');
+  const items = (await (await pool()).request().input('No', sql.NVarChar(30), no)
+    .query('SELECT DISTINCT RecallID FROM dbo.Rc_NewQuotationItem WHERE NewQNNo = @No')).recordset;
+  await assertRecalls(req, items.map(x => x.RecallID));
   await (await pool()).request().input('NewQNNo', sql.NVarChar(30), no).execute('dbo.sp_Rc_CancelQuotation');
   res.json({ ok: true });
 }));

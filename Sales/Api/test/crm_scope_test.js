@@ -1,6 +1,6 @@
 require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบขอบเขตข้อมูลของ Sale ในโมดูล crm และหน้าแรก crm (/api/crm/board)
-   อ่านอย่างเดียว ไม่แก้ข้อมูล  "ลูกค้าของฉัน" เทียบกับที่นับจากฐานเอง
+   ส่วนใหญ่อ่านอย่างเดียว ยกเว้นบันทึกติดตาม Recall ของตัวเองหนึ่งครั้ง แล้วลบและคืนค่าเดิมตอนจบ  "ลูกค้าของฉัน" เทียบกับที่นับจากฐานเอง
    รัน : npm run test:crm-scope     (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */
 const { pool } = require('../db');
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/';
@@ -9,9 +9,13 @@ let pass = 0, fail = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 400)); } };
 async function call(path, roles) {
   const r = await fetch(BASE + path, { headers: roles ? { 'X-User': encodeURIComponent('ทดสอบขอบเขต ' + roles), 'X-Roles': roles } : {} });
+  return { status: r.status, sunset: r.headers.get('sunset') || '', body: await r.json().catch(() => ({})) };
+}
+async function post(path, body, roles) {
+  const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent('ทดสอบขอบเขต ' + roles), 'X-Roles': roles }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 }
-const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
+const key = s =>String(s || '').toLowerCase().replace(/[\s.]+/g, '');
 
 (async () => {
   const p = await pool();
@@ -68,20 +72,63 @@ const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     r = await call('crm/commission', 'SALE');
     ok(r.status === 403, 'ค่าคอมตัวแทน : Sale ดูไม่ได้ (403)', r.status);
     r = await call('crm/activities', 'SALE');
-    ok(r.status === 403, 'เส้นทางอ่านเพิ่ม (paths.js) : Sale ดูไม่ได้ (403)', r.status);
+    ok(r.status === 403 && /2027/.test(r.sunset), 'เส้นทางอ่านเพิ่ม (paths.js) : Sale ดูไม่ได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
 
     console.log('ผู้จัดการ / บัญชี เห็นทั้งหมด');
     r = await call('crm/commission', 'ACCOUNT');
     ok(r.status === 200 && Array.isArray(r.body.rows), 'ค่าคอมตัวแทน : บัญชีดูได้', r.status);
     r = await call('crm/activities', 'SALES_MGR');
-    ok(r.status === 200, 'เส้นทางอ่านเพิ่ม : ผู้จัดการดูได้', r.status);
+    ok(r.status === 200 && /2027/.test(r.sunset), 'เส้นทางอ่านเพิ่ม : ผู้จัดการดูได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
     r = await call('crm/customers', 'SALES_MGR');
-    ok(r.status === 200 && r.body.seeAll === true && r.body.rows.length === active.length, 'ลูกค้า 360 : ผู้จัดการเห็นลูกค้าทั้งหมด', { api: r.body.rows && r.body.rows.length, db: active.length });
+    ok(r.status === 200 && r.body.seeAll === true && r.body.rows.length === active.length && !r.sunset, 'ลูกค้า 360 : ผู้จัดการเห็นลูกค้าทั้งหมด และเส้นทางนี้ยังไม่เลิกใช้', { api: r.body.rows && r.body.rows.length, db: active.length, sunset: r.sunset });
     if (other) {
       r = await call('crm/customer?cid=' + encodeURIComponent(other), 'SALES_MGR');
       ok(r.status === 200, 'ผู้จัดการเปิดลูกค้า 360 รายใดก็ได้', r.status);
     }
 
+    console.log('บันทึกงาน Recall : Sale ทำได้เฉพาะงานของตัวเอง ชื่อผู้ติดต่อมาจากผู้ที่เข้าระบบ');
+    const rc = (await p.request().input('Me', K).query(`
+      SET NOCOUNT ON;
+      SELECT t.RecallID, t.RecallStatus, e.CustomerID, e.SaleName,
+             Mine = CASE WHEN EXISTS (SELECT 1 FROM ${require('../modules/crm/scope').MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
+                           OR REPLACE(REPLACE(LOWER(e.SaleName), N' ', N''), N'.', N'') = @Me THEN 1 ELSE 0 END
+      FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
+      WHERE t.RecallStatus NOT IN ('RECEIVED', 'CANCELLED')`)).recordset;
+    const otherRc = rc.find(x => !x.Mine);
+    /* งานของตัวเองที่สถานะไม่เปลี่ยนเมื่อบันทึกติดตาม (ไม่ใช่ OPEN / OVERDUE) เพื่อคืนค่าเดิมได้ง่าย */
+    const myRc = rc.find(x => x.Mine && !['OPEN', 'OVERDUE'].includes(x.RecallStatus)) || rc.find(x => x.Mine);
+    const logBody = id => ({ ids: [id], date: new Date().toISOString().slice(0, 10), by: 'คนอื่นที่ไม่ใช่ฉัน', ch: 'PHONE', res: 'NO_ANSWER', note: 'zz_scope_test' });
+    if (otherRc) {
+      r = await post('recall/logs', logBody(otherRc.RecallID), 'SALE');
+      ok(r.status === 403, 'บันทึกติดตาม Recall ของลูกค้าคนอื่นไม่ได้ (403)', r);
+      r = await post('recall/status', { ids: [otherRc.RecallID], status: otherRc.RecallStatus === 'OVERDUE' ? 'OPEN' : otherRc.RecallStatus }, 'SALE');
+      ok(r.status === 403, 'เปลี่ยนสถานะ Recall ของคนอื่นไม่ได้ (403)', r);
+      r = await post('recall/qn', { id: otherRc.RecallID, qn: '' }, 'SALE');
+      ok(r.status === 403, 'แก้เลข QN ของ Recall คนอื่นไม่ได้ (403)', r);
+      r = await post('recall/quotes', { ids: [otherRc.RecallID], mode: 'qn' }, 'SALE');
+      ok(r.status === 403, 'ออกใบร่างจาก Recall ของคนอื่นไม่ได้ (403)', r);
+      if (myRc) {
+        r = await post('recall/logs', { ...logBody(myRc.RecallID), ids: [myRc.RecallID, otherRc.RecallID] }, 'SALE');
+        ok(r.status === 403, 'เลือกงานของตัวเองปนกับของคนอื่นก็บันทึกไม่ได้ (403)', r);
+      }
+    } else console.log('  (ข้าม: ไม่มีงาน Recall ของคนอื่นในฐานทดสอบ)');
+    if (myRc) {
+      const before = (await p.request().input('Id', myRc.RecallID).query(
+        'SELECT RecallStatus, LastNotifyDate, Remark, UpdatedAt, H = (SELECT ISNULL(MAX(HistID), 0) FROM dbo.Rc_RecallStatusHist WHERE RecallID = @Id) FROM dbo.Rc_RecallTask WHERE RecallID = @Id')).recordset[0];
+      try {
+        r = await post('recall/logs', logBody(myRc.RecallID), 'SALE');
+        ok(r.status === 200, 'บันทึกติดตาม Recall ของตัวเองได้', r);
+        const lg = (await p.request().input('Id', myRc.RecallID).query(
+          "SELECT TOP 1 ContactBy FROM dbo.Rc_ContactLog WHERE RecallID = @Id AND Note = N'zz_scope_test' ORDER BY LogID DESC")).recordset[0];
+        ok(lg && key(lg.ContactBy) === K, 'ชื่อผู้ติดต่อเป็นชื่อ Sale ที่เข้าระบบ ไม่ใช่ชื่อที่ส่งมา', lg);
+      } finally {
+        await p.request().input('Id', myRc.RecallID).input('St', before.RecallStatus).input('Ln', before.LastNotifyDate)
+          .input('Rm', before.Remark).input('Up', before.UpdatedAt).input('H', before.H).query(`
+          DELETE dbo.Rc_ContactLog WHERE RecallID = @Id AND Note = N'zz_scope_test';
+          DELETE dbo.Rc_RecallStatusHist WHERE RecallID = @Id AND HistID > @H;
+          UPDATE dbo.Rc_RecallTask SET RecallStatus = @St, LastNotifyDate = @Ln, Remark = @Rm, UpdatedAt = @Up WHERE RecallID = @Id;`);
+      }
+    }
     console.log('หน้าแรก crm (/api/crm/board)');
     r = await call('crm/board');
     const B = r.body;

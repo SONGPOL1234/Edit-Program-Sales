@@ -83,8 +83,8 @@
       <div class="hint info">hint info : ระบบจะส่งอีเมลแจ้งเตือน</div>
       <div class="linkbox"><b>ผูกกับ Recall</b> 3 เครื่อง · ครบกำหนด 12/2026</div>
       <div class="flow"><span class="done">ร่าง</span><span class="done">ส่งลูกค้า</span><span class="cur">รอ PO</span><span>รับงาน</span><span>Invoice</span></div>
-      <ul class="tl"><li><div class="d">05/12/2026 · สมชาย</div>ส่งใบเสนอราคาทางอีเมล</li><li><div class="d">06/12/2026 · สมชาย</div>ลูกค้าขอส่วนลด</li></ul>
-      <p class="note">note : คำอธิบายใต้ส่วนต่าง ๆ ตัวเล็ก สีจาง</p>
+      <ul class="tl"><li><div class="d">05/12/2026 · สมชาย</div>ส่งใบเสนอราคาทางอีเมล</li><li><div class="d">06/12/2026 · สมชาย</div>ลูกค้าขอส่วนลด<div class="tlacts"><button class="btn sm">ทำแล้ว</button></div></li><li class="void"><div class="d">07/12/2026 · สมชาย</div><b>บันทึกผิดลูกค้า</b><div class="d">ยกเลิกโดย สมชาย : ผิดราย</div></li></ul>
+      <p class="note">note : คำอธิบายใต้ส่วนต่าง ๆ ตัวเล็ก สีจาง · <code>.tl .tlacts</code> ปุ่มท้ายรายการ · <code>.tl li.void</code> รายการที่ยกเลิก</p>
     </section>
   </div>
 
@@ -108,6 +108,59 @@
     <a class="card" href="#"><b>มีป้าย</b><span class="tag">ใช้ข้อมูลจริง</span></a>
     <a class="card" href="#"><b>ยังไม่เสร็จ</b><span class="tag later">เร็ว ๆ นี้</span></a>
   </div>
+
+  <section class="panel" style="margin-top:12px">
+    <h2>แดชบอร์ดผู้บริหาร (หน้า ops)</h2>
+    <div class="row2" style="background:var(--appbar);padding:8px;border-radius:var(--r)">
+      <header style="padding:0;min-height:0;box-shadow:none;background:none">
+        <div class="seg" role="group" aria-label="ช่วงเวลา"><button class="on">เดือนนี้</button><button>ปีนี้</button><button>กำหนดเอง…</button></div>
+        <button class="btn ondark">นำเสนอ</button>
+      </header>
+    </div>
+    <p class="note"><code>header .seg</code> ปุ่มเลือกช่วงบนแถบหัว · <code>header .btn.ondark</code> ปุ่มรองบนแถบหัว</p>
+    <div class="kpis">
+      <a class="kpi" href="#" style="--k:var(--warning)"><div class="l"><span class="badge t-neutral tag-r">ณ วันนี้</span>ลูกหนี้ค้าง</div><div class="v">4,820,350.00</div><div class="s">212 ใบ · <span class="up">▼ 3% ดีขึ้น</span></div></a>
+      <a class="kpi hot" href="#" style="--k:var(--danger)"><div class="l"><span class="badge t-neutral tag-r">ณ วันนี้</span>เกินกำหนด</div><div class="v">1,215,400.00</div><div class="s">38 ใบ · <span class="dn">▲ 12% แย่ลง</span></div></a>
+      <a class="kpi" href="#" style="--k:var(--warning)"><div class="l"><span class="badge t-neutral tag-r">ทั้งปี</span>เก็บเงินทันกำหนด</div><div class="v">86%</div><div class="meter wide"><i style="width:86%"></i><b style="left:90%"></b></div><div class="s">เป้า 90% · <span class="flat">เท่าช่วงก่อน</span></div></a>
+      <a class="kpi na" href="#" style="--k:var(--neutral)"><div class="l">Admin กลุ่ม 2</div><div class="v">ยังให้คะแนนไม่ได้</div><div class="s">ขาดข้อมูล 2 หัวข้อ</div></a>
+    </div>
+    <p class="note"><code>.kpi.hot</code> การ์ดที่ต้องรีบดู · <code>.kpi.na</code> ยังไม่มีข้อมูลพอ · <code>.tag-r</code> ป้ายช่วงข้อมูลชิดขวา · <code>.meter.wide</code> แถบเต็มความกว้าง มี <code>&lt;b&gt;</code> เป็นเส้นเป้า · <code>.up</code> <code>.dn</code> <code>.flat</code> เทียบช่วงก่อน (มีคำกำกับเสมอ)</p>
+    <div class="inbox" style="max-width:420px">
+      <div class="ihead"><h2>เรื่องที่ต้องทำ</h2><div class="pills"><button class="on">ทั้งหมด 3</button><button>บัญชี 2</button><button>ขาย 1</button></div></div>
+      <div class="igrp badge t-danger">ด่วน · 1</div>
+      <a class="item" href="#" style="--k:var(--danger)"><span class="n">6</span><span class="b"><b>เลยวันนัดจ่าย</b><span>รวม 418,200 บาท</span></span><span class="who">บัญชี</span></a>
+      <div class="igrp badge t-warning">ต้องดู · 2</div>
+      <a class="item" href="#" style="--k:var(--warning)"><span class="n">5</span><span class="b"><b>รออนุมัติใบเสนอราคา</b></span><span class="who">ขาย</span></a>
+      <a class="item" href="#" style="--k:var(--warning)"><span class="n">2</span><span class="b"><b>ตัดหนี้รออนุมัติ</b><span>รวม 31,500 บาท</span></span><span class="who">บัญชี</span></a>
+      <div class="ibar"><span><b>KPI เดือนก่อนยังไม่ปิดผล</b></span><button class="btn primary sm">ปิดเดือน…</button></div>
+    </div>
+    <p class="note"><code>.inbox</code> รายการเรื่องที่ต้องทำ เรียงตามความด่วน · <code>.igrp</code> หัวกลุ่ม · <code>.item</code> แถว (ตัวเลขใช้สี <code>--k</code>) · <code>.ibar</code> แถบงานท้ายกล่อง · <code>.pills</code> ปุ่มกรองเม็ดยา เลือกทีละอัน</p>
+  </section>
+
+  <section class="panel" style="margin-top:12px">
+    <h2>หน้าเอกสาร (เขียนใบเสนอราคา)</h2>
+    <div class="dochead" style="border:1px solid var(--line);border-radius:var(--r-lg)">
+      <div class="dwrap">
+        <div class="did"><div class="dline"><h2 class="dno">QN90234/26</h2><span>Rev. 1</span><span class="badge s-DRAFT">ร่าง</span></div>
+          <div class="dmeta"><span><span class="cid">C00123</span> ชื่อลูกค้า</span><span>ผู้เสนอ ชื่อ Sale</span></div></div>
+        <div class="dacts"><div class="dtotal"><div class="l">รวมทั้งสิ้น</div><div class="v">44,244.50</div></div>
+          <details class="dd"><summary class="btn">อื่น ๆ ▾</summary><div class="ddm"><button>คัดลอก</button><button>ออก Revision</button><hr><button class="danger">ลบใบร่าง</button></div></details>
+          <button class="btn primary" disabled title="ทบทวนสัญญายังไม่ผ่าน">ส่งให้ลูกค้า</button></div>
+      </div>
+      <ol class="steps"><li class="done">✓ เขียนใบ</li><li class="warn">2 ทบทวนสัญญา · ค้าง</li><li class="done">✓ ไม่ต้องอนุมัติ</li><li class="part">5 ได้ PO · 2/6</li><li class="bad">ไม่ได้งาน</li><li>7 ออก Invoice</li></ol>
+    </div>
+    <div class="docgrid" style="margin-top:12px">
+      <div class="docmain"><div class="sect"><div class="shead"><h2>รายการ <small>2 รายการ</small></h2><button class="btn sm">+ บรรทัดว่าง</button></div>
+        <div class="selbar"><b>เลือก 1 บรรทัด</b><span class="sp"></span><button class="btn sm primary">ได้ PO</button><button class="btn sm danger">ไม่ได้งาน</button></div>
+        <table><tbody><tr><td><b>Digital Multimeter</b><div class="lmeta">Fluke · 87V</div></td><td class="r">2,200.00</td></tr><tr class="editing"><td><input value="กำลังแก้บรรทัดนี้"></td><td class="r">1,200.00</td></tr></tbody></table>
+        <div class="sfoot"><span>ก่อน VAT <b>3,400.00</b></span></div></div>
+        <div class="sect fold"><div class="shead"><h2>ต้นทุนและกำไร</h2><span class="lmeta">GP 38.2%</span><button class="btn sm">แสดง ▾</button></div></div></div>
+      <div class="docside"><div class="sect sbody"><ul class="checks"><li>มีรายการ</li><li class="warn">ทบทวนสัญญายังไม่ผ่าน <a href="#">ทบทวน →</a></li><li class="bad">ราคาต่ำกว่าที่เคยได้งาน</li></ul></div>
+        <div class="sect sbody"><div class="sumrow"><span>ก่อน VAT</span><span>3,400.00</span></div><div class="sumrow big"><span>รวม</span><span>3,638.00</span></div></div></div>
+    </div>
+    <div class="savebar" style="position:static;margin-top:12px"><div><span class="badge t-warning">ยังไม่บันทึก</span><span class="sp" style="flex:1"></span><button class="btn">ยกเลิกการแก้</button><button class="btn primary">บันทึก</button></div></div>
+    <p class="note"><code>.dochead</code> หัวเอกสาร (<code>.dno</code> <code>.dmeta</code> <code>.dacts</code> <code>.dtotal</code>) · <code>.steps</code> ลำดับขั้นของใบ li <code>.done .cur .warn .part .bad</code> · <code>.docgrid &gt; .docmain + .docside</code> เนื้อหากับแถบสรุปขวา · <code>.sect &gt; .shead / .sbody / .sfoot</code> กล่องส่วนของเอกสาร (<code>.fold</code> แบบพับ) · <code>.lmeta</code> บรรทัดรอง · <code>tr.editing</code> แถวที่กำลังแก้ · <code>.checks</code> รายการตรวจก่อนส่ง · <code>.sumrow</code> แถวยอด · <code>.savebar</code> แถบบันทึกติดล่าง · <code>.selbar</code> แถบเมื่อเลือกหลายแถว · <code>details.dd &gt; .ddm</code> เมนูปุ่ม · <code>.facts</code> ข้อมูลสามคอลัมน์</p>
+  </section>
 
   <div class="mback" id="dlg" onclick="if(event.target===this)this.classList.remove('show')">
     <div class="mbox" style="max-width:560px">

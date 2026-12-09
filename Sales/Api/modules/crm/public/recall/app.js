@@ -4,10 +4,9 @@
 "use strict";
 /* ---- API ---- */
 const API = "/api/recall/";
-const USER_KEY = "recall_user";   // ชื่อผู้ใช้ (ยังไม่มีระบบ login) ส่งไปเป็น ChangedBy / CreatedBy
+/* ชื่อผู้บันทึกทุกรายการมาจากผู้ที่เข้าระบบ (server ใช้ session) หน้าจอไม่ส่งชื่อเอง */
 async function api(path, body){
   const opt = body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
-  opt.headers = Object.assign(opt.headers||{}, {"X-User": encodeURIComponent(localStorage.getItem(USER_KEY)||"")});
   let r;
   try { r = await fetch(API+path, opt); } catch(e){ throw new Error("ติดต่อเซิร์ฟเวอร์ไม่ได้ ("+e.message+")"); }
   const j = await r.json().catch(()=>({error:"HTTP "+r.status}));
@@ -31,7 +30,7 @@ const asofD = new Date(ASOF+"T00:00:00");
 const DAY = 86400000;
 const fmtN = n => n.toLocaleString("en-US");
 const fmtM = n => n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-const fmtD = s => s ? s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4) : "";
+const fmtD = s => window.fmtDate(s);
 const isoLocal = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const addDays = (s,n) => { const d=new Date(s+"T00:00:00"); d.setDate(d.getDate()+n); return isoLocal(d); };
 const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -303,7 +302,7 @@ function openLogModal(keys){
     </div>
     <div class="form">
       <div><label>วันที่ติดต่อ</label><input type="date" id="lDate" value="${ASOF}"></div>
-      <div><label>ผู้ติดต่อ (Sale)</label><input type="text" id="lBy" value="${esc(first.sale)}"></div>
+      <div><label>ผู้ติดต่อ (Sale)</label><input type="text" id="lBy" value="${esc(window.AUTH?(AUTH.saleName||AUTH.name):"")}" disabled title="บันทึกเป็นชื่อผู้ที่เข้าระบบ"></div>
       <div><label>ผู้ติดต่อฝั่งลูกค้า</label><select id="lPerson">${contactOptions(first.cid)}</select></div>
       <div id="lNewBox" style="display:none;grid-column:1/-1"><div class="form" style="background:var(--panel-alt);border:1px dashed var(--line-strong);border-radius:var(--r);padding:8px">
         <div><label>ชื่อผู้ติดต่อใหม่ *</label><input type="text" id="nName" placeholder="เช่น คุณสมชาย ใจดี"></div>
@@ -328,7 +327,7 @@ function openLogModal(keys){
 async function saveLog(){
   const res=$("lRes").value, reason=$("lReason").value;
   LOG_TARGET=scopeKeys(); if(!LOG_TARGET.length){ $("lErr").textContent="ไม่มีเครื่องในขอบเขตที่เลือก"; return; }
-  const pid=$("lPerson").value, body={ ids:LOG_TARGET.map(k=>byKey.get(k).id), date:$("lDate").value, by:$("lBy").value.trim(),
+  const pid=$("lPerson").value, body={ ids:LOG_TARGET.map(k=>byKey.get(k).id), date:$("lDate").value,
     ch:$("lCh").value, res, reason:res==="CANCEL"?reason:"", comp:res==="CANCEL"&&reason==="COMPETITOR"?$("lComp").value.trim():"",
     next:$("lNext").value, note:$("lNote").value.trim() };
   if(pid==="__new"){
@@ -337,8 +336,6 @@ async function saveLog(){
   } else body.contactId=pid;
   if(res==="CANCEL" && !reason){ $("lErr").textContent="กรุณาเลือกเหตุผลที่ยกเลิก"; return; }
   if(!$("lDate").value){ $("lErr").textContent="กรุณาใส่วันที่ติดต่อ"; return; }
-  if(!body.by){ $("lErr").textContent="กรุณาใส่ชื่อผู้ติดต่อ (Sale)"; return; }
-  try { localStorage.setItem(USER_KEY, body.by); } catch(e){}   // ใช้เป็นชื่อผู้แก้ไขในการเปลี่ยนสถานะครั้งต่อไป
   const btn=$("lSave"); btn.disabled=true; $("lErr").textContent="";
   busy(true);
   try { await api("logs", body); }

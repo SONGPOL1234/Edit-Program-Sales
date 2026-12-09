@@ -83,6 +83,7 @@ WITH cfg AS (
            Items = COUNT(*), Amount = SUM(ISNULL(t.UnitPrice, 0))
     FROM dbo.St_ItemTrack t
     WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceNo IS NULL
+      AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = t.InvoiceNo AND w.Status = 'A')
     GROUP BY t.InvoiceNo
     UNION ALL
     SELECT CONVERT(NVARCHAR(30), s.InvoiceNo), 'PRD', MIN(s.InvoiceDate),
@@ -92,6 +93,7 @@ WITH cfg AS (
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = s.CustomerId
     /* สินค้าที่ขายผ่านการรับเข้า CalLAB (Cal. ID SALE / SEAL) มีใบเดียวกันใน St_ItemTrack แล้ว (ติดตาม RV ที่นั่น) ไม่นับซ้ำ */
     WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
+      AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = s.InvoiceNo AND w.Status = 'A')
     GROUP BY s.InvoiceNo
     UNION ALL
     SELECT k.InvoiceNo, 'TRN', MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)),
@@ -102,6 +104,7 @@ WITH cfg AS (
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
     CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
     WHERE g.PayStatus = 'INV' AND c.Status <> 'CANCEL'
+      AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = k.InvoiceNo AND w.Status = 'A')
     GROUP BY k.InvoiceNo
 )
 SELECT iv.InvoiceNo, iv.Biz, iv.InvoiceDate,
@@ -158,6 +161,8 @@ BEGIN
             OR (@At < @Today AND (t.InvoiceDate IS NULL OR t.InvoiceDate <= @At)
                 AND (NULLIF(LTRIM(RTRIM(t.TaxInvoiceNo)), N'') IS NULL OR t.TaxInvoiceDate > @At))
           )
+          AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = t.InvoiceNo AND w.Status = 'A'
+                          AND (@At >= @Today OR CAST(w.ApprovedAt AS DATE) <= @At))
         GROUP BY t.InvoiceNo
     ), prd AS (
         SELECT InvoiceNo = CONVERT(NVARCHAR(30), s.InvoiceNo), InvoiceDate = MIN(s.InvoiceDate),
@@ -165,6 +170,8 @@ BEGIN
         FROM dbo.Pd_SaleLine s
         WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
           AND (@At >= @Today OR s.InvoiceDate IS NULL OR s.InvoiceDate <= @At)
+          AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = s.InvoiceNo AND w.Status = 'A'
+                          AND (@At >= @Today OR CAST(w.ApprovedAt AS DATE) <= @At))
         GROUP BY s.InvoiceNo
     ), trn AS (
         SELECT k.InvoiceNo, InvoiceDate = MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)),
@@ -178,6 +185,8 @@ BEGIN
             OR (@At < @Today AND COALESCE(g.InvoiceDate, c.EndDate, c.StartDate) <= @At
                 AND (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.PaidDate > @At)))
           )
+          AND NOT EXISTS (SELECT 1 FROM dbo.St_WriteOff w WHERE w.InvoiceNo = k.InvoiceNo AND w.Status = 'A'
+                          AND (@At >= @Today OR CAST(w.ApprovedAt AS DATE) <= @At))
         GROUP BY k.InvoiceNo
     ), iv AS (
         SELECT InvoiceNo, InvoiceDate, CustomerID, Amount FROM cal

@@ -1,9 +1,10 @@
-/* เส้นทางอ่านเพิ่มของ /api/crm ให้ตรงกับระบบ CRM ต้นทาง
-   ที่อยู่เดิม (/overview /my-work /customers /customer /contracts /timeline /quality /commission /agents /kpi) ไม่เปลี่ยน
+/* เส้นทางอ่านเพิ่มของ /api/crm ที่ไม่มีหน้าจอเรียก จะเลิกใช้ 30 มิ.ย. 2027
+   หน้าจอที่ใช้งานอยู่เรียกเส้นทางใน crm.js (/overview /my-work /customers /customer /board /kpi)
    ระบบขายไม่มีแคมเปญอีเมล คู่แข่ง การประชุม SLA เอกสารแนบ นัดหมาย อาณาเขต หรือข้อตกลงความลับ */
 const { sql, pool } = require('../../db');
 const { wrap } = require('../../routes/util');
 const { onlyAll } = require('./scope');
+const { deprecate } = require('../../routes/deprecate');
 
 const NONE = 'ระบบขายไม่มีทะเบียนนี้';
 const t = v => v == null ? null : String(v).trim() || null;
@@ -44,9 +45,11 @@ const PARTY_HEALTH = `
     WHERE k.RecallStatus IN ('OPEN','OVERDUE') AND k.DueDate < CAST(GETDATE() AS DATE) GROUP BY e.CustomerID
   ) rc ON rc.CustomerID = p.CustomerNo`;
 
-/* ทุกเส้นทางในไฟล์นี้อ่านข้อมูลทุกลูกค้า : เปิดเฉพาะผู้ที่เห็นทั้งหมด (ผู้จัดการ บัญชี ผู้ดูแลระบบ) Sale ใช้หน้าจอของ crm.js ที่จำกัดตามลูกค้าของตัวเอง */
+/* ทุกเส้นทางในไฟล์นี้ไม่มีหน้าจอเรียก และอ่านข้อมูลทุกลูกค้า
+   เลิกใช้ 30 มิ.ย. 2027 เปิดได้เฉพาะผู้ที่เห็นทั้งหมด จนกว่าจะถึงวันนั้น
+   Sale ใช้หน้าจอของ crm.js ที่จำกัดตามลูกค้าของตัวเอง */
 module.exports = function mount(appRouter) {
-  const router = { get: (p, ...h) => appRouter.get(p, onlyAll, ...h) };
+  const router = { get: (p, ...h) => appRouter.get(p, deprecate('/crm/'), onlyAll, ...h) };
   router.get(['/', '/dashboard'], wrap(async (req, res) => {
     const q = await (await pool()).request().query(`
       SET NOCOUNT ON;

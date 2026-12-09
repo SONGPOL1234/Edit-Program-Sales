@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานจัดซื้อวันนี้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<header>
+  <h1>งานจัดซื้อวันนี้</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลจัดซื้อ</a> · <a href="./">ภาพรวม</a> · <a href="../product/purchase.html">สั่งและรับของ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel"><h3>ใบรออนุมัติ</h3><div id="wait"></div></div>
+  <div class="panel"><h3>เลยกำหนดส่ง</h3><div id="late"></div></div>
+  <div class="panel"><h3>ลูกค้ารอของ แต่ยังไม่สั่ง</h3><div id="demand"></div><p class="note">กดสั่งได้จากหน้ารายการลูกค้ารอของ ระบบจะผูกเลขใบเสนอราคาไว้กับใบสั่ง</p></div>
+  <div class="panel"><h3>เจ้าหนี้ครบภายใน 7 วัน</h3><div id="due"></div></div>
+  <div class="panel"><h3>ราคารับของที่รอผู้จัดการ</h3><div id="hold"></div><p class="note">ต่างจากราคาในใบสั่งเกินเกณฑ์ จึงยังไม่เข้าสต็อกและยังไม่คิดต้นทุนเฉลี่ย</p></div>
+  <div class="panel"><h3>ใบขอซื้อที่ยังไม่เปิดใบสั่ง</h3><div id="pr"></div>
+    <div class="form">
+      <div class="w2"><label>ต้องการอะไร</label><input id="pDesc" maxlength="200"></div>
+      <div><label>จำนวน</label><input id="pQty" type="number" min="0" step="0.01" value="1"></div>
+      <div><label>รหัสสินค้า (ว่างได้ ถ้าเป็นค่าบริการ)</label><input id="pId" type="number" min="1" step="1"></div>
+      <div><label>เลขใบเสนอราคา</label><input id="pQn" maxlength="30"></div>
+      <div><label>ต้องการภายใน</label><input id="pNeed" type="date"></div>
+      <div><label>&nbsp;</label><button class="btn primary" id="bPr">ส่งใบขอซื้อ</button></div>
+    </div>
+    <p class="err" id="pErr"></p>
+  </div>
+</main>
+<script src="today.js"></script>
+</body>
+</html>

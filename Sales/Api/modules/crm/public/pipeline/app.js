@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtM = v => (+v || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
-const fmtD = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+const fmtD = s => window.fmtDate(s);
 const SRC = { REFERRAL: "แนะนำต่อ", WEB: "เว็บไซต์", PHONE: "โทรเข้า", EMAIL: "อีเมล", EXHIBITION: "งานแสดงสินค้า", RECALL: "Recall", EXISTING: "ลูกค้าเดิม", AGENT: "นายหน้า", OTHER: "อื่น ๆ" };
 const HINT = { WON: "ใบได้ PO แล้ว ย้ายเป็นได้งาน", LOST: "ใบไม่ได้งานแล้ว", OVERDUE: "เลยวันที่คาดว่าจะปิด" };
 const me = await window.authReady;
@@ -102,7 +102,7 @@ function edit(r) {
     $("mStage").innerHTML = D.stages.filter(s => s.code !== r.stage).map(s => `<option value="${s.code}">${esc(s.text)}</option>`).join("");
     if (r.hint === "WON" || r.hint === "LOST") $("mStage").value = r.hint;
     $("mQn").value = r.qn; $("mReason").value = ""; $("mNote").value = "";
-    api("hist?id=" + r.id).then(h => { $("hist").innerHTML = h.map(x => `${esc(x.at)} ${esc(x.from ? x.from + " → " : "")}${esc(x.to)} ${esc(x.by)}${x.note ? " · " + esc(x.note) : ""}`).join("<br>"); }).catch(() => {});
+    api("hist?id=" + r.id).then(h => { $("hist").innerHTML = h.map(x => `${esc(window.fmtDate(x.at))} ${esc(x.from ? x.from + " → " : "")}${esc(x.to)} ${esc(x.by)}${x.note ? " · " + esc(x.note) : ""}`).join("<br>"); }).catch(() => {});
   }
   if (!dlg.el.classList.contains("show")) dlg.open();
   draw();

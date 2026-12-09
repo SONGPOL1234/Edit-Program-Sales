@@ -5,9 +5,9 @@ const CSAT_CH = ['EMAIL', 'PHONE', 'PAPER', 'QR', 'VISIT'];
 /* ---------------------------------------------------------------------
    GET /api/crm/timeline?cid=&kind=&top=   ประวัติการติดต่อและเหตุการณ์ของลูกค้ารวมเส้นเดียว (ใหม่ไปเก่า)
    อ่านจากตารางที่มีอยู่ : ติดตามใบเสนอราคา สถานะใบ ทบทวนสัญญา อนุมัติ ความไม่ตรงกับสัญญา ติดตาม Recall
-   ส่งใบรับรอง ความพึงพอใจ ข้อร้องเรียน โอกาสขาย และการทวงหนี้
+   ส่งใบรับรอง ความพึงพอใจ ข้อร้องเรียน โอกาสขาย การทวงหนี้ และบันทึกการติดต่อกลาง (Crm_Activity)
    --------------------------------------------------------------------- */
-const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL', 'COLLECT', 'PROFILE'];
+const TL_KINDS = ['FOLLOWUP', 'QUOTE', 'REVIEW', 'APPROVAL', 'DISCREPANCY', 'RECALL', 'CERT', 'CSAT', 'COMPLAINT', 'DEAL', 'COLLECT', 'PROFILE', 'ACTIVITY'];
 router.get('/timeline', wrap(async (req, res) => {
   const cid = str(req.query.cid, 20) || bad('ไม่ระบุลูกค้า');
   await assertMine(req, cid);
@@ -77,6 +77,20 @@ router.get('/timeline', wrap(async (req, res) => {
                     CASE WHEN h.EffectiveDate IS NOT NULL THEN N' · มีผล ' + CONVERT(NVARCHAR(10), h.EffectiveDate, 103) END),
              h.ChangedBy
       FROM dbo.Cus_PartyHist h JOIN dbo.Cus_Party p ON p.PartyID = h.PartyID WHERE p.CustomerNo = @Cid
+      UNION ALL
+      /* บันทึกการติดต่อกลาง (Crm_Activity.sql) : เวลา = วันที่ติดต่อ + เวลาที่บันทึก */
+      SELECT DATEADD(DAY, DATEDIFF(DAY, CAST(a.CreatedAt AS DATE), a.ActDate), a.CreatedAt), 'ACTIVITY', a.QNNo,
+             CASE a.Kind WHEN 'CALL' THEN N'โทร' WHEN 'VISIT' THEN N'เข้าพบ' WHEN 'EMAIL' THEN N'อีเมล' WHEN 'LINE' THEN N'LINE'
+                         WHEN 'MEET' THEN N'ประชุม' ELSE N'บันทึก' END
+               + CASE WHEN a.ContactName IS NOT NULL THEN N' ' + a.ContactName ELSE N'' END + N' · ' + a.Subject
+               + CASE WHEN a.VoidAt IS NOT NULL THEN N' (ยกเลิก)' ELSE N'' END,
+             CONCAT(a.Detail,
+                    CASE WHEN a.NextDate IS NOT NULL THEN CASE WHEN a.Detail IS NOT NULL THEN N' · ' ELSE N'' END
+                         + N'นัดติดตาม ' + CONVERT(NVARCHAR(10), a.NextDate, 103) + ISNULL(N' ' + a.NextAction, N'')
+                         + CASE WHEN a.DoneAt IS NOT NULL THEN N' (ทำแล้ว)' ELSE N'' END END,
+                    CASE WHEN a.VoidAt IS NOT NULL THEN N' · ยกเลิก: ' + a.VoidReason END),
+             a.CreatedBy
+      FROM dbo.Crm_Activity a WHERE a.CustomerNo = @Cid
     ) x
     WHERE @Kind IS NULL OR x.Kind = @Kind
     ORDER BY x.At DESC`);

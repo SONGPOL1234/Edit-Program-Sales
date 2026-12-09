@@ -19,14 +19,25 @@ async function api(path, body) {
 const dR = ListView.dialog("dlgR"), dD = ListView.dialog("dlgD"), dC = ListView.dialog("dlgC");
 ListView.tabs("tabs");
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
+const fmtD = s => window.fmtDate ? window.fmtDate(s) : (s || "");
+const LST = { PO: "ได้ PO", JOB: "รับงาน", INV: "Invoice", LOST: "ไม่ได้งาน" };
+function gearTable(lines, cid, contact) {
+  const rows = lines || [];
+  const head = `<div class="gear-h"><span class="cid">${esc(cid || "-")}</span><span>${esc(contact || "")}</span><span class="sp"></span><b>${rows.length} เครื่อง</b></div>`;
+  if (!rows.length) return head + `<div class="note">ไม่มีรายการเครื่องมือ</div>`;
+  const late = due => due && due < today() ? `<span class="badge t-danger">เกินกำหนด</span> ` : "";
+  const body = rows.map((l, i) => `<tr><td>${i + 1}</td><td class="cid">${esc(l.custId || cid || "")}</td><td><b>${esc(l.calid || "")}</b></td><td class="d">${esc(l.desc || "")}${l.st && l.st !== "SUBMIT" ? ` <span class="badge t-neutral">${esc(LST[l.st] || l.st)}</span>` : ""}</td><td>${esc(l.model || "")}</td><td>${esc(l.manuf || "")}</td><td>${esc(l.sn || "")}</td><td>${esc(l.type || "")}</td><td class="r">${l.qty || ""}</td><td>${late(l.due)}${esc(fmtD(l.due))}</td><td>${esc(l.cert || "")}</td><td>${esc(l.lastCert || "")}</td><td>${esc(fmtD(l.calDate))}</td><td>${esc(l.oldRn || "")}</td></tr>`).join("");
+  return head + `<div class="gridwrap"><table class="sub gear"><thead><tr><th>#</th><th>Customer ID</th><th>Cal. ID</th><th>Description</th><th>Model</th><th>Manuf.</th><th>Serial No.</th><th>ประเภท</th><th class="r">จำนวน</th><th>Due Date</th><th>ใบรับรอง</th><th>Cert. ล่าสุด</th><th>Cal. Date</th><th>RN เดิม</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
 const pend = ListView($("pendList"), {
-  search: { ph: "QN ลูกค้า", keys: ["no", "cust"] },
+  search: { ph: "QN ลูกค้า Cal. ID Serial", keys: ["no", "cust", "cid", "find"] },
   chips: { k: "review", label: "ผลล่าสุด", tones: RV },
   kpis: [{ l: "ใบสอบเทียบที่ค้างทบทวน", tone: "brand", v: sum, money: true, s: rs => rs.length + " ใบ" },
     ...Object.entries(RV).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.review === k, v: sum, money: true, s: rs => rs.length + " ใบ" }))],
-  cols: [{ k: "no", t: "ใบ", type: "key" }, { k: "cust", t: "ลูกค้า", wrap: true }, { k: "st", t: "สถานะใบ", type: "badge", tones: QST },
+  cols: [{ k: "no", t: "ใบ", type: "key" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, { k: "st", t: "สถานะใบ", type: "badge", tones: QST },
     { k: "amount", t: "ยอด", type: "money" }, { k: "review", t: "ผลล่าสุด", type: "badge", tones: RV },
     { t: "", csv: false, sort: false, html: x => `<button class="btn sm primary" data-rv="${esc(x.no)}">ทบทวน</button>` }],
+  detail: x => gearTable(x.lines, x.cid, x.contact),
   title: "รอทบทวน", unit: "ใบ", sum: "amount", csvName: "Review_Pending", empty: "ไม่มีใบสอบเทียบที่ค้างทบทวน",
   actions: [{ t: "+ ทบทวนใบ", cls: "primary", on: () => openReview("") }],
   onRow: x => openReview(x.no),
@@ -80,8 +91,9 @@ async function showQuote(no) {
     quote = d;
     const review = (RV[d.review || "NONE"] || RV.NONE);
     $("quote").innerHTML = (d.openDisc ? `<div class="hint danger"><b>ไม่ตรงกับสัญญา ${d.openDisc} เรื่องที่ยังเปิด</b> รับงานไม่ได้จนกว่าจะปิดเรื่อง</div>` : "")
-      + `<div class="hint info" style="margin:0"><b>${esc(d.no)}</b> · ${esc(d.cust || "")} · <span class="badge t-${(QST[d.st] || ["", "neutral"])[1]}">${esc((QST[d.st] || [d.st])[0])}</span> · ${esc(d.type || "Calibration")} · ยอด ${fmtM(d.amount)} บาท · ${(d.lines || []).length} รายการ · ทบทวนล่าสุด <span class="badge t-${review[1]}">${esc(review[0])}</span>`
-      + (d.type && d.type !== "Calibration" ? `<div>ใบนี้ไม่ใช่ใบสอบเทียบ ไม่ต้องทบทวนสัญญาก่อนส่ง</div>` : "") + `</div>`;
+      + `<div class="hint info"><b>${esc(d.no)}</b> · ${esc(d.cust || "")} · <span class="badge t-${(QST[d.st] || ["", "neutral"])[1]}">${esc((QST[d.st] || [d.st])[0])}</span> · ${esc(d.type || "Calibration")} · ยอด ${fmtM(d.amount)} บาท · ทบทวนล่าสุด <span class="badge t-${review[1]}">${esc(review[0])}</span>`
+      + (d.type && d.type !== "Calibration" ? `<div>ใบนี้ไม่ใช่ใบสอบเทียบ ไม่ต้องทบทวนสัญญาก่อนส่ง</div>` : "") + `</div>`
+      + gearTable((d.lines || []).filter(l => l.st !== "CANCEL"), d.cid, d.contact);
   } catch (e) { $("quote").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   paint();
 }

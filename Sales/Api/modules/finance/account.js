@@ -5,6 +5,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, date, num: reqNum, bad, wrap } = require('../../routes/util');
+const auth = require('../../routes/auth');
 
 const router = express.Router();
 
@@ -16,6 +17,8 @@ const num = v => v == null ? 0 : Number(v);
 const text = v => v == null ? null : String(v).trim() || null;
 
 router.get('/data', wrap(async (req, res) => {
+  const openOnly = req.query.open === '1';
+  const withLines = req.query.lines !== '0';
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
@@ -24,7 +27,15 @@ router.get('/data', wrap(async (req, res) => {
     /* ใบค้างที่โอนหนี้ไปรหัสใหม่ (เปลี่ยนนิติบุคคล) : ลูกหนี้ = รหัสใหม่ตาม v_Ac_OpenInvoice */
     SELECT x.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), x.InvoiceDate, 23), CustomerID = COALESCE(o.CustomerID, x.CustomerID), x.CustomerName, x.SaleName,
            x.Biz, x.Items, x.Amount, x.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), x.TaxInvoiceDate, 23), x.Days,
-           Status = CASE WHEN x.PaidItems = 0 THEN 'OPEN' WHEN x.PaidItems < x.Items THEN 'PARTIAL' ELSE 'PAID' END,
+           Status = CASE
+             WHEN wo.WriteOffId IS NOT NULL THEN 'WO'
+             WHEN x.Biz = 'PRD' AND ISNULL(cash.Settle, 0) <= 0 THEN 'OPEN'
+             WHEN x.Biz = 'PRD' AND cash.Settle + 0.009 < x.Amount THEN 'PARTIAL'
+             WHEN x.Biz = 'PRD' THEN 'PAID'
+             WHEN ISNULL(cash.Settle, 0) > 0 AND x.PaidItems < x.Items AND cash.Settle + 0.009 < x.Amount THEN 'PARTIAL'
+             WHEN x.PaidItems = 0 THEN 'OPEN'
+             WHEN x.PaidItems < x.Items THEN 'PARTIAL'
+             ELSE 'PAID' END,
            /* เกินกำหนดตามเครดิตเทอมของลูกค้า : นิยามเดียวกับหน้าทวงหนี้ (v_Ac_OpenInvoice) */
            [Over] = CASE WHEN o.IsOver = 1 THEN '1' ELSE '0' END, Due = CONVERT(CHAR(10), o.Due, 23)
     FROM (
@@ -65,23 +76,32 @@ router.get('/data', wrap(async (req, res) => {
       GROUP BY k.InvoiceNo
     ) x
     LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.InvoiceNo = x.InvoiceNo AND o.Biz = x.Biz
+    LEFT JOIN (
+      SELECT InvoiceNo, Biz, Settle = SUM(Amount + Discount)
+      FROM dbo.Ac_CashIn WHERE IsActive = 1 GROUP BY InvoiceNo, Biz
+    ) cash ON cash.InvoiceNo = x.InvoiceNo AND cash.Biz = x.Biz
+    LEFT JOIN dbo.St_WriteOff wo ON wo.InvoiceNo = x.InvoiceNo AND wo.Status = 'A'
+    WHERE ${openOnly ? 1 : 0} = 0
+       OR (wo.WriteOffId IS NULL AND (
+            (x.Biz = 'PRD' AND ISNULL(cash.Settle, 0) + 0.009 < x.Amount)
+            OR (x.Biz <> 'PRD' AND x.PaidItems < x.Items)))
     ORDER BY x.InvoiceDate DESC, x.InvoiceNo;
 
     SELECT InvoiceNo, Ref = CalID, Description, Amount = ISNULL(UnitPrice, 0), Biz = 'CAL'
     FROM dbo.St_ItemTrack
-    WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
+    WHERE ${withLines ? '1=1' : '1=0'} AND NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
     UNION ALL
     SELECT s.InvoiceNo, p.Sku, p.ProductName, s.Qty * s.UnitPrice, 'PRD'
     FROM dbo.Pd_SaleLine s
     JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId
-    WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t2 WHERE t2.InvoiceNo = s.InvoiceNo)
+    WHERE ${withLines ? '1=1' : '1=0'} AND NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t2 WHERE t2.InvoiceNo = s.InvoiceNo)
     UNION ALL
     SELECT CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId))), g.ClassNo,
            ISNULL(co.CourseCode + N' ', N'') + ISNULL(co.CourseName, N'อบรม') + N' · ' + CONVERT(NVARCHAR(10), c.StartDate, 23), ISNULL(g.Amount, 0), 'TRN'
     FROM dbo.Tr_Registration g
     JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
     LEFT JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
-    WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL';
+    WHERE ${withLines ? '1=1' : '1=0'} AND (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL';
   `);
   const meta = q.recordsets[0][0] || { AsOf: null, PayFollowDays: 30 };
   res.json({
@@ -156,23 +176,50 @@ router.get('/tax', wrap(async (req, res) => {
     SET NOCOUNT ON;
     DECLARE @vat DECIMAL(9,4) = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
     SELECT VatRate = @vat;
-    SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), n = COUNT(*), Amount = SUM(Amount)
+    SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), Biz, n = COUNT(*), Amount = SUM(Amount)
     FROM (
-      SELECT InvoiceNo, InvoiceDate = MIN(InvoiceDate), Amount = SUM(ISNULL(UnitPrice, 0))
+      SELECT InvoiceNo, InvoiceDate = MIN(InvoiceDate), Amount = SUM(ISNULL(UnitPrice, 0)), Biz = 'CAL'
       FROM dbo.St_ItemTrack
       WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
       GROUP BY InvoiceNo
+      UNION ALL
+      SELECT CONVERT(NVARCHAR(30), s.InvoiceNo), MIN(s.InvoiceDate), SUM(s.Qty * s.UnitPrice), 'PRD'
+      FROM dbo.Pd_SaleLine s
+      WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
+      GROUP BY s.InvoiceNo
+      UNION ALL
+      SELECT k.InvoiceNo, MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)), SUM(ISNULL(g.Amount, 0)), 'TRN'
+      FROM dbo.Tr_Registration g
+      JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+      CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
+      WHERE g.PayStatus IN ('INV','PAID') AND g.InvoiceDate IS NOT NULL AND c.Status <> 'CANCEL'
+      GROUP BY k.InvoiceNo
     ) x
-    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23)
-    ORDER BY CONVERT(CHAR(7), InvoiceDate, 23) DESC`);
+    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23), Biz
+    ORDER BY CONVERT(CHAR(7), InvoiceDate, 23) DESC, Biz;
+    SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), Vat = SUM(VatAmt)
+    FROM dbo.Ac_Expense
+    WHERE IsActive = 1 AND Status = 'A' AND VatAmt > 0
+    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);`);
   const rate = num(q.recordsets[0][0] && q.recordsets[0][0].VatRate) || 7;
   const round = v => Math.round(num(v) * 100) / 100;
+  const byMonth = new Map();
+  for (const r of q.recordsets[1]) {
+    const month = text(r.Month);
+    const row = byMonth.get(month) || { month, n: 0, amount: 0, vat: 0, cal: 0, prd: 0, trn: 0 };
+    const amount = round(r.Amount);
+    row.n += num(r.n);
+    row.amount = round(row.amount + amount);
+    row.vat = round(row.amount * rate / 100);
+    if (r.Biz === 'PRD') row.prd = round(row.prd + amount);
+    else if (r.Biz === 'TRN') row.trn = round(row.trn + amount);
+    else row.cal = round(row.cal + amount);
+    byMonth.set(month, row);
+  }
   res.json({
     vatRate: rate,
-    rows: q.recordsets[1].map(r => {
-      const amount = round(r.Amount);
-      return { month: text(r.Month), n: num(r.n), amount, vat: round(amount * rate / 100) };
-    }),
+    rows: [...byMonth.values()],
+    input: (q.recordsets[2] || []).map(r => ({ month: text(r.Month), vat: round(r.Vat) })),
   });
 }));
 
@@ -233,9 +280,10 @@ router.get('/collect', wrap(async (req, res) => {
     /* เงินออกรายเดือน = ค่าใช้จ่าย + จ่ายเจ้าหนี้ผู้ขาย (Procurement_Workflow.sql) */
     IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
     CREATE TABLE #out (D DATE, Amt DECIMAL(18,2));
-    INSERT #out SELECT ExpenseDate, Amount FROM dbo.Ac_Expense WHERE IsActive = 1;
+    INSERT #out SELECT ExpenseDate, Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A';
     IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
-      INSERT #out EXEC (N'SELECT PaidDate, GoodsThb FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL');
+      INSERT #out EXEC (N'SELECT PaidDate, GoodsThb + ISNULL(VatAmt,0) - ISNULL(WhtAmt,0) FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL AND Status = ''OK''
+        UNION ALL SELECT PaidDate, Amount FROM dbo.Pd_PoCharge WHERE PaidDate IS NOT NULL');
     SELECT Month = CONVERT(CHAR(7), D, 23), n = COUNT(*), amt = SUM(Amt)
     FROM #out GROUP BY CONVERT(CHAR(7), D, 23);
     DROP TABLE #out;
@@ -294,6 +342,7 @@ router.post('/credit', wrap(async (req, res) => {
     .input('CustomerNo', sql.VarChar(20), cid)
     .input('CreditLimit', sql.Decimal(18, 2), limit)
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('AllowRaise', sql.Bit, auth.has(req.user, 'ADMIN', ...auth.MANAGERS) ? 1 : 0)
     .execute('dbo.sp_Cus_SetCreditLimit');
   res.json({ ok: true, cid, limit });
 }));
@@ -333,32 +382,19 @@ router.get('/income', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23);
-    SELECT Month = CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
-           Kind = CASE WHEN qn.QuotationType = 'Repair' THEN 'repair'
-                       WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END,
-           n = COUNT(*), rv = COUNT(DISTINCT t.TaxInvoiceNo), amt = SUM(ISNULL(t.UnitPrice, 0))
-    FROM dbo.St_ItemTrack t
-    LEFT JOIN dbo.Qt_Quotation qn ON qn.QNNo = t.QNNo
-    LEFT JOIN dbo.Qt_CostDetail c ON c.QNNo = t.QNNo
-    WHERE t.TaxInvoiceNo IS NOT NULL AND t.TaxInvoiceDate IS NOT NULL
-    GROUP BY CONVERT(CHAR(7), t.TaxInvoiceDate, 23),
-             CASE WHEN qn.QuotationType = 'Repair' THEN 'repair'
-                  WHEN c.OnSiteDate IS NOT NULL THEN 'onSite' ELSE 'inLab' END
-    UNION ALL
-    /* รับเงินค่าอบรม (บันทึกวันรับเงินที่หน้าอบรม) */
-    SELECT CONVERT(CHAR(7), g.PaidDate, 23), 'training', COUNT(*), COUNT(DISTINCT g.ReceiptNo), SUM(ISNULL(g.Amount, 0))
-    FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
-    WHERE g.PayStatus = 'PAID' AND g.PaidDate IS NOT NULL AND c.Status <> 'CANCEL'
-    GROUP BY CONVERT(CHAR(7), g.PaidDate, 23);
+    SELECT Month = CONVERT(CHAR(7), PaidDate, 23), Kind, n = COUNT(*), rv = COUNT(DISTINCT ReceiptNo), amt = SUM(Amount)
+    FROM dbo.v_Ac_Receipt
+    GROUP BY CONVERT(CHAR(7), PaidDate, 23), Kind;
   `);
   const asof = text(q.recordsets[0][0].AsOf);
   const round = v => Math.round(num(v) * 100) / 100;
   const byMonth = new Map();
   for (const r of q.recordsets[1]) {
     const month = text(r.Month);
-    const row = byMonth.get(month) || { month, inLab: 0, onSite: 0, repair: 0, training: 0, n: 0, rv: 0, amount: 0 };
+    const row = byMonth.get(month) || { month, inLab: 0, onSite: 0, repair: 0, training: 0, product: 0, n: 0, rv: 0, amount: 0 };
     const amt = round(r.amt);
     if (r.Kind === 'training') row.training = round(row.training + amt);
+    else if (r.Kind === 'product') row.product = round(row.product + amt);
     else if (r.Kind === 'repair') row.repair = round(row.repair + amt);
     else if (r.Kind === 'onSite') row.onSite = round(row.onSite + amt);
     else row.inLab = round(row.inLab + amt);
@@ -405,24 +441,18 @@ router.get('/bank', wrap(async (req, res) => {
   const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
     SET NOCOUNT ON;
     DECLARE @from DATE = DATEFROMPARTS(@Y, 1, 1), @to DATE = DATEFROMPARTS(@Y, 12, 31);
-    SELECT LineId, TxnDate = CONVERT(CHAR(10), TxnDate, 23), Detail, Amount, RefNo, Note
+    SELECT LineId, TxnDate = CONVERT(CHAR(10), TxnDate, 23), Detail, Amount, RefNo, Note, MatchKind, MatchRef
     FROM dbo.Ac_BankLine
     WHERE IsActive = 1 AND TxnDate BETWEEN @from AND @to
     ORDER BY TxnDate DESC, LineId DESC;
-    SELECT InAmt = (
-      SELECT ISNULL(SUM(ISNULL(t.UnitPrice, 0)), 0) FROM dbo.St_ItemTrack t
-      WHERE NULLIF(LTRIM(RTRIM(t.TaxInvoiceNo)), N'') IS NOT NULL AND t.TaxInvoiceDate BETWEEN @from AND @to
-    ) + (
-      SELECT ISNULL(SUM(ISNULL(g.Amount, 0)), 0)
-      FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
-      WHERE g.PayStatus = 'PAID' AND g.PaidDate BETWEEN @from AND @to AND c.Status <> 'CANCEL'
-    );
+    SELECT InAmt = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_Receipt WHERE PaidDate BETWEEN @from AND @to);
     IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
     CREATE TABLE #out (Amt DECIMAL(18,2));
-    INSERT #out SELECT Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND ExpenseDate BETWEEN @from AND @to;
+    INSERT #out SELECT Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A' AND ExpenseDate BETWEEN @from AND @to;
     IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
       EXEC sys.sp_executesql
-        N'INSERT #out SELECT ISNULL(GoodsThb, 0) FROM dbo.Pd_PoReceipt WHERE PaidDate BETWEEN @from AND @to',
+        N'INSERT #out SELECT ISNULL(GoodsThb, 0) + ISNULL(VatAmt, 0) - ISNULL(WhtAmt, 0) FROM dbo.Pd_PoReceipt WHERE PaidDate BETWEEN @from AND @to AND Status = ''OK'';
+          INSERT #out SELECT Amount FROM dbo.Pd_PoCharge WHERE PaidDate BETWEEN @from AND @to',
         N'@from DATE, @to DATE', @from = @from, @to = @to;
     SELECT OutAmt = ISNULL(SUM(Amt), 0) FROM #out;
     DROP TABLE #out;
@@ -431,6 +461,7 @@ router.get('/bank', wrap(async (req, res) => {
   const rows = q.recordsets[0].map(r => ({
     id: num(r.LineId), date: text(r.TxnDate), detail: text(r.Detail),
     amount: round(r.Amount), ref: text(r.RefNo), note: text(r.Note),
+    match: text(r.MatchKind), matchRef: text(r.MatchRef),
   }));
   const bankIn = round(rows.filter(x => x.amount > 0).reduce((s, x) => s + x.amount, 0));
   const bankOut = round(rows.filter(x => x.amount < 0).reduce((s, x) => s + -x.amount, 0));
@@ -445,20 +476,25 @@ router.post('/bank', wrap(async (req, res) => {
   const amount = reqNum(req.body.amount, 'ยอด');
   if (amount == null || amount === 0) bad('ยอดต้องไม่เป็นศูนย์ เงินเข้าเป็นบวก เงินออกเป็นลบ');
   await (await pool()).request()
-    .input('D', sql.Date, when)
+    .input('TxnDate', sql.Date, when)
     .input('Detail', sql.NVarChar(200), detail)
-    .input('Amt', sql.Decimal(18, 2), amount)
-    .input('Ref', sql.NVarChar(60), str(req.body.ref, 60))
+    .input('Amount', sql.Decimal(18, 2), amount)
+    .input('RefNo', sql.NVarChar(60), str(req.body.ref, 60))
     .input('Note', sql.NVarChar(400), str(req.body.note, 400))
-    .input('By', sql.NVarChar(100), userOf(req))
-    .query(`INSERT dbo.Ac_BankLine (TxnDate, Detail, Amount, RefNo, Note, UpdatedBy)
-            VALUES (@D, @Detail, @Amt, @Ref, @Note, @By)`);
+    .input('MatchKind', sql.VarChar(10), str(req.body.match, 10))
+    .input('MatchRef', sql.NVarChar(60), str(req.body.matchRef, 60))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_SaveBankLine');
   res.json({ ok: true });
 }));
 
 router.post('/bank-void', wrap(async (req, res) => {
   const id = reqNum(req.body && req.body.id, 'รายการ', 1);
   if (id == null) bad('กรุณาระบุรายการ');
+  const found = await (await pool()).request().input('Id', sql.Int, id)
+    .query(`SELECT TxnDate FROM dbo.Ac_BankLine WHERE LineId = @Id AND IsActive = 1`);
+  if (!found.recordset.length) bad('ไม่พบรายการ');
+  await (await pool()).request().input('D', sql.Date, found.recordset[0].TxnDate).execute('dbo.sp_Ac_AssertOpen');
   const q = await (await pool()).request().input('Id', sql.Int, id).input('By', sql.NVarChar(100), userOf(req))
     .query(`UPDATE dbo.Ac_BankLine SET IsActive = 0, UpdatedBy = @By, UpdatedAt = SYSDATETIME()
             OUTPUT INSERTED.LineId WHERE LineId = @Id AND IsActive = 1`);
@@ -469,16 +505,17 @@ router.post('/bank-void', wrap(async (req, res) => {
 router.get('/expenses', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note
+    SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note, Category, VatAmt, Status, UpdatedBy
     FROM dbo.Ac_Expense WHERE IsActive = 1
     ORDER BY ExpenseDate DESC, ExpenseId DESC;
   `);
   const rows = q.recordset.map(r => ({
     id: num(r.ExpenseId), date: text(r.ExpenseDate), payee: text(r.Payee), title: text(r.Title),
     amount: Math.round(num(r.Amount) * 100) / 100, qn: text(r.QNNo), classNo: text(r.ClassNo), note: text(r.Note),
+    category: text(r.Category), vat: Math.round(num(r.VatAmt) * 100) / 100, status: text(r.Status), by: text(r.UpdatedBy),
   }));
   const jobs = new Map();
-  for (const x of rows) {
+  for (const x of rows.filter(r => r.status === 'A')) {
     const key = x.qn || x.classNo || '';
     const row = jobs.get(key) || { qn: x.qn, classNo: x.classNo, n: 0, amount: 0 };
     row.n += 1;
@@ -499,6 +536,8 @@ router.post('/expense', wrap(async (req, res) => {
     .input('ClassNo', sql.VarChar(20), str(b.classNo, 20))
     .input('Note', sql.NVarChar(400), str(b.note, 400))
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('Category', sql.NVarChar(40), str(b.category, 40))
+    .input('VatAmt', sql.Decimal(18, 2), reqNum(b.vat, 'ภาษีซื้อ', 0) || 0)
     .output('ExpenseId', sql.Int)
     .execute('dbo.sp_Ac_SaveExpense');
   res.json({ ok: true, id: r.output.ExpenseId });
@@ -518,12 +557,12 @@ router.get('/budget', wrap(async (req, res) => {
   const year = reqNum(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
   const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
     SET NOCOUNT ON;
-    SELECT M = MONTH(TaxInvoiceDate), amt = SUM(ISNULL(UnitPrice, 0))
-    FROM dbo.St_ItemTrack
-    WHERE TaxInvoiceNo IS NOT NULL AND TaxInvoiceDate IS NOT NULL AND YEAR(TaxInvoiceDate) = @Y
-    GROUP BY MONTH(TaxInvoiceDate);
+    SELECT M = MONTH(PaidDate), amt = SUM(Amount)
+    FROM dbo.v_Ac_Receipt
+    WHERE YEAR(PaidDate) = @Y
+    GROUP BY MONTH(PaidDate);
     SELECT M = MONTH(ExpenseDate), amt = SUM(Amount)
-    FROM dbo.Ac_Expense WHERE IsActive = 1 AND YEAR(ExpenseDate) = @Y
+    FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A' AND YEAR(ExpenseDate) = @Y
     GROUP BY MONTH(ExpenseDate);
     SELECT BudgetMonth, Income, ExpenseAmt, Note FROM dbo.Ac_Budget WHERE BudgetYear = @Y;
   `);
@@ -566,5 +605,189 @@ router.post('/budget', wrap(async (req, res) => {
 const proc = require('../procurement/data');
 router.get('/payable', wrap(async (req, res) => { res.json({ ok: true, rows: await proc.payables() }); }));
 router.post('/payable', wrap(async (req, res) => { await proc.payReceipt(req); res.json({ ok: true }); }));
+
+/* งานบัญชีวันนี้ : ไม่ส่งใบทั้งก้อน */
+router.get('/today', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    SELECT
+      AsOf = CONVERT(CHAR(10), @today, 23),
+      OpenN = (SELECT COUNT(*) FROM dbo.v_Ac_OpenInvoice),
+      OpenAmt = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice),
+      OverN = (SELECT COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE IsOver = 1),
+      OverAmt = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE IsOver = 1),
+      PromiseN = (SELECT COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE PromiseDate IS NOT NULL AND PromiseDate <= @today),
+      WriteOffN = (SELECT COUNT(*) FROM dbo.St_WriteOff WHERE Status = 'P'),
+      PayableN = (SELECT COUNT(*) FROM dbo.v_Pd_Payable WHERE IsPaid = 0 AND DueDate <= DATEADD(DAY, 7, @today)),
+      BankN = (SELECT COUNT(*) FROM dbo.Ac_BankLine WHERE IsActive = 1 AND MatchKind IS NULL),
+      WhtN = (SELECT COUNT(*) FROM dbo.Ac_CashIn WHERE IsActive = 1 AND Wht > 0 AND NULLIF(LTRIM(WhtCertNo), N'') IS NULL);
+  `);
+  const r = q.recordset[0] || {};
+  const n = k => num(r[k]);
+  res.json({
+    asof: text(r.AsOf),
+    openN: n('OpenN'), openAmt: Math.round(n('OpenAmt') * 100) / 100,
+    overN: n('OverN'), overAmt: Math.round(n('OverAmt') * 100) / 100,
+    promiseN: n('PromiseN'), writeOffN: n('WriteOffN'), payableN: n('PayableN'),
+    bankN: n('BankN'), whtN: n('WhtN'),
+  });
+}));
+
+router.get('/lines', wrap(async (req, res) => {
+  const invoice = str(req.query.invoice, 30) || bad('กรุณาระบุใบแจ้งหนี้');
+  const q = await (await pool()).request().input('I', sql.NVarChar(30), invoice).query(`
+    SELECT InvoiceNo, Ref = CalID, Description, Amount = ISNULL(UnitPrice, 0), Biz = 'CAL'
+    FROM dbo.St_ItemTrack WHERE InvoiceNo = @I AND NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
+    UNION ALL
+    SELECT s.InvoiceNo, p.Sku, p.ProductName, s.Qty * s.UnitPrice, 'PRD'
+    FROM dbo.Pd_SaleLine s JOIN dbo.Pd_Product p ON p.ProductId = s.ProductId WHERE s.InvoiceNo = @I
+    UNION ALL
+    SELECT CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId))), g.ClassNo,
+           ISNULL(co.CourseName, N'อบรม'), ISNULL(g.Amount, 0), 'TRN'
+    FROM dbo.Tr_Registration g
+    JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+    LEFT JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)) = @I;
+  `);
+  res.json({
+    rows: q.recordset.map(r => ({
+      invoice: text(r.InvoiceNo), ref: text(r.Ref), desc: text(r.Description),
+      amount: Math.round(num(r.Amount) * 100) / 100, biz: text(r.Biz),
+    })),
+  });
+}));
+
+router.post('/cash', wrap(async (req, res) => {
+  const b = req.body || {};
+  const r = await (await pool()).request()
+    .input('Biz', sql.Char(3), str(b.biz, 3))
+    .input('InvoiceNo', sql.NVarChar(30), str(b.invoice, 30))
+    .input('PaidDate', sql.Date, date(b.date, 'วันรับเงิน'))
+    .input('Amount', sql.Decimal(18, 2), reqNum(b.amount, 'ยอดรับ', 0) || 0)
+    .input('Discount', sql.Decimal(18, 2), reqNum(b.discount, 'ส่วนลด', 0) || 0)
+    .input('Fee', sql.Decimal(18, 2), reqNum(b.fee, 'ค่าธรรมเนียม', 0) || 0)
+    .input('Wht', sql.Decimal(18, 2), reqNum(b.wht, 'หัก ณ ที่จ่าย', 0) || 0)
+    .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
+    .input('WhtCertNo', sql.NVarChar(40), str(b.cert, 40))
+    .input('WhtCertDate', sql.Date, date(b.certDate, 'วันที่หนังสือ'))
+    .input('Note', sql.NVarChar(400), str(b.note, 400))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .output('CashId', sql.Int)
+    .execute('dbo.sp_Ac_SaveCashIn');
+  res.json({ ok: true, id: r.output.CashId });
+}));
+
+router.post('/expense-approve', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'รายจ่าย', 1);
+  if (id == null) bad('กรุณาระบุรายจ่าย');
+  await (await pool()).request().input('ExpenseId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_ApproveExpense');
+  res.json({ ok: true });
+}));
+
+router.post('/bank-import', wrap(async (req, res) => {
+  const csv = String((req.body && req.body.csv) || '');
+  const lines = csv.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  let n = 0;
+  for (const line of lines) {
+    const c = line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(c[0])) continue;
+    const amount = Number(c[1]);
+    if (!Number.isFinite(amount) || amount === 0 || !c[2]) continue;
+    await (await pool()).request()
+      .input('TxnDate', sql.Date, c[0])
+      .input('Detail', sql.NVarChar(200), c[2].slice(0, 200))
+      .input('Amount', sql.Decimal(18, 2), amount)
+      .input('RefNo', sql.NVarChar(60), (c[3] || '').slice(0, 60) || null)
+      .input('Note', sql.NVarChar(400), null)
+      .input('MatchKind', sql.VarChar(10), null)
+      .input('MatchRef', sql.NVarChar(60), null)
+      .input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Ac_SaveBankLine');
+    n += 1;
+  }
+  if (!n) bad('ไม่พบแถวที่ใช้ได้ รูปแบบคือ วันที่,ยอด,รายการ,เลขอ้างอิง');
+  res.json({ ok: true, n });
+}));
+
+router.post('/bank-match', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'รายการ', 1);
+  if (id == null) bad('กรุณาระบุรายการ');
+  const kind = str(req.body.kind, 10);
+  await (await pool()).request()
+    .input('LineId', sql.Int, id)
+    .input('MatchKind', sql.VarChar(10), kind)
+    .input('MatchRef', sql.NVarChar(60), str(req.body.ref, 60))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_MatchBank');
+  res.json({ ok: true });
+}));
+
+router.get('/budget-cat', wrap(async (req, res) => {
+  const year = reqNum(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
+  const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
+    SELECT BudgetMonth, Category, Income, ExpenseAmt FROM dbo.Ac_BudgetCat WHERE BudgetYear = @Y ORDER BY BudgetMonth, Category`);
+  res.json({
+    year,
+    rows: q.recordset.map(r => ({
+      month: num(r.BudgetMonth), category: text(r.Category),
+      income: Math.round(num(r.Income) * 100) / 100, expense: Math.round(num(r.ExpenseAmt) * 100) / 100,
+    })),
+  });
+}));
+
+router.post('/budget-cat', wrap(async (req, res) => {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('Year', sql.SmallInt, reqNum(b.year, 'ปี', 2000, 2100))
+    .input('Month', sql.TinyInt, reqNum(b.month, 'เดือน', 1, 12))
+    .input('Category', sql.NVarChar(40), str(b.category, 40))
+    .input('Income', sql.Decimal(18, 2), reqNum(b.income, 'งบรับ', 0))
+    .input('Expense', sql.Decimal(18, 2), reqNum(b.expense, 'งบจ่าย', 0))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_SaveBudgetCat');
+  res.json({ ok: true });
+}));
+
+router.post('/collect-letter', wrap(async (req, res) => {
+  const invoice = str(req.body && req.body.invoice, 30) || bad('กรุณาระบุใบแจ้งหนี้');
+  const q = await (await pool()).request().input('I', sql.NVarChar(30), invoice).query(`
+    SELECT TOP (1) InvoiceNo, CustomerName, Amount, Due = CONVERT(CHAR(10), Due, 23)
+    FROM dbo.v_Ac_OpenInvoice WHERE InvoiceNo = @I`);
+  const row = q.recordset[0];
+  if (!row) bad('ไม่พบใบที่ยังค้างชำระ');
+  const money = Math.round(num(row.Amount) * 100) / 100;
+  const textBody = `เรียน ${text(row.CustomerName) || 'ลูกค้า'}\n\nใบแจ้งหนี้ ${text(row.InvoiceNo)} ยอด ${money.toFixed(2)} บาท ครบกำหนด ${text(row.Due)}\nขอความกรุณาชำระ หรือแจ้งวันนัดจ่ายกลับมาที่บริษัท\n`;
+  await (await pool()).request()
+    .input('InvoiceNo', sql.NVarChar(30), invoice)
+    .input('ContactDate', sql.Date, new Date().toISOString().slice(0, 10))
+    .input('Channel', sql.VarChar(10), 'LETTER')
+    .input('Result', sql.VarChar(10), 'OTHER')
+    .input('PromiseDate', sql.Date, null)
+    .input('PromiseAmt', sql.Decimal(18, 2), null)
+    .input('Note', sql.NVarChar(500), 'พิมพ์จดหมายทวงถาม')
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Ac_SaveCollectLog');
+  res.json({ ok: true, text: textBody });
+}));
+
+router.get('/export', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT Kind = 'OPEN', Ref = InvoiceNo, D = CONVERT(CHAR(10), InvoiceDate, 23), Biz, CustomerID, Amount
+    FROM dbo.v_Ac_OpenInvoice
+    UNION ALL
+    SELECT 'RECEIPT', InvoiceNo, CONVERT(CHAR(10), PaidDate, 23), Biz, CustomerID, Amount FROM dbo.v_Ac_Receipt
+    UNION ALL
+    SELECT 'EXPENSE', Title, CONVERT(CHAR(10), ExpenseDate, 23), Category, Payee, Amount
+    FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A';
+  `);
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const body = ['ชนิด,อ้างอิง,วันที่,ธุรกิจหรือหมวด,ลูกค้าหรือผู้รับ,ยอด']
+    .concat(q.recordset.map(r => [r.Kind, r.Ref, r.D, r.Biz, r.CustomerID, r.Amount].map(cell).join(',')));
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.send('\uFEFF' + body.join('\r\n'));
+}));
 
 module.exports = router;

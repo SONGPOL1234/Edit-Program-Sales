@@ -3,6 +3,8 @@
            DONE ซ่อมเสร็จ · BACK ส่งคืน · BILL วางบิล
    ไม่มีการบันทึก = NONE ยังไม่รับเครื่อง ยกเว้นใบที่ออก Invoice ครบ = BILL และใบที่แพ้งาน / ยกเลิก = CANCEL
    ขอบเขต : Sale เห็นเฉพาะใบของลูกค้าตัวเอง หรือที่ตัวเองเป็น Control By / ผู้แนะนำ (modules/crm/scope.js) */
+const fs = require('fs');
+const path = require('path');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad } = require('../../routes/util');
 const { scopeOf, MY_CUST, SK } = require('../crm/scope');
@@ -17,8 +19,17 @@ const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
 /* เงื่อนไขขอบเขตบนวิว (alias j) */
 const SCOPE = `(@Me IS NULL OR j.CustomerID IN ${MY_CUST} OR ${SK('j.ControlBy')} = @Me OR ${SK('j.ReferSaleName')} = @Me)`;
 
+/* ช่างที่ไม่มีบทบาทอื่น เห็นเฉพาะใบที่ชื่อช่างตรงกับชื่อตัวเอง */
+function techOnly(req) {
+  const roles = (req.user && req.user.roles) || [];
+  const broad = ['STAFF', 'ADMIN', 'ACCOUNT', 'SALE', 'SALES_MGR', 'GM', 'MD'];
+  return roles.includes('TECH') && !roles.some(r => broad.includes(r));
+}
 async function request(req) {
-  return (await pool()).request().input('Me', sql.NVarChar(100), scopeOf(req).me);
+  const tech = techOnly(req) ? userOf(req) : null;
+  return (await pool()).request()
+    .input('Me', sql.NVarChar(100), scopeOf(req).me)
+    .input('TechMe', sql.NVarChar(100), tech);
 }
 
 const SELECT = `
@@ -27,12 +38,14 @@ const SELECT = `
          j.Stage, j.RecStage, j.IsOpen, j.Approved, j.Note, j.Tech, j.UpdatedBy, UpdatedAt = CONVERT(CHAR(19), j.UpdatedAt, 120),
          j.StageDays, j.StageLimit, j.IsLate, j.ReturnLate, ReturnDue = CONVERT(CHAR(10), j.ReturnDue, 23),
          Received = CONVERT(CHAR(10), j.ReceivedDate, 23), Back = CONVERT(CHAR(10), j.BackDate, 23), j.TatDays,
-         j.SerialNo, j.CalID, j.Model, j.SendCost, j.PartCost, j.ActualCost, j.HasActual, j.ActualGP,
+         j.SerialNo, j.CalID, j.Model, j.SendCost, j.PartCost, j.LaborCost, j.LaborHours, j.ActualCost, j.HasActual, j.ActualGP,
          OnSite = CONVERT(CHAR(10), j.OnSiteDate, 23), OnArea = j.OnSiteArea,
-         j.RepeatOf, RepeatBack = CONVERT(CHAR(10), j.RepeatBack, 23)
+         j.RepeatOf, RepeatBack = CONVERT(CHAR(10), j.RepeatBack, 23), j.OpenSend,
+         j.Symptom, j.Accessories, j.ConditionNote, j.PhotoNote, j.PhotoFile, j.SenderName, j.SignFile,
+         j.FoundNote, j.WarrantyMode, j.WarrantyReason, j.QuoteKind, j.CalQuote
   FROM dbo.v_Qt_RepairJob j
   JOIN dbo.Qt_Status s ON s.QStatus = j.QStatus
-  WHERE ${SCOPE}`;
+  WHERE ${SCOPE} AND (@TechMe IS NULL OR ${SK('j.Tech')} = ${SK('@TechMe')})`;
 
 function mapRow(r) {
   const onSite = d(r.OnSite);
@@ -46,8 +59,12 @@ function mapRow(r) {
     late: !!r.IsLate, returnDue: d(r.ReturnDue), returnLate: !!r.ReturnLate,
     received: d(r.Received), back: d(r.Back), tat: r.TatDays == null ? null : n(r.TatDays),
     serial: t(r.SerialNo), calid: t(r.CalID), model: t(r.Model),
-    sendCost: m2(r.SendCost), partCost: m2(r.PartCost), actualCost: m2(r.ActualCost), hasActual: !!r.HasActual, actualGP: m2(r.ActualGP),
-    repeatOf: t(r.RepeatOf), repeatBack: d(r.RepeatBack),
+    sendCost: m2(r.SendCost), partCost: m2(r.PartCost), laborCost: m2(r.LaborCost), hours: r.LaborHours == null ? null : n(r.LaborHours),
+    actualCost: m2(r.ActualCost), hasActual: !!r.HasActual, actualGP: m2(r.ActualGP),
+    repeatOf: t(r.RepeatOf), repeatBack: d(r.RepeatBack), openSend: !!r.OpenSend,
+    symptom: t(r.Symptom), accessories: t(r.Accessories), condition: t(r.ConditionNote), photoNote: t(r.PhotoNote),
+    photo: t(r.PhotoFile), sender: t(r.SenderName), sign: t(r.SignFile), found: t(r.FoundNote),
+    warranty: t(r.WarrantyMode), warrantyReason: t(r.WarrantyReason), quoteKind: t(r.QuoteKind), calQuote: t(r.CalQuote),
     onsite: onSite || onArea ? { date: onSite || '', area: onArea || '' } : null,
   };
 }
@@ -59,7 +76,12 @@ async function query(req, where, no) {
   return q.recordset.map(mapRow);
 }
 
-function snapshot(req) { return query(req, ''); }
+/* ใบที่ปิดแล้วเก่ากว่า 18 เดือนไม่ส่งในรายการรวม เปิดใบเดี่ยวด้วยเลขยังได้ */
+function snapshot(req) {
+  return query(req, ` AND (j.IsOpen = 1
+    OR j.BackDate >= DATEADD(MONTH, -18, CAST(GETDATE() AS DATE))
+    OR (j.BackDate IS NULL AND j.InquiryDate >= DATEADD(MONTH, -18, CAST(GETDATE() AS DATE))))`);
+}
 function one(req, no) { return query(req, ' AND j.QNNo = @No', no).then(rows => rows[0] || null); }
 
 async function setting() {
@@ -67,6 +89,7 @@ async function setting() {
   return {
     RECV: n(r.RecvDays), CHECK: n(r.CheckDays), QUOTE: n(r.QuoteDays), FIX: n(r.FixDays), PART: n(r.PartDays),
     DONE: n(r.DoneDays), BACK: n(r.BillDays), warranty: n(r.WarrantyDays),
+    laborRate: n(r.LaborRate), storageFee: n(r.StorageFee),
   };
 }
 
@@ -89,7 +112,17 @@ async function setStage(req) {
     .input('SerialNo', sql.NVarChar(60), str(b.serial, 60))
     .input('CalID', sql.NVarChar(30), str(b.calid, 30))
     .input('Model', sql.NVarChar(120), str(b.model, 120))
-    .input('ReturnDue', sql.Date, date(b.returnDue, 'วันนัดส่งคืน'));
+    .input('ReturnDue', sql.Date, date(b.returnDue, 'วันนัดส่งคืน'))
+    .input('ReceivedDate', sql.Date, date(b.received, 'วันรับเครื่อง'))
+    .input('SetIntake', sql.Bit, ['symptom', 'accessories', 'condition', 'photoNote', 'sender'].some(k => has(b, k)) ? 1 : 0)
+    .input('Symptom', sql.NVarChar(400), str(b.symptom, 400))
+    .input('Accessories', sql.NVarChar(400), str(b.accessories, 400))
+    .input('ConditionNote', sql.NVarChar(200), str(b.condition, 200))
+    .input('PhotoNote', sql.NVarChar(400), str(b.photoNote, 400))
+    .input('SenderName', sql.NVarChar(100), str(b.sender, 100))
+    .input('SetWarranty', sql.Bit, has(b, 'warranty') ? 1 : 0)
+    .input('WarrantyMode', sql.Char(1), str(b.warranty, 1))
+    .input('WarrantyReason', sql.NVarChar(200), str(b.warrantyReason, 200));
   await q.execute('dbo.sp_Qt_SetRepairStage');
 }
 
@@ -108,22 +141,23 @@ async function stageLogs(req) {
   }));
 }
 
-async function sends(req) {
-  const q = await (await request(req)).query(`
+async function sends(req, no) {
+  const q = await (await request(req)).input('No', sql.NVarChar(30), no || null).query(`
     SET NOCOUNT ON;
     SELECT s.SendId, s.QNNo, j.CustomerName, s.SupplierCode, p.SupplierName,
            Sent = CONVERT(CHAR(10), s.SentDate, 23), s.Status, s.Note, s.Cost,
            Rec = CONVERT(CHAR(10), s.ReceivedDate, 23),
-           Days = DATEDIFF(DAY, s.SentDate, ISNULL(s.ReceivedDate, CAST(GETDATE() AS DATE)))
+           Days = DATEDIFF(DAY, s.SentDate, ISNULL(s.ReceivedDate, CAST(GETDATE() AS DATE))), s.PoNo
     FROM dbo.Qt_RepairSend s
     JOIN dbo.v_Qt_RepairJob j ON j.QNNo = s.QNNo
     JOIN dbo.Pd_Supplier p ON p.SupplierCode = s.SupplierCode
-    WHERE ${SCOPE}
+    WHERE ${SCOPE} AND (@TechMe IS NULL OR ${SK('j.Tech')} = ${SK('@TechMe')})
+      AND (@No IS NULL OR s.QNNo = @No)
     ORDER BY s.SendId DESC;`);
   return q.recordset.map(r => ({
     id: r.SendId, no: t(r.QNNo), cust: t(r.CustomerName), supplier: t(r.SupplierCode), supplierName: t(r.SupplierName),
     sent: d(r.Sent), st: t(r.Status), note: t(r.Note) || '', received: d(r.Rec), days: n(r.Days),
-    cost: r.Cost == null ? null : m2(r.Cost),
+    cost: r.Cost == null ? null : m2(r.Cost), po: t(r.PoNo),
   }));
 }
 
@@ -138,6 +172,7 @@ async function saveSend(req) {
     .input('Note', sql.NVarChar(400), str(b.note, 400))
     .input('UserName', sql.NVarChar(100), userOf(req))
     .input('Cost', sql.Decimal(18, 2), num(b.cost, 'ค่าซ่อม', 0))
+    .input('PoNo', sql.VarChar(20), str(b.po, 20))
     .output('SendId', sql.Int)
     .execute('dbo.sp_Qt_SaveRepairSend');
   return out.output.SendId;
@@ -166,12 +201,12 @@ async function costs(req, no) {
   if (!job) return null;
   const q = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
     SET NOCOUNT ON;
-    SELECT PartId, Description, Qty, UnitCost, CreatedBy, At = CONVERT(CHAR(10), CreatedAt, 23)
-    FROM dbo.Qt_RepairPart WHERE QNNo = @No ORDER BY PartId;`);
+    SELECT PartId, Description, Qty, UnitCost, CreatedBy, At = CONVERT(CHAR(10), CreatedAt, 23), ProductId, VoidReason
+    FROM dbo.Qt_RepairPart WHERE QNNo = @No AND VoidAt IS NULL ORDER BY PartId;`);
   return {
     job,
-    parts: q.recordset.map(r => ({ id: r.PartId, desc: t(r.Description), qty: n(r.Qty), unit: m2(r.UnitCost), amount: m2(n(r.Qty) * n(r.UnitCost)), by: t(r.CreatedBy), at: d(r.At) })),
-    sends: (await sends(req)).filter(s => s.no === no),
+    parts: q.recordset.map(r => ({ id: r.PartId, desc: t(r.Description), qty: n(r.Qty), unit: m2(r.UnitCost), amount: m2(n(r.Qty) * n(r.UnitCost)), by: t(r.CreatedBy), at: d(r.At), product: r.ProductId || null })),
+    sends: await sends(req, no),
   };
 }
 async function savePart(req) {
@@ -180,15 +215,21 @@ async function savePart(req) {
     .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
     .input('Description', sql.NVarChar(200), str(b.desc, 200))
     .input('Qty', sql.Decimal(12, 2), num(b.qty, 'จำนวน', 0))
-    .input('UnitCost', sql.Decimal(18, 2), num(b.unit, 'ราคาต่อหน่วย'))
+    .input('UnitCost', sql.Decimal(18, 2), num(b.unit, 'ราคาต่อหน่วย', 0))
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('ProductId', sql.Int, b.product ? Number(b.product) : null)
     .output('PartId', sql.Int)
     .execute('dbo.sp_Qt_SaveRepairPart');
   return out.output.PartId;
 }
 async function deletePart(req) {
-  const id = Number(req.body && req.body.id) || bad('ไม่พบรายการอะไหล่');
-  await (await pool()).request().input('PartId', sql.Int, id).execute('dbo.sp_Qt_DeleteRepairPart');
+  const b = req.body || {};
+  const id = Number(b.id) || bad('ไม่พบรายการอะไหล่');
+  await (await pool()).request()
+    .input('PartId', sql.Int, id)
+    .input('Reason', sql.NVarChar(200), str(b.reason, 200))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_DeleteRepairPart');
 }
 
 /* รายงานเวลาซ่อม : ใบที่ส่งคืนแล้วใน 12 เดือน รายเดือน (ตามวันส่งคืน) และรายช่าง */
@@ -207,15 +248,131 @@ async function report(req) {
            AvgTat = AVG(CASE WHEN j.BackDate >= @from THEN CAST(j.TatDays AS DECIMAL(9,1)) END),
            OpenN = SUM(CASE WHEN j.IsOpen = 1 AND j.RecStage IS NOT NULL THEN 1 ELSE 0 END),
            LateN = SUM(CASE WHEN j.IsOpen = 1 AND j.IsLate = 1 THEN 1 ELSE 0 END),
-           Repeat = SUM(CASE WHEN j.BackDate >= @from AND j.RepeatOf IS NOT NULL THEN 1 ELSE 0 END)
+           Repeat = SUM(CASE WHEN j.BackDate >= @from AND j.RepeatOf IS NOT NULL THEN 1 ELSE 0 END),
+           Free = SUM(CASE WHEN j.BackDate >= @from AND j.WarrantyMode = 'F' THEN 1 ELSE 0 END),
+           Charge = SUM(CASE WHEN j.BackDate >= @from AND j.WarrantyMode = 'C' THEN 1 ELSE 0 END)
     FROM dbo.v_Qt_RepairJob j
     WHERE ${SCOPE} AND j.RecStage IS NOT NULL
     GROUP BY ISNULL(j.Tech, N'(ไม่ระบุ)') ORDER BY Done DESC, Tech;`);
   const r1 = v => v == null ? null : Math.round(Number(v) * 10) / 10;
   return {
     months: q.recordsets[0].map(r => ({ month: t(r.Month), n: n(r.n), avgTat: r1(r.AvgTat), maxTat: n(r.MaxTat), repeat: n(r.Repeat), sales: m2(r.Sales), cost: m2(r.Cost) })),
-    techs: q.recordsets[1].map(r => ({ tech: t(r.Tech), done: n(r.Done), avgTat: r1(r.AvgTat), open: n(r.OpenN), late: n(r.LateN), repeat: n(r.Repeat) })),
+    techs: q.recordsets[1].map(r => ({ tech: t(r.Tech), done: n(r.Done), avgTat: r1(r.AvgTat), open: n(r.OpenN), late: n(r.LateN), repeat: n(r.Repeat), free: n(r.Free), charge: n(r.Charge) })),
   };
 }
 
-module.exports = { STAGES, snapshot, one, setting, setStage, mapRow, stageLogs, sends, saveSend, setSend, costs, savePart, deletePart, report };
+async function saveHours(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('Hours', sql.Decimal(8, 2), num(b.hours, 'ชั่วโมง'))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_SaveRepairHours');
+}
+async function assess(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('Kind', sql.VarChar(10), str(b.kind, 10) || bad('กรุณาเลือกประเภทราคา'))
+    .input('Found', sql.NVarChar(400), str(b.found, 400))
+    .input('Labor', sql.Decimal(18, 2), num(b.labor, 'ค่าแรง', 0))
+    .input('Fee', sql.Decimal(18, 2), num(b.fee, 'ค่าบริการ', 0))
+    .input('WarrantyMode', sql.Char(1), str(b.warranty, 1))
+    .input('WarrantyReason', sql.NVarChar(200), str(b.warrantyReason, 200))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_RepairAssess');
+}
+async function storageFee(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_AddStorageFee');
+}
+async function techs() {
+  const q = await (await pool()).request().query(`
+    SELECT u.DisplayName FROM dbo.Sys_User u
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.RoleCode = 'TECH' AND r.IsActive = 1
+    WHERE u.IsActive = 1 ORDER BY u.DisplayName`);
+  return q.recordset.map(r => t(r.DisplayName));
+}
+async function products() {
+  const q = await (await pool()).request().query(`
+    SELECT TOP (300) ProductId, Sku, ProductName, OnHand, AvgCost
+    FROM dbo.Pd_Product WHERE Active = 1 AND Sku <> 'SVC-REPAIR' ORDER BY Sku`);
+  return q.recordset.map(r => ({ id: r.ProductId, sku: t(r.Sku), name: t(r.ProductName), onHand: n(r.OnHand), cost: m2(r.AvgCost) }));
+}
+async function instrument(req, no) {
+  const job = await one(req, no);
+  if (!job) return null;
+  const q = await (await pool()).request()
+    .input('C', sql.NVarChar(20), job.cid)
+    .input('S', sql.NVarChar(60), job.serial)
+    .input('I', sql.NVarChar(30), job.calid)
+    .query(`
+      SELECT TOP (5) i.CalID, i.OrderNo, i.Description, i.Model, i.SerialNo,
+             Received = CONVERT(CHAR(10), i.ReceiveDate, 23), i.CertNo
+      FROM dbo.v_CL_Instrument i
+      WHERE i.CustomerID = @C
+        AND ((@S IS NOT NULL AND i.SerialNo = @S) OR (@I IS NOT NULL AND i.CalID = @I))
+      ORDER BY i.ReceiveDate DESC`);
+  return { job, rows: q.recordset.map(r => ({ calid: t(r.CalID), order: t(r.OrderNo), desc: t(r.Description), model: t(r.Model), serial: t(r.SerialNo), received: d(r.Received), cert: t(r.CertNo) })) };
+}
+async function openCalQuote(req) {
+  const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  const job = await one(req, no);
+  if (!job) bad('ไม่พบใบซ่อม');
+  if (!['DONE', 'BACK', 'BILL'].includes(job.shop)) bad('เปิดใบสอบเทียบต่อได้เมื่อซ่อมเสร็จแล้ว');
+  if (job.calQuote) return job.calQuote;
+  const out = await (await pool()).request()
+    .output('QNNo', sql.NVarChar(30), null)
+    .input('CustomerID', sql.NVarChar(20), job.cid)
+    .input('CustomerName', sql.NVarChar(255), job.cust)
+    .input('QuotationType', sql.NVarChar(30), 'Calibration')
+    .input('Subject', sql.NVarChar(255), 'สอบเทียบต่อจากซ่อม ' + no)
+    .input('QuoPrice', sql.Decimal(18, 2), 0)
+    .input('ControlBy', sql.NVarChar(100), job.sale)
+    .input('Remarks', sql.NVarChar(1000), 'เปิดจากใบซ่อม ' + no + (job.serial ? ' S/N ' + job.serial : ''))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_Save');
+  const cal = out.output.QNNo;
+  await (await pool()).request().input('No', sql.NVarChar(30), no).input('Cal', sql.NVarChar(30), cal)
+    .query('UPDATE dbo.Qt_RepairStage SET CalQuote = @Cal WHERE QNNo = @No');
+  return cal;
+}
+
+const photoDir = path.join(__dirname, '..', '..', 'data', 'repair-photos');
+function photoName(no, kind, ext) {
+  return String(no).replace(/[^\w.-]/g, '_') + '-' + kind + '.' + ext;
+}
+async function savePhoto(req) {
+  const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  const job = await one(req, no);
+  if (!job) bad('ไม่พบใบซ่อม');
+  const kind = b.kind === 'sign' ? 'sign' : 'photo';
+  const m = String(b.data || '').match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) bad('ไฟล์ต้องเป็นรูปภาพ');
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 500000) bad('รูปต้องไม่เกิน 500KB');
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const name = photoName(no, kind, ext);
+  await fs.promises.mkdir(photoDir, { recursive: true });
+  await fs.promises.writeFile(path.join(photoDir, name), buf);
+  const col = kind === 'sign' ? 'SignFile' : 'PhotoFile';
+  await (await pool()).request().input('No', sql.NVarChar(30), no).input('F', sql.NVarChar(80), name)
+    .query(`UPDATE dbo.Qt_RepairStage SET ${col} = @F WHERE QNNo = @No`);
+  return name;
+}
+function photoPath(name) {
+  const base = path.basename(String(name || ''));
+  if (!base || base !== name) return null;
+  const full = path.join(photoDir, base);
+  return fs.existsSync(full) ? full : null;
+}
+
+module.exports = {
+  STAGES, snapshot, one, setting, setStage, mapRow, stageLogs, sends, saveSend, setSend, costs, savePart, deletePart, report,
+  saveHours, assess, storageFee, techs, products, instrument, openCalQuote, savePhoto, photoPath,
+};

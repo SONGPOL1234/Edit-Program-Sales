@@ -3,11 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quotation List</title>
+<title>รายการใบเสนอราคา</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <style>
 .quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.moremenu{position:relative}
+.moremenu>summary{list-style:none;cursor:pointer}
+.moremenu>summary::-webkit-details-marker{display:none}
+.morepop{position:absolute;z-index:5;display:flex;flex-direction:column;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:240px;margin-top:4px}
 .kpi{cursor:pointer}
 .gridwrap{max-height:calc(100vh - 140px);margin-bottom:0}
 .grid td.cn{white-space:normal;min-width:220px;max-width:340px}
@@ -32,29 +36,34 @@
 </head>
 <body>
 <header>
-  <h1>Quotation List</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation-calibration/">Calibration</a> · <a href="../status/">Status</a></span>
+  <h1>รายการใบเสนอราคา</h1>
+  <span class="nav">ระบบขาย · <a href="../sales/">ภาพรวมขาย</a> · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation-calibration/">เขียนใบ</a> · <a href="../status/">สถานะงาน</a></span>
   <span class="asof" id="asof"></span>
-  <label>ผู้ใช้งาน <select id="uSel"></select></label>
 </header>
 <main>
   <section class="panel">
     <div class="filters">
-      <div><label>Customer ID</label><input type="text" id="fCid" placeholder="เช่น CUS00123 (คั่นหลายรหัสด้วย ,)" list="cidList"><datalist id="cidList"></datalist></div>
-      <div style="grid-column:span 2"><label>ชื่อลูกค้า</label><input type="text" id="fCust" placeholder="พิมพ์ชื่อบางส่วน" list="custList"><datalist id="custList"></datalist></div>
-      <div><label>ปี (ตามเลข QN)</label><select id="fYear"></select></div>
-      <div><label>Quotation No.</label><input type="text" id="fQn" placeholder="เช่น QN00123"></div>
-      <div><label>PO No.</label><input type="text" id="fPo"></div>
-      <div><label>RN / Cal. ID / Serial / Cert</label><input type="text" id="fText" placeholder="เช่น RN00133 หรือ PCAL1804"></div>
-      <div><label>Model</label><input type="text" id="fModel" placeholder="เช่น 34401A"></div>
-      <div><label>Manuf.</label><input type="text" id="fManuf" placeholder="เช่น Agilent"></div>
-      <div><label>Control By</label><select id="fSale"><option value="">ทุกคน</option></select></div>
-      <div><label>Type</label><select id="fType"><option value="">ทุกประเภท</option></select></div>
-      <div><label>เดือน Invoice (Inv.)</label><input type="month" id="fInv"></div>
-      <div><label>ที่มา</label><select id="fSrc"><option value="">ทั้งหมด</option><option value="R">สร้างจาก Recall</option><option value="M">สร้างเอง</option></select></div>
-      <div><label>วันที่ส่งใบเสนอราคา ตั้งแต่</label><input type="date" id="fFrom"></div>
+      <div style="grid-column:span 2"><label>ค้นหา</label><input type="text" id="fFind" placeholder="เลขที่ใบ ลูกค้า PO RN Cal. ID Serial"></div>
+      <div><label>Sale</label><select id="fSale"><option value="">ทุกคน</option></select></div>
+      <div><label>ส่งตั้งแต่</label><input type="date" id="fFrom"></div>
       <div><label>ถึง</label><input type="date" id="fTo"></div>
     </div>
+    <details class="filters-more">
+      <summary class="btn" style="margin-top:8px">ตัวกรองเพิ่ม</summary>
+      <div class="filters" style="margin-top:8px">
+        <div><label>รหัสลูกค้า</label><input type="text" id="fCid" placeholder="เช่น CUS00123 (คั่นหลายรหัสด้วย ,)" list="cidList"><datalist id="cidList"></datalist></div>
+        <div style="grid-column:span 2"><label>ชื่อลูกค้า</label><input type="text" id="fCust" placeholder="พิมพ์ชื่อบางส่วน" list="custList"><datalist id="custList"></datalist></div>
+        <div><label>ปี (ตามเลขใบ)</label><select id="fYear"></select></div>
+        <div><label>เลขที่ใบ</label><input type="text" id="fQn" placeholder="เช่น QN00123"></div>
+        <div><label>เลข PO</label><input type="text" id="fPo"></div>
+        <div><label>RN / Cal. ID / Serial / Cert</label><input type="text" id="fText" placeholder="เช่น RN00133 หรือ PCAL1804"></div>
+        <div><label>รุ่น</label><input type="text" id="fModel" placeholder="เช่น 34401A"></div>
+        <div><label>ผู้ผลิต</label><input type="text" id="fManuf" placeholder="เช่น Agilent"></div>
+        <div><label>ประเภท</label><select id="fType"><option value="">ทุกประเภท</option></select></div>
+        <div><label>เดือนวางบิล</label><input type="month" id="fInv"></div>
+        <div><label>ที่มา</label><select id="fSrc"><option value="">ทั้งหมด</option><option value="R">สร้างจาก Recall</option><option value="M">สร้างเอง</option></select></div>
+      </div>
+    </details>
     <div style="margin-top:10px"><span class="flabel">สถานะ</span><div class="chk" id="fStatus"></div></div>
     <div class="quick" id="quick"></div>
   </section>
@@ -62,16 +71,21 @@
   <section class="kpis" id="kpis"></section>
 
   <div class="toolbar">
-    <button class="btn primary" id="bAdd">＋ เพิ่มใบเสนอราคา</button>
-    <button class="btn vio" id="bRecall">⤵ สร้างจากงาน Recall</button>
-    <button class="btn" id="bImport" title="สร้างใบเสนอราคาจริงจากใบร่างที่ Sale ออกไว้ในหน้า Calibration Recall">นำเข้าร่างจากหน้า Recall (<span id="impN">0</span>)</button>
-    <button class="btn danger" id="bExpire" title="ปิดใบรอ PO ที่หมดอายุยืนราคาแล้ว (ในตัวกรองปัจจุบัน) เป็นไม่ได้งาน เหตุผล หมดอายุยืนราคา">ปิดใบหมดอายุ (<span id="expN">0</span>)</button>
-    <button class="btn" id="bMail">ตัวอย่างอีเมลแจ้งเตือน Sale</button>
-    <button class="btn" id="bForm">ตั้งค่าแบบฟอร์มใบเสนอราคา</button>
+    <button class="btn primary" id="bAdd">+ เพิ่มใบเสนอราคา</button>
+    <details class="moremenu">
+      <summary class="btn">งาน Recall</summary>
+      <div class="morepop">
+        <button class="btn" id="bRecall">สร้างจากงาน Recall</button>
+        <button class="btn" id="bImport" title="สร้างใบเสนอราคาจริงจากใบร่างที่ Sale ออกไว้ในหน้า Recall">นำเข้าร่าง (<span id="impN">0</span>)</button>
+      </div>
+    </details>
+    <button class="btn danger" id="bExpire" title="ปิดใบรอ PO ที่หมดอายุยืนราคาแล้ว (ในตัวกรองปัจจุบัน) เป็นไม่ได้งาน">ปิดใบหมดอายุ (<span id="expN">0</span>)</button>
+    <button class="btn" id="bMail">ตัวอย่างอีเมลแจ้ง Sale</button>
+    <button class="btn" id="bForm" data-roles="SALES_MGR GM MD ADMIN">ตั้งค่าแบบฟอร์ม</button>
     <span class="sp"></span>
     <span class="count" id="count"></span>
-    <button class="btn" id="bInst" title="แทนหน้า Instrument Detail">📋 รายการเครื่องตามรุ่น</button>
-    <button class="btn" id="bExport">Export Excel (CSV)</button>
+    <button class="btn" id="bInst" title="รายการเครื่องตามรุ่น">รายการเครื่องตามรุ่น</button>
+    <button class="btn" id="bExport">ส่งออก Excel</button>
     <button class="btn" id="bPdf">พิมพ์ / PDF</button>
   </div>
 
@@ -85,7 +99,7 @@
 
   <div class="note">
     ข้อมูลจากฐานระบบขาย (ตาราง Qt_Quotation / Qt_QuotationItem และ view ของ Recall) ทุกการบันทึกผ่าน stored procedure และโหลดข้อมูลใหม่ทันที<br>
-    ใบที่มาจากโปรแกรมเดิม (CalLAB) ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน · สถานะ "ได้ PO บางรายการ" และ "ออก Invoice ครบ" คำนวณจากสถานะรายบรรทัด (แก้ในหน้า Quotation Calibration แท็บ Status)<br>
+    ใบที่มาจากโปรแกรมเดิม (CalLAB) ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน · สถานะ "ได้ PO บางรายการ" และ "ออก Invoice ครบ" คำนวณจากสถานะรายบรรทัด (แก้ในหน้าเขียนใบเสนอราคา แท็บสถานะ)<br>
     Sale ที่เข้าระบบเห็นเฉพาะใบของตัวเอง ผู้จัดการ บัญชี และผู้ดูแลเห็นทุกใบ ชื่อ Sale ที่เว้นวรรคไม่ตรงกับใบเก่ายังนับเป็นคนเดียวกัน<br>
     เปิดหน้านี้พร้อมตัวกรองได้ด้วย URL เช่น <code>/quotation/#cid=CUS00966</code> · <code>#qn=QN00002/26</code> · <code>#calid=PCAL180426</code>
   </div>
@@ -93,6 +107,7 @@
 <div id="printArea"></div>
 <div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
 
+<script src="../shared/api.js"></script>
 <script src="../shared/pcal.js"></script>
 <script src="app.js"></script>
 </body>

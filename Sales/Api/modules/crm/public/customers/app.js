@@ -41,7 +41,7 @@ const lv = ListView($("list"), {
     { k: "limit", t: "วงเงิน", type: "money" }, { k: "late", t: "เครื่องเลยกำหนด", type: "num", html: x => x.late ? `<span class="badge t-danger">${x.late}</span>` : "" },
   ],
   title: "ลูกค้า", unit: "ราย", sum: "openAmt", sumText: "มูลค่าที่เปิด", csvName: "Customers_360", sort: { k: "name" },
-  actions: [{ t: "ทะเบียนลูกค้า", on: () => { location.href = "master.html"; } }, { t: "+ ลูกค้าใหม่", cls: "primary", on: () => { location.href = "master.html#new"; } }],
+  actions: [{ t: "+ ลูกค้าใหม่", cls: "primary", on: () => { location.href = "master.html#new"; } }],
   onRow: x => open(x.cid),
   rows,
 });
@@ -52,7 +52,8 @@ async function open(cid) {
   if (!res.ok) { alert(j.error || "โหลดไม่ได้"); return; }
   const c = j.customer;
   $("dTitle").innerHTML = `<span class="cid">${esc(c.cid)}</span> ${esc(c.name)}`;
-  $("dEdit").href = "master.html#cid=" + encodeURIComponent(c.cid);
+  /* บันทึกการติดต่อ (โทร เยี่ยม อีเมล …) : บันทึกแล้วไทม์ไลน์โหลดใหม่ */
+  $("dAct").onclick = () => window.ActivityLog.open(c.cid, { onSaved: () => timeline(c.cid) });
   if (!$("dlg").classList.contains("show")) dlg.open();
   const qb = v => ListView.qst(v);
   const tbl = (head, rowsHtml, empty) => `<div class="subwrap"><table class="sub"><thead><tr>${head.map(h => `<th${h[0] === ">" ? ' class="r"' : ""}>${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${head.length}" class="note">${esc(empty || "ไม่มี")}</td></tr>`}</tbody></table></div>`;
@@ -63,7 +64,7 @@ async function open(cid) {
     ? `<b>เปลี่ยนเป็นนิติบุคคลใหม่</b> ${link(s.into, s.intoName)} มีผล ${esc(ListView.date(s.eff))} · ออกใบใหม่ที่รหัสใหม่`
     : `<b>รับช่วงจาก</b> ${link(s.from, s.fromName)} มีผล ${esc(ListView.date(s.eff))} · ${s.debt === "KEEP" ? "หนี้ค้างคงไว้ที่รหัสเดิม นับรวมวงเงินรหัสนี้" : "หนี้ค้างโอนมาที่รหัสนี้"}`).join("<br>");
   const TABS = [["sum", "ภาพรวม"], ["qn", `ใบเสนอราคา (${j.quotes.length})`], ["inv", `ใบแจ้งหนี้ (${j.invoices.length})`], ["buy", `สินค้า / อบรม / ซ่อม${(j.repairs || []).some(x => x.repeatOf) ? " ⚠" : ""}`],
-    ["ins", `เครื่องเลยกำหนด (${(j.instruments || []).length})`], ["tl", "ไทม์ไลน์"]];
+    ["ins", `เครื่องเลยกำหนด (${(j.instruments || []).length})`], ["tl", "ไทม์ไลน์"], ["reg", "ทะเบียน"]];
   $("detail").innerHTML = `
     ${succ ? `<div class="hint">${succ}</div>` : ""}
     <div id="dk"></div>
@@ -79,7 +80,7 @@ async function open(cid) {
       </div><div>
         <h3>ผู้ดูแล</h3>${ownerBox(c)}
         <h3>สถานะลูกค้า</h3>${statusBox(c)}
-        <h3>ความพึงพอใจล่าสุด</h3><p>${j.csat ? `${esc(j.csat.date)} · <b>${j.csat.score}/5</b> ${esc(j.csat.comment)}` : `<span class="note">ยังไม่มี</span>`}</p>
+        <h3>ความพึงพอใจล่าสุด</h3><p>${j.csat ? `${esc(window.fmtDate(j.csat.date))} · <b>${j.csat.score}/5</b> ${esc(j.csat.comment)}` : `<span class="note">ยังไม่มี</span>`}</p>
         <h3>ข้อร้องเรียนที่ยังเปิด</h3>${tbl(["หมวด", "สถานะ", "เรื่อง"], (j.complaints || []).map(x => `<tr><td>${esc(x.category)}</td><td><span class="badge t-warning">${esc(x.status)}</span></td><td>${esc(x.text)}</td></tr>`).join(""))}
       </div></div>
     </section>
@@ -90,7 +91,8 @@ async function open(cid) {
       <h3>อบรม <a class="btn sm" href="../training/?cid=${encodeURIComponent(cid)}#hist">ประวัติเต็ม</a></h3>${tbl(["ชื่อ", "หลักสูตร", "ใบประกาศ", "สถานะ"], (j.training || []).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.course)}</td><td>${esc(x.cert || "")}</td><td>${x.certStatus === "VALID" ? `<span class="badge t-success">ใช้ได้</span>` : x.certStatus === "SOON" ? `<span class="badge t-warning">ใกล้หมด</span>` : x.certStatus === "EXPIRED" ? `<span class="badge t-danger">หมดอายุ</span>` : `<span class="badge t-neutral">${esc(x.certStatus === "ABSENT" ? "ขาด" : x.certStatus === "FAIL" ? "ไม่ผ่าน" : "ยังไม่ได้รับ")}</span>`}</td></tr>`).join(""))}
       <h3>งานซ่อม <a class="btn sm" href="../repair/?cid=${encodeURIComponent(cid)}#req">เปิดหน้างานซ่อม</a></h3>${tbl(["QN", "เครื่อง", "สถานะงาน", "รับ / ส่งคืน", ">วัน"], (j.repairs || []).map(x => `<tr><td><a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a></td><td>${esc([x.model, x.serial && "S/N " + x.serial, x.calid].filter(Boolean).join(" · ") || x.subject || "")}${x.repeatOf ? ` <span class="badge t-danger">ซ่อมซ้ำในประกัน (${esc(x.repeatOf)})</span>` : ""}</td><td>${repairBadge(x)}</td><td>${esc(ListView.date(x.received) || "-")} → ${esc(ListView.date(x.back) || "-")}</td><td class="r">${x.tat == null ? "" : x.tat}</td></tr>`).join(""))}</section>
     <section data-p="ins" hidden>${tbl(["Cal. ID", "ครบกำหนด", "เครื่องมือ"], (j.instruments || []).map(x => `<tr><td><b>${esc(x.calid)}</b></td><td><span class="badge t-danger">${esc(x.due || "")}</span></td><td>${esc(x.desc || "")}</td></tr>`).join(""))}</section>
-    <section data-p="tl" hidden><div class="toolbar"><label style="margin:0">เรื่อง</label><select id="tlKind" style="width:auto"><option value="">ทุกเรื่อง</option>${Object.entries(TL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div><div id="tl" class="note">กำลังโหลด…</div></section>`;
+    <section data-p="tl" hidden><div class="toolbar"><label style="margin:0">เรื่อง</label><select id="tlKind" style="width:auto"><option value="">ทุกเรื่อง</option>${Object.entries(TL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div><div id="tl" class="note">กำลังโหลด…</div></section>
+    <section data-p="reg" hidden><iframe id="regFrame" title="ทะเบียนลูกค้า" style="width:100%;height:70vh;border:0;background:var(--card)"></iframe></section>`;
   ListView.kpis($("dk"), [
     { l: "สุขภาพ", v: c.score == null ? "-" : c.score, s: c.segment || "", tone: c.score != null && c.score < 60 ? "danger" : "success" },
     { l: "ใบที่เปิดอยู่", v: openQ.reduce((a, x) => a + (+x.amount || 0), 0), money: true, s: openQ.length + " ใบ", tone: "info" },
@@ -103,12 +105,17 @@ async function open(cid) {
     const b = e.target.closest("button[data-t]"); if (!b) return;
     $("dTabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
     $("detail").querySelectorAll("section[data-p]").forEach(x => { x.hidden = x.dataset.p !== b.dataset.t; });
+    if (b.dataset.t === "reg") {
+      const f = $("regFrame");
+      const src = "master.html?embed=1#cid=" + encodeURIComponent(cid);
+      if (f.dataset.cid !== cid) { f.dataset.cid = cid; f.src = src; }
+    }
   };
   timeline(cid);
   $("tlKind").onchange = () => timeline(cid);
   const b = $("bG2");
   if (b) b.onclick = async () => {
-    const res = await fetch("/api/crm/group-sale", { method: "POST", headers: { "Content-Type": "application/json", "X-User": encodeURIComponent(localStorage.getItem("quotation_user") || "") }, body: JSON.stringify({ cid, saleId: +$("g2").value }) });
+    const res = await fetch("/api/crm/group-sale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, saleId: +$("g2").value }) });
     const body = await res.json();
     if (!res.ok) { alert(body.error || "บันทึกไม่ได้"); return; }
     const row = rows.find(x => x.cid === cid);
@@ -119,7 +126,7 @@ async function open(cid) {
   const m = $("bMove");
   if (m) m.onclick = async () => {
     const saleId = +$("g2to").value;
-    const res = await fetch("/api/crm/transfer", { method: "POST", headers: { "Content-Type": "application/json", "X-User": encodeURIComponent(localStorage.getItem("quotation_user") || "") }, body: JSON.stringify({ cid, saleId, note: $("g2note").value }) });
+    const res = await fetch("/api/crm/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, saleId, note: $("g2note").value }) });
     const body = await res.json();
     if (!res.ok) { alert(body.error || "โอนไม่ได้"); return; }
     const row = rows.find(x => x.cid === cid);
@@ -133,14 +140,14 @@ async function open(cid) {
   if (st) st.onclick = async () => {
     const status = $("st").value;
     if (status === "ACTIVE" && !confirm("ระบบจะคำนวณสถานะลูกค้าทั้งทะเบียนตามงานล่าสุด")) return;
-    const res = await fetch("/api/crm/customer-status", { method: "POST", headers: { "Content-Type": "application/json", "X-User": encodeURIComponent(localStorage.getItem("quotation_user") || "") }, body: JSON.stringify({ cid, status, reason: $("stReason").value, note: "ตั้งจากหน้ารายละเอียดลูกค้า" }) });
+    const res = await fetch("/api/crm/customer-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, status, reason: $("stReason").value, note: "ตั้งจากหน้ารายละเอียดลูกค้า" }) });
     const body = await res.json();
     if (!res.ok) { alert(body.error || "บันทึกสถานะไม่ได้"); return; }
     open(cid);
   };
 }
 /* ไทม์ไลน์ : ทุกเหตุการณ์ของลูกค้าจาก /api/crm/timeline (ใหม่ไปเก่า) */
-const TL = { FOLLOWUP: "ติดตามใบเสนอราคา", QUOTE: "สถานะใบ", REVIEW: "ทบทวนสัญญา", APPROVAL: "อนุมัติ", DISCREPANCY: "ไม่ตรงกับสัญญา",
+const TL = { ACTIVITY: "บันทึกการติดต่อ", FOLLOWUP: "ติดตามใบเสนอราคา", QUOTE: "สถานะใบ", REVIEW: "ทบทวนสัญญา", APPROVAL: "อนุมัติ", DISCREPANCY: "ไม่ตรงกับสัญญา",
   RECALL: "Recall", CERT: "ส่งใบรับรอง", CSAT: "ความพึงพอใจ", COMPLAINT: "ข้อร้องเรียน", DEAL: "โอกาสขาย", COLLECT: "ทวงหนี้", PROFILE: "ชื่อ / ที่อยู่ / นิติบุคคล" };
 async function timeline(cid) {
   const box = $("tl");
@@ -153,12 +160,12 @@ async function timeline(cid) {
   const ref = x => /^QN/i.test(x.ref) ? `<a href="../quotation/#qn=${encodeURIComponent(x.ref)}">${esc(x.ref)}</a>` : esc(x.ref);
   box.classList.remove("note");
   box.innerHTML = j.rows.length ? `<table class="sub"><thead><tr><th>เมื่อ</th><th>เรื่อง</th><th>อ้างอิง</th><th>รายละเอียด</th><th>โดย</th></tr></thead><tbody>
-    ${j.rows.map(x => `<tr><td style="white-space:nowrap">${esc(x.at.endsWith("00:00") ? x.at.slice(0, 10) : x.at)}</td><td>${esc(x.title)}</td>
+    ${j.rows.map(x => `<tr><td style="white-space:nowrap">${esc(window.fmtDate(x.at))}</td><td>${esc(x.title)}</td>
       <td>${ref(x)}</td><td>${esc(x.detail)}</td><td>${esc(x.by)}</td></tr>`).join("")}</tbody></table>
     ${j.rows.length >= 100 ? `<p class="note">แสดง 100 เรื่องล่าสุด</p>` : ""}` : `<p class="note">ยังไม่มีเหตุการณ์</p>`;
 }
 async function move(cid, group, saleId, note, field) {
-  const res = await fetch("/api/crm/transfer", { method: "POST", headers: { "Content-Type": "application/json", "X-User": encodeURIComponent(localStorage.getItem("quotation_user") || "") }, body: JSON.stringify({ cid, saleId, note, group }) });
+  const res = await fetch("/api/crm/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid, saleId, note, group }) });
   const body = await res.json();
   if (!res.ok) { alert(body.error || "โอนไม่ได้"); return; }
   const people = group === "G1" ? sales1 : sales2;

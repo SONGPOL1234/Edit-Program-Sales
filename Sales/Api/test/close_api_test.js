@@ -6,9 +6,11 @@ const USER = 'API Test';
 const TITLE = 'สัญญาทดสอบปิดโมดูล';
 let pass = 0, fail = 0, cid = null, invoice = null;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra)); } };
-async function call(path, body) {
-  const r = await fetch(BASE + path, body === undefined ? { headers: { 'X-User': encodeURIComponent(USER) } } :
-    { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent(USER) }, body: JSON.stringify(body) });
+async function call(path, body, user = USER, roles) {
+  const headers = { 'X-User': encodeURIComponent(user) };
+  if (roles) headers['X-Roles'] = roles;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(BASE + path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
 }
 (async () => {
@@ -39,8 +41,12 @@ async function call(path, body) {
     ok(row && row.amount > 0, 'คำขอใช้ยอดตามใบ', row);
     const again = await call('/api/account/writeoff', { invoice, reason: 'ซ้ำ' });
     ok(again.status === 400, 'เสนอซ้ำใบเดิมไม่ได้', again.body);
-    const approved = await call('/api/account/writeoff-approve', { id: row.id });
-    ok(approved.status === 200, 'อนุมัติคำขอตัดหนี้', approved.body);
+    const self = await call('/api/account/writeoff-approve', { id: row.id });
+    ok(self.status === 400, 'ผู้ขออนุมัติเองไม่ได้', self.body);
+    const acct = await call('/api/account/writeoff-approve', { id: row.id }, 'บัญชีทดสอบ', 'ACCOUNT');
+    ok(acct.status === 403, 'บัญชีอนุมัติตัดหนี้ไม่ได้', acct.body);
+    const approved = await call('/api/account/writeoff-approve', { id: row.id }, 'ผู้จัดการทดสอบ', 'SALES_MGR');
+    ok(approved.status === 200, 'ผู้จัดการอนุมัติคำขอของคนอื่นได้', approved.body);
     const after = await call('/api/account/writeoff');
     ok((after.body.rows || []).some(x => x.id === row.id && x.status === 'A' && x.approved), 'สถานะเป็นอนุมัติแล้ว', after.body.rows);
     const cancel = await call('/api/account/writeoff-cancel', { id: row.id });

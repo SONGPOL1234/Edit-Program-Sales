@@ -13,6 +13,11 @@ async function api(path, body) {
   return j;
 }
 await window.authReady;
+const embed = new URLSearchParams(location.search).get("embed") === "1";
+if (embed) {
+  const head = document.querySelector("header"); if (head) head.hidden = true;
+  document.querySelectorAll("main > .utabs, #tList, #tReview").forEach(el => { el.hidden = true; });
+}
 const L = await api("lookups");
 const TYPE = Object.fromEntries(L.types.map(t => [t.code, t.text]));
 $("f_type").innerHTML = L.types.map(t => `<option value="${t.code}">${esc(t.text)}</option>`).join("");
@@ -205,7 +210,7 @@ async function open(cid) {
   history.replaceState(null, "", "#cid=" + encodeURIComponent(cur.cid));
   $("eTitle").textContent = `${cur.cid} · ${cur.name}`;
   $("eBadges").innerHTML = `<span class="badge t-${cur.source === "NEW" ? "info" : "neutral"}">${SRC[cur.source]}</span> ${cur.status ? `<span class="badge t-neutral">${esc(cur.status)}</span>` : ""}`;
-  $("l360").style.display = ""; $("l360").href = "./#cid=" + encodeURIComponent(cur.cid);
+  $("l360").style.display = embed ? "none" : ""; $("l360").href = "./#cid=" + encodeURIComponent(cur.cid);
   FIELDS.forEach(k => setVal(k, cur[k]));
   lockFields(g.locked);
   $("eLock").style.display = cur.source === "CALLAB" ? "" : "none";
@@ -215,8 +220,8 @@ async function open(cid) {
   $("dup").style.display = "none";
   $("reasonBox").style.display = cur.mergedInto ? "none" : ""; $("f_reason").value = "";
   drawSucc(g);
-  $("eAudit").textContent = [cur.createdBy && `สร้างโดย ${cur.createdBy}`, cur.updatedBy && `แก้ล่าสุดโดย ${cur.updatedBy} ${String(cur.updated || "").slice(0, 16).replace("T", " ")}`,
-    g.merges.length && "ประวัติรวม : " + g.merges.map(m => `${m.from} → ${m.into} (${m.by} ${m.at})`).join(", "),
+  $("eAudit").textContent = [cur.createdBy && `สร้างโดย ${cur.createdBy}`, cur.updatedBy && `แก้ล่าสุดโดย ${cur.updatedBy} ${window.fmtDate(cur.updated)}`,
+    g.merges.length && "ประวัติรวม : " + g.merges.map(m => `${m.from} → ${m.into} (${m.by} ${window.fmtDate(m.at)})`).join(", "),
     g.deals.length && "ดีล : " + g.deals.map(d => `#${d.id} ${d.title}`).join(", ")].filter(Boolean).join(" · ");
   drawContacts(g.contacts);
   drawAddr(g.addresses);
@@ -281,12 +286,12 @@ function drawSucc(g) {
   const out = g.succession.find(s => s.dir === "OUT"), ins = g.succession.filter(s => s.dir === "IN");
   const link = (c, nm) => `<a href="#cid=${esc(c)}">${esc(c)}</a> ${esc(nm)}`;
   $("eSucc").style.display = out || ins.length ? "" : "none";
-  $("eSucc").innerHTML = (out ? `<b>เปลี่ยนเป็นนิติบุคคลใหม่</b> ${link(out.into, out.intoName)} มีผล ${esc(out.eff)} · ${DEBT[out.debt]}`
+  $("eSucc").innerHTML = (out ? `<b>เปลี่ยนเป็นนิติบุคคลใหม่</b> ${link(out.into, out.intoName)} มีผล ${esc(window.fmtDate(out.eff))} · ${DEBT[out.debt]}`
       + (out.debt === "KEEP" && g.openAr ? ` (ค้าง ${money(g.openAr)} บาท ${g.openInv} ใบ)` : "") + ` · ออกใบเสนอราคาใหม่ที่รหัส ${esc(out.into)}` : "")
-    + ins.map(s => `${out ? "<br>" : ""}<b>รับช่วงจาก</b> ${link(s.from, s.fromName)} มีผล ${esc(s.eff)} · ${DEBT[s.debt]}`
+    + ins.map(s => `${out ? "<br>" : ""}<b>รับช่วงจาก</b> ${link(s.from, s.fromName)} มีผล ${esc(window.fmtDate(s.eff))} · ${DEBT[s.debt]}`
       + (s.debt === "KEEP" && s.openAr ? ` (ค้าง ${money(s.openAr)} บาท นับรวมวงเงินรหัสนี้)` : "")).join("<br>");
   $("secHist").style.display = g.history.length ? "" : "none";
-  $("hist").innerHTML = g.history.map(h => `<tr><td>${esc(String(h.at).slice(0, 16).replace("T", " "))}${h.eff ? `<span class="age">มีผล ${esc(h.eff)}</span>` : ""}</td>
+  $("hist").innerHTML = g.history.map(h => `<tr><td>${esc(window.fmtDate(h.at))}${h.eff ? `<span class="age">มีผล ${esc(window.fmtDate(h.eff))}</span>` : ""}</td>
     <td>${esc(h.what)}</td><td>${esc(h.old)}</td><td>${esc(h.now)}</td><td>${esc(h.reason)}</td><td>${esc(h.by)}</td></tr>`).join("");
   $("secSucc").style.display = L.canSucceed && cur.active && !cur.mergedInto && !out ? "" : "none";
   $("sInto").value = ""; $("sReason").value = ""; $("sEff").value = new Date().toISOString().slice(0, 10);
@@ -302,7 +307,7 @@ $("bSucceed").onclick = async () => {
   if (!$("sReason").value.trim()) { msg("sMsg", "กรุณาระบุเหตุผล"); return; }
   if (!confirm(`เปลี่ยน ${cur.cid} ${cur.name}
 เป็นนิติบุคคลใหม่ ${target.cid} ${target.name}
-มีผล ${$("sEff").value} · ${DEBT[debt]}
+มีผล ${window.fmtDate($("sEff").value)} · ${DEBT[debt]}
 
 งานที่ยังเปิดอยู่จะย้ายไปรหัส ${target.cid} และปิดรหัส ${cur.cid} (ย้อนกลับไม่ได้)`)) return;
   try {

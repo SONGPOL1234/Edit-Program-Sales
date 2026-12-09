@@ -30,13 +30,13 @@ const lv = ListView($("list"), {
     { k: "cust", t: "ลูกค้า", wrap: true }, { k: "type", t: "ชนิด" },
     { k: "amount", t: "ยอดที่ขอ", type: "money", html: x => fmtM(x.amount) + (x.amount != null && x.nowAmount != null && x.amount !== x.nowAmount ? `<span class="age late">ยอดตอนนี้ ${fmtM(x.nowAmount)}</span>` : "") },
     { k: "gp", t: "GP%", type: "num", html: x => x.gp == null ? "" : `<b style="color:var(--${x.gp < 30 ? "danger" : "success"})">${x.gp}</b>` },
-    { k: "reason", t: "เหตุผล", wrap: true, html: x => `${esc(x.reason)}<span class="age">${esc(x.by)} · ${esc(x.date)}</span>` },
+    { k: "reason", t: "เหตุผล", wrap: true, html: x => `${esc(x.reason)}<span class="age">${esc(x.by)} · ${esc(window.fmtDate(x.date))}</span>` },
     { k: "current", t: "ระดับ", html: x => x.status === "PENDING" ? `L${x.current}/${x.required}<span class="age">รอ ${esc(x.waitRole)}</span>` : `${x.required} ระดับ`, csv: x => x.status === "PENDING" ? `L${x.current}/${x.required}` : x.required },
     { k: "steps", t: "ผู้ตัดสิน", sort: false, html: x => x.steps.map(s => `<div>L${s.level} ${esc(s.by)} ${s.decision === "APPROVED" ? "✓" : "✗"}${s.note ? ` <span class="note">${esc(s.note)}</span>` : ""}</div>`).join(""),
       csv: x => x.steps.map(s => `L${s.level} ${s.by} ${s.decision}`).join("; ") },
     { k: "state", t: "สถานะ", type: "badge", tones: ST },
     { t: "", csv: false, sort: false, html: x => x.state === "PENDING"
-      ? `<button class="btn sm ok" data-no="${esc(x.no)}" data-d="APPROVED" data-l="${x.current}">อนุมัติ L${x.current}</button> <button class="btn sm danger" data-no="${esc(x.no)}" data-d="REJECTED" data-l="${x.current}">ปฏิเสธ</button>`
+      ? `<button class="btn sm" data-prev="${esc(x.no)}">ดูก่อนพิมพ์</button> <button class="btn sm ok" data-no="${esc(x.no)}" data-d="APPROVED" data-l="${x.current}">อนุมัติ L${x.current}</button> <button class="btn sm danger" data-no="${esc(x.no)}" data-d="REJECTED" data-l="${x.current}">ปฏิเสธ</button>`
       : x.state === "STALE" && x.id === latestId(x.no) ? `<button class="btn sm" data-ask="${esc(x.no)}">ขอใหม่</button>` : "" },
   ],
   title: "คำขออนุมัติ", unit: "คำขอ", sum: "amount", csvName: "Approvals", sort: { k: "date", desc: true }, empty: "ยังไม่มีคำขอ",
@@ -56,7 +56,16 @@ $("bAsk").onclick = async () => {
   catch (e) { dAsk.err(e.message); }
 };
 let dec = null;
+async function preview(no) {
+  await PCal.load();
+  const q = await api("doc?no=" + encodeURIComponent(no));
+  if (q.st === "WAIT") q.st = "SUBMIT";
+  $("prevBody").innerHTML = PCal.render(PCal.fromDoc(q));
+  ListView.dialog("dlgPrev").open();
+}
 $("list").addEventListener("click", async e => {
+  const p = e.target.closest("button[data-prev]");
+  if (p) { try { await preview(p.dataset.prev); } catch (err) { alert(err.message); } return; }
   const a = e.target.closest("button[data-ask]");
   if (a) { try { await ask(a.dataset.ask, "ขอใหม่หลังยอดเปลี่ยน"); } catch (err) { alert(err.message); } return; }
   const b = e.target.closest("button[data-d]");

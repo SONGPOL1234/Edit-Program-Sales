@@ -3,7 +3,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const fmtD = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+const fmtD = s => window.fmtDate(s);
 const ST = { DRAFT: "ร่าง", WAIT: "รอ PO", PARTIAL: "ได้ PO บางรายการ", PO: "ได้ PO แล้ว", JOB: "รับงานแล้ว", INV: "ออก Invoice ครบ", LOST: "ไม่ได้งาน", CANCEL: "ยกเลิก" };
 const LST = { SUBMIT: "รอ PO", PO: "ได้ PO", JOB: "รับงาน", INV: "Invoice", LOST: "ไม่ได้งาน", CANCEL: "ยกเลิก" };
 

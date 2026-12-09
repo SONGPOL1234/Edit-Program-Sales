@@ -75,6 +75,8 @@ input.cost{width:110px}
     </div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
       <button class="btn" id="dPrint">พิมพ์ใบสั่ง</button>
+      <button class="btn" id="dVoid">ยกเลิกใบรับ</button>
+      <button class="btn" id="dBack">คืนผู้ขาย</button>
       <button class="btn danger" id="dCancel">ยกเลิกใบสั่ง</button>
       <button class="btn" id="dReject">ตีกลับ</button>
       <button class="btn" id="dSave">บันทึกร่าง</button>
@@ -97,6 +99,11 @@ input.cost{width:110px}
         <div><label>ค่าประกัน (บาท)</label><input id="rIn" type="number" min="0" step="0.01" value="0"></div>
         <div><label>ค่าพิธีการ (บาท)</label><input id="rCl" type="number" min="0" step="0.01" value="0"></div>
         <div><label>อื่น ๆ (บาท)</label><input id="rOt" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>ภาษีมูลค่าเพิ่ม (บาท)</label><input id="rVat" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>หัก ณ ที่จ่าย (บาท)</label><input id="rWht" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>ผู้รับเงินค่าขนส่ง</label><input id="rFrWho" maxlength="200" placeholder="ว่าง = รวมในผู้ขายสินค้า"></div>
+        <div><label>ผู้รับเงินอากร</label><input id="rDuWho" maxlength="200" placeholder="เช่น กรมศุลกากร"></div>
+        <div><label>ผู้รับเงินพิธีการ</label><input id="rClWho" maxlength="200" placeholder="เช่น ชิปปิ้ง"></div>
       </div>
       <div id="rLines"></div>
       <div id="rSum" class="note"></div>

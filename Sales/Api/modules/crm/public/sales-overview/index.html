@@ -5,20 +5,16 @@
 <title>ภาพรวมการขาย</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
-<script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>ภาพรวมการขาย</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../quotation/">Quotation</a> · <a href="../kpi/">KPI</a></span>
-  <span class="asof" id="asof">กำลังโหลด…</span>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="../kpi/dashboard.html" data-roles="SALES_MGR GM MD ADMIN">แดชบอร์ดขาย</a></span>
 </header>
 <main>
-  <div id="typeList"></div>
-  <h2>ยอดคาดว่าจะได้ PO</h2>
-  <div id="fcList"></div>
-  <p class="note">กลุ่ม 1 คือ Calibration กลุ่ม 2 คือ Repair, Product, Training ยอดได้งานนับใบที่ได้ PO รับงาน หรือวางบิลแล้ว ยอดคาดการณ์มาจากรายการในใบที่สถานะส่งแล้วและมีวันที่คาดว่าจะได้ PO</p>
+  <p>ตัวเลขรวมของใบเสนอราคาอยู่ที่แดชบอร์ดขายของโมดูล KPI ที่เดียว</p>
+  <p><a class="btn primary" href="../kpi/dashboard.html" data-roles="SALES_MGR GM MD ADMIN">เปิดแดชบอร์ดขาย</a></p>
+  <p class="note">Sale ดูงานของตัวเองที่ <a href="../my-work/">งานของฉัน</a> และคิวที่ <a href="../sales/">หน้าแรก sales</a> รายการไปป์ไลน์เปิดจากเมนู KPI</p>
 </main>
-<script src="app.js"></script>
 </body>
 </html>

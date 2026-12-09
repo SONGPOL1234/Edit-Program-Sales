@@ -111,7 +111,7 @@ async function reload() {
   const names = new Map((D.suppliers || []).map(s => [s.code, s.name]));
   D.products.forEach(p => { p.st = stockOf(p); p.supplierName = names.get(p.supplier) || ""; });
   (D.sales || []).forEach(s => { s.total = Math.round(s.qty * s.price * 100) / 100; });
-  $("asof").textContent = "ข้อมูล ณ " + (D.asof || "") + " · " + D.products.length + " รายการ";
+  $("asof").textContent = "ข้อมูล ณ " + window.fmtDate(D.asof) + " · " + D.products.length + " รายการ";
   $("cat").innerHTML = D.categories.map(c => `<option value="${c.id}">${esc(c.name)} (GP ขั้นต่ำ ${c.minGp}%)</option>`).join("");
   $("sup").innerHTML = `<option value="">ไม่ระบุ</option>` + (D.suppliers || []).map(s => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("");
   const opts = D.products.map(p => `<option value="${p.id}">${esc(p.sku)} · ${esc(p.name)}</option>`).join("");

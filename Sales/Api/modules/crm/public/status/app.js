@@ -3,22 +3,15 @@
 (async function () {
 "use strict";
 const API = "/api/status/";
-const USER_KEY = "status_user";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const fmtD = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+const fmtD = s => window.fmtDate(s);
 const fmtM = v => (+v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const DAY = 86400000;
 const ST = { RECV: "รับเครื่องแล้ว", INLAB: "กำลังสอบเทียบ", CAL: "สอบเทียบเสร็จ", CERT: "ออก Cert แล้ว", RETURNED: "ส่งคืนแล้ว", INVOICED: "ออก Invoice แล้ว", PAID: "รับชำระแล้ว (RV)" };
-const STK = Object.keys(ST);
 
-function currentUser() {
-  const typed = $("uName") && $("uName").value.trim();
-  return typed || localStorage.getItem("quotation_user") || "";
-}
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  opt.headers = Object.assign(opt.headers || {}, { "X-User": encodeURIComponent(currentUser()) });
   let r;
   try { r = await fetch(API + path, opt); }
   catch (e) { throw new Error("ติดต่อเซิร์ฟเวอร์ไม่ได้ (" + e.message + ")"); }
@@ -30,8 +23,6 @@ let busyN = 0;
 function busy(on) { busyN += on ? 1 : -1; document.body.classList.toggle("busy", busyN > 0); }
 function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; setTimeout(() => { el.style.display = "none"; }, 1800); }
 
-$("uName").value = localStorage.getItem(USER_KEY) || localStorage.getItem("quotation_user") || "";
-$("uName").addEventListener("change", () => { try { localStorage.setItem(USER_KEY, $("uName").value.trim()); } catch (e) {} });
 
 let DATA, E = [], byCal = new Map(), SLA = 14, PAY = 30, HOLDS = [], SEND_SINCE = "";
 function load(D) {
@@ -53,7 +44,10 @@ function load(D) {
     remark: s(r[F.Remarks]), tat: +r[F.TatDays] || 0, inLab: !!r[F.IsInLab], late: !!r[F.IsLate], waitRet: !!r[F.WaitReturn],
     waitInv: !!r[F.WaitInvoice], waitPay: !!r[F.WaitPay], latest: !!r[F.IsLatest], certSent: s(r[F.CertSent]),
   }));
-  E.forEach(e => { e.search = (e.calid + " " + e.sn + " " + e.asset + " " + e.rn + " " + e.wo + " " + e.qn + " " + e.cert + " " + e.inv + " " + e.rv + " " + e.req).toUpperCase(); });
+  E.forEach(e => {
+    e.year = (e.recv || "").slice(0, 4);
+    e.search = (e.calid + " " + e.sn + " " + e.asset + " " + e.rn + " " + e.wo + " " + e.qn + " " + e.cert + " " + e.inv + " " + e.rv + " " + e.req + " " + e.cust + " " + e.cid + " " + e.desc + " " + e.model + " " + e.manuf).toUpperCase();
+  });
   byCal = new Map();
   E.forEach(e => { if (!byCal.has(e.calid)) byCal.set(e.calid, []); byCal.get(e.calid).push(e); });
   byCal.forEach(a => a.sort((x, y) => (y.recv || "").localeCompare(x.recv || "") || y.id - x.id));
@@ -63,99 +57,61 @@ let DATA0;
 try { DATA0 = await api("data"); }
 catch (e) {
   $("asof").textContent = "โหลดข้อมูลไม่ได้";
-  $("tbody").innerHTML = `<tr><td style="padding:30px">โหลดข้อมูลไม่ได้: ${esc(e.message)} <button class="btn" id="bRetry">ลองใหม่</button></td></tr>`;
+  $("list").innerHTML = `<p class="note">โหลดข้อมูลไม่ได้: ${esc(e.message)} <button class="btn" id="bRetry">ลองใหม่</button></p>`;
   $("bRetry").onclick = () => location.reload();
   return;
 }
 load(DATA0);
 
-const machines = byCal.size;
-$("asof").textContent = "ข้อมูล ณ วันที่ " + fmtD(DATA.asof) + " · " + E.length.toLocaleString() + " รอบ / " + machines.toLocaleString() + " เครื่อง";
-const custSeen = new Set();
-$("custList").innerHTML = E.filter(e => e.cid && custSeen.size !== custSeen.add(e.cid).size).map(e => `<option value="${esc(e.cid)} · ${esc(e.cust)}">`).join("");
-const years = [...new Set(E.map(e => e.recv.slice(0, 4)))].filter(Boolean).sort().reverse();
-$("fYear").innerHTML = `<option value="">ทุกปี</option>` + years.map(y => `<option>${esc(y)}</option>`).join("");
-$("fType").innerHTML = `<option value="">ทุกประเภท</option>` + [...new Set(E.map(e => e.type).filter(Boolean))].sort().map(t => `<option>${esc(t)}</option>`).join("");
-$("fSale").innerHTML = `<option value="">ทุกคน</option>` + [...new Set(E.map(e => e.sale).filter(Boolean))].sort().map(t => `<option>${esc(t)}</option>`).join("");
-let stOn = new Set(STK);
-$("stChips").innerHTML = STK.map(k => `<label><input type="checkbox" data-st="${k}" checked> <span class="badge s-${k}">${ST[k]}</span></label>`).join(" ");
-
-const VIEWS = {
-  all: { t: "ทั้งหมด", f: () => true },
-  inlab: { t: "เครื่องที่อยู่ในแล็บ", f: e => e.inLab, k: "k1", s: "ยังไม่ส่งคืนลูกค้า" },
-  late: { t: `รับเกิน ${SLA} วันยังไม่ออก Cert`, f: e => e.late, k: "k2", s: "เกินเป้า Turnaround" },
-  hold: { t: "พักงาน", f: e => e.inLab && !!e.hold, k: "k3", s: "รออะไหล่ / ลูกค้า / Sub-contract" },
-  waitRet: { t: "ออก Cert แล้ว ยังไม่ส่งคืน", f: e => e.waitRet, k: "k4", s: "เตรียมส่งคืนลูกค้า" },
-  waitInv: { t: "ส่งคืนแล้ว ยังไม่ออก Invoice", f: e => e.waitInv, k: "k5", s: "แจ้งบัญชีออก Invoice" },
-  waitPay: { t: `Invoice เกินกำหนดตามเครดิตเทอม ยังไม่มี RV`, f: e => e.waitPay, k: "k6", s: "ติดตามการชำระเงิน" },
-  noSend: { t: "ออก Cert แล้ว ยังไม่บันทึกส่ง", f: e => !!e.cert && !e.certSent && e.certD >= SEND_SINCE, k: "k7", s: "ใบรับรองที่ออกใน 60 วัน" },
-};
-let view = "all", sortK = "recv", sortDesc = true, shown = 200, rows = [];
-
-function drawKpis() {
-  $("kpis").innerHTML = Object.entries(VIEWS).filter(([k]) => k !== "all").map(([k, v]) => {
-    const n = E.filter(v.f).length;
-    return `<div class="kpi ${v.k} ${view === k ? "on" : ""}" data-v="${k}"><div class="l">${esc(v.t)}</div><div class="v">${n.toLocaleString()}</div><div class="s">${esc(v.s)}</div></div>`;
-  }).join("");
-  $("kpis").querySelectorAll(".kpi").forEach(d => d.onclick = () => {
-    view = view === d.dataset.v ? "all" : d.dataset.v;
-    if (view !== "all") { $("fLatest").checked = false; $("fYear").value = ""; }
-    shown = 200;
-    render();
-  });
-}
-function filtered() {
-  const q = $("q").value.trim().toUpperCase(), cu = $("fCust").value.trim().toLowerCase(), y = $("fYear").value;
-  const t = $("fType").value, s = $("fSale").value, d = $("fDesc").value.trim().toLowerCase();
-  const cuId = cu.split(" · ")[0];
-  const latest = $("fLatest").checked && !q, noCert = $("fNoCert").checked, V = VIEWS[view].f;
-  return E.filter(e => (!latest || e.latest) && V(e) && stOn.has(e.st) && (!noCert || !e.certD)
-    && (!q || e.search.includes(q)) && (!cu || e.cid.toLowerCase() === cuId || e.cust.toLowerCase().includes(cu))
-    && (!y || e.recv.startsWith(y)) && (!t || e.type === t) && (!s || e.sale === s)
-    && (!d || (e.desc + " " + e.model + " " + e.manuf).toLowerCase().includes(d)));
-}
-const COLS = [
-  ["calid", "Cal. ID", e => `<b>${esc(e.calid)}</b>`],
-  ["st", "สถานะ", e => `<span class="badge s-${e.st}">${ST[e.st] || esc(e.st)}</span>${e.inLab && e.holdText ? ` <span class="badge hold" title="${esc(e.holdText)}">พักงาน</span>` : ""}${e.certSent ? `<br><span class="age" title="บันทึกส่งใบรับรองแล้ว">ส่ง Cert ${fmtD(e.certSent)}</span>` : ""}`],
-  ["tat", "วันในแล็บ", e => e.recv ? `<span class="age ${e.late ? "late" : ""}">${e.tat} วัน${e.certD ? "" : " ⏳"}</span>` : "", "r"],
-  ["cust", "ลูกค้า", e => `${esc(e.cust)}<br><span class="age">${esc(e.cid)}</span>`, "c"],
-  ["desc", "Description", e => esc(e.desc), "d"],
-  ["model", "Model", e => esc(e.model)],
-  ["manuf", "Manufacturer", e => esc(e.manuf)],
-  ["sn", "Serial No.", e => esc(e.sn)],
-  ["rn", "Rec. No.", e => esc(e.rn)],
-  ["recv", "รับเครื่อง", e => fmtD(e.recv)],
-  ["wo", "WO No.", e => esc(e.wo)],
-  ["qn", "Quotation", e => esc(e.qn)],
-  ["cert", "Cert. No.", e => esc(e.cert)],
-  ["cal", "Cal. Date", e => fmtD(e.cal)],
-  ["ret", "ส่งคืน", e => fmtD(e.ret)],
-  ["inv", "Invoice No.", e => esc(e.inv)],
-  ["rv", "Tax Inv. (RV)", e => esc(e.rv)],
-  ["req", "Customer Req. No.", e => esc(e.req)],
-];
-function render() {
-  drawKpis();
-  rows = filtered();
-  const dir = sortDesc ? -1 : 1, ord = s => STK.indexOf(s);
-  rows.sort((a, b) => {
-    let x = a[sortK], y = b[sortK];
-    if (sortK === "st") { x = ord(x); y = ord(y); }
-    return (x > y ? 1 : x < y ? -1 : 0) * dir || (b.recv > a.recv ? 1 : b.recv < a.recv ? -1 : 0);
-  });
-  $("viewName").textContent = VIEWS[view].t;
-  const latestNote = $("fLatest").checked && !$("q").value.trim() ? " · รอบล่าสุดของแต่ละเครื่อง" : "";
-  $("count").textContent = rows.length.toLocaleString() + " รายการ" + latestNote;
-  $("thead").innerHTML = "<tr>" + COLS.map(c => `<th data-k="${c[0]}" class="${c[0] === sortK ? "sorted" + (sortDesc ? " desc" : "") : ""}">${c[1]}</th>`).join("") + "</tr>";
-  $("thead").querySelectorAll("th").forEach(th => th.onclick = () => {
-    if (sortK === th.dataset.k) sortDesc = !sortDesc; else { sortK = th.dataset.k; sortDesc = false; }
-    render();
-  });
-  $("tbody").innerHTML = rows.slice(0, shown).map(e => `<tr data-i="${e.i}">${COLS.map(c => `<td class="${c[3] || ""}">${c[2](e)}</td>`).join("")}</tr>`).join("")
-    || `<tr><td colspan="${COLS.length}" style="text-align:center;padding:30px;color:var(--muted)">ไม่พบข้อมูลตามตัวกรอง</td></tr>`;
-  $("more").innerHTML = rows.length > shown ? `<button class="btn" id="bMore">แสดงเพิ่มอีก 200 (แสดง ${shown.toLocaleString()} จาก ${rows.length.toLocaleString()})</button>` : "";
-  if ($("bMore")) $("bMore").onclick = () => { shown += 200; render(); };
-}
+$("asof").textContent = "ข้อมูล ณ วันที่ " + fmtD(DATA.asof) + " · " + E.length.toLocaleString() + " รอบ / " + byCal.size.toLocaleString() + " เครื่อง";
+let latestOnly = true, wantOpen = false, shownRows = [];
+const lv = ListView($("list"), {
+  title: "สถานะเครื่อง", unit: "รอบ", csvName: "Status_Checking", limit: 200, sort: { k: "recv", desc: true },
+  search: { ph: "Cal ID, Serial, RN, QN, Cert, ลูกค้า แล้วกด Enter", keys: ["search"] },
+  selects: [{ k: "year", label: "ปีที่รับเครื่อง" }, { k: "type", label: "ประเภทงาน" }, { k: "sale", label: "Sale" }],
+  chips: { k: "st", tones: {
+    RECV: ["รับเครื่องแล้ว", "info"], INLAB: ["กำลังสอบเทียบ", "indigo"], CAL: ["สอบเทียบเสร็จ", "violet"],
+    CERT: ["ออก Cert แล้ว", "teal"], RETURNED: ["ส่งคืนแล้ว", "warning"], INVOICED: ["ออก Invoice แล้ว", "teal"], PAID: ["รับชำระแล้ว", "neutral"],
+  } },
+  kpis: [
+    { l: "อยู่ในแล็บ", f: e => e.inLab, s: () => "ยังไม่ส่งคืน", tone: "info" },
+    { l: `เกิน ${SLA} วันยังไม่ออก Cert`, f: e => e.late, s: () => "เกินเป้า", tone: "danger" },
+    { l: "พักงาน", f: e => e.inLab && !!e.hold, s: () => "รออะไหล่หรือลูกค้า", tone: "warning" },
+    { l: "Cert แล้ว ยังไม่ส่งคืน", f: e => e.waitRet, tone: "violet" },
+    { l: "ส่งคืนแล้ว ยังไม่ออก Invoice", f: e => e.waitInv, tone: "teal" },
+    { l: "Invoice เกินกำหนด ยังไม่มี RV", f: e => e.waitPay, tone: "neutral" },
+    { l: "Cert แล้วยังไม่บันทึกส่ง", f: e => !!e.cert && !e.certSent && e.certD >= SEND_SINCE, s: () => "ใน 60 วัน", tone: "indigo" },
+  ],
+  quick: [{ t: "ยังไม่มีใบ Cert", f: e => !e.certD }],
+  actions: [{ t: "แสดงทุกรอบ", on: () => { latestOnly = !latestOnly; render(); } }],
+  cols: [
+    { k: "calid", t: "Cal. ID", type: "key" },
+    { k: "st", t: "สถานะ", type: "badge", html: e => `<span class="badge s-${e.st}">${ST[e.st] || esc(e.st)}</span>${e.inLab && e.holdText ? ` <span class="badge hold">${esc(e.holdText)}</span>` : ""}${e.certSent ? `<br><span class="note">ส่ง Cert ${fmtD(e.certSent)}</span>` : ""}`, csv: e => ST[e.st] || e.st },
+    { k: "tat", t: "วันในแล็บ", type: "num", html: e => e.recv ? `${e.tat}` : "" },
+    { k: "cid", t: "ลูกค้า", type: "cust", name: "cust" },
+    { k: "desc", t: "เครื่องมือ", wrap: true },
+    { k: "model", t: "รุ่น" },
+    { k: "sn", t: "Serial" },
+    { k: "rn", t: "เลขรับ" },
+    { k: "recv", t: "รับเครื่อง", type: "date" },
+    { k: "qn", t: "ใบเสนอราคา" },
+    { k: "cert", t: "Cert" },
+    { k: "ret", t: "ส่งคืน", type: "date" },
+    { k: "inv", t: "Invoice" },
+  ],
+  onRow: e => openE(e),
+  onDraw(list) {
+    shownRows = list;
+    const b = $("list").querySelector("[data-act='0']");
+    if (b) b.textContent = latestOnly ? "แสดงทุกรอบ" : "เฉพาะรอบล่าสุด";
+    if (wantOpen && list[0]) { wantOpen = false; openE(list[0]); }
+  },
+});
+function render() { lv.set(latestOnly ? E.filter(e => e.latest) : E); }
+$("list").addEventListener("keydown", ev => {
+  if (ev.key !== "Enter" || ev.target.dataset.lv !== "q") return;
+  if (shownRows[0]) openE(shownRows[0]);
+});
 
 function steps(e) {
   const S = [
@@ -287,48 +243,20 @@ function printRec(e) {
    </tbody></table>`;
   window.print();
 }
-$("bCsv").onclick = () => {
-  const H = ["Cal ID", "Status", "Days in lab", "Customer ID", "Customer", "Description", "Model", "Manufacturer", "Serial", "Asset", "Service Type", "Rec No", "Received", "WO", "Quotation", "Cert No", "Cal Date", "Cert Date", "Returned", "Invoice", "Invoice Date", "RV", "Customer Req No", "Hold", "Remark"];
-  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const body = rows.map(e => [e.calid, ST[e.st] || e.st, e.tat, e.cid, e.cust, e.desc, e.model, e.manuf, e.sn, e.asset, e.type, e.rn, e.recv, e.wo, e.qn, e.cert, e.cal, e.certD, e.ret, e.inv, e.invD, e.rv, e.req, e.inLab ? e.holdText : "", e.remark].map(q).join(","));
-  const blob = new Blob(["\uFEFF" + [H.join(","), ...body].join("\r\n")], { type: "text/csv" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "Status_Checking_" + (DATA.asof || "") + ".csv";
-  a.click();
-};
-
-let tmr;
-const later = () => { clearTimeout(tmr); tmr = setTimeout(() => { shown = 200; render(); }, 250); };
-["q", "fCust", "fDesc"].forEach(id => $(id).addEventListener("input", later));
-$("q").addEventListener("keydown", ev => {
-  if (ev.key !== "Enter") return;
-  clearTimeout(tmr); shown = 200; render();
-  if (rows.length) openE(rows[0]);
-});
-["fYear", "fType", "fSale", "fLatest", "fNoCert"].forEach(id => $(id).addEventListener("change", () => { shown = 200; render(); }));
-$("stChips").addEventListener("change", e => {
-  const k = e.target.dataset.st;
-  if (!k) return;
-  e.target.checked ? stOn.add(k) : stOn.delete(k);
-  shown = 200; render();
-});
-$("tbody").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr) openE(E[+tr.dataset.i]); });
-$("bClear").onclick = () => {
-  ["q", "fCust", "fDesc"].forEach(id => $(id).value = "");
-  ["fYear", "fType", "fSale"].forEach(id => $(id).value = "");
-  $("fLatest").checked = true; $("fNoCert").checked = false;
-  stOn = new Set(STK);
-  document.querySelectorAll("[data-st]").forEach(c => c.checked = true);
-  view = "all"; shown = 200; render();
-};
 $("modal").addEventListener("click", ev => { if (ev.target.id === "modal") close(); });
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
 
 function fromHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   const v = p.get("q") || p.get("calid") || p.get("rn") || p.get("qn");
-  if (v) { $("q").value = v; shown = 200; render(); }
+  if (!v) return;
+  latestOnly = false;
+  render();
+  const q = $("list").querySelector('[data-lv="q"]');
+  if (!q) return;
+  wantOpen = true;
+  q.value = v;
+  q.dispatchEvent(new Event("input", { bubbles: true }));
 }
 render();
 fromHash();

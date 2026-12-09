@@ -81,7 +81,7 @@ GO
  ('AGING30',  'PROCESS',  N'มูลค่า QN รอ PO เกิน 30 วัน',     N'%',   'L',  20,  0, N'มูลค่า QN สถานะ WAIT_PO ที่ส่งมาเกิน 30 วัน ÷ มูลค่า WAIT_PO ทั้งหมด (ณ วันสิ้นช่วง) ใช้ติดตาม pipeline', 12),
  ('NPS',      'CUSTOMER', N'Net Promoter Score',              N'คะแนน','H', 30,  0, N'% ลูกค้าที่ให้ 9–10 − % ที่ให้ 0–6 (คำถาม "จะแนะนำเราให้คนอื่นไหม" 0–10)', 13),
  ('RESP_DAY', 'PROCESS',  N'ส่ง QN หลังรับ Inquiry',           N'วัน', 'L',   2,  0, N'ค่าเฉลี่ย DATEDIFF(InquiryDate, SubmitDate) ต้องบันทึก InquiryDate ให้ครบก่อน', 14),
- ('ACTIVITY', 'ACTIVITY', N'จำนวนการติดต่อลูกค้า',            N'ครั้ง','H',  80,  0, N'Qt_FollowUpLog + Rc_ContactLog ที่บันทึกโดย Sale ต่อเดือน', 15),
+ ('ACTIVITY', 'ACTIVITY', N'จำนวนการติดต่อลูกค้า',            N'ครั้ง','H',  80,  0, N'Qt_FollowUpLog + Rc_ContactLog + Crm_Activity (บันทึกการติดต่อกลาง) ที่บันทึกโดย Sale ต่อเดือน', 15),
  ('GP_PCT',   'RESULT',   N'กำไรขั้นต้น',                    N'%',   'H',  25,  0, N'(ยอดขาย − ต้นทุน) ÷ ยอดขาย : สินค้าจาก Pd_SaleLine (ต้นทุน ณ วันขาย) + งานสอบเทียบ/ซ่อม/อบรมที่ได้ PO จาก Cost Details ในใบเสนอราคา (v_Qt_MarginPct)', 16),
  ('COLLECT',  'RESULT',   N'เก็บเงินได้ภายในเครดิต',           N'%',   'H',  90,  0, N'ใบแจ้งหนี้ที่มี RV ภายในเครดิตเทอม ÷ ใบแจ้งหนี้ที่ครบกำหนด (tblInvoice) ยังไม่คำนวณ', 17),
  /* v5 : PIPE_COVER  /  v4 : KPI ของเซลล์กลุ่ม 2 และเครดิตขายข้ามกลุ่ม (น้ำหนักจริงอยู่ใน Kpi_GroupKpi) */
@@ -1208,17 +1208,24 @@ BEGIN
     WHERE SubmitDate BETWEEN @From AND @To AND InquiryDate IS NOT NULL AND SubmitDate >= InquiryDate
     GROUP BY QNSale;
 
-    /* ACTIVITY (แสดงผล) : log ติดตาม QN + log Recall */
+    /* ACTIVITY (แสดงผล) : log ติดตาม QN + log Recall + บันทึกการติดต่อกลาง Crm_Activity
+       Crm_Activity ติดตั้งทีหลังไฟล์นี้ (Crm_Activity.sql ลำดับ 26) จึงอ่านด้วย dynamic SQL เมื่อมีตาราง */
+    CREATE TABLE #act (SaleName NVARCHAR(100) NOT NULL);
+    INSERT #act
+    SELECT q.QNSale FROM dbo.Qt_FollowUpLog f
+    JOIN #q q ON q.QNNo = f.QNNo WHERE f.ContactDate BETWEEN @From AND @To
+    UNION ALL
+    SELECT cs.SaleName FROM dbo.Rc_ContactLog cl
+    JOIN dbo.Rc_RecallTask t ON t.RecallID = cl.RecallID JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
+    CROSS APPLY dbo.fn_Kpi_CleanSale(e.SaleName) cs
+    WHERE cl.ContactDate BETWEEN @From AND @To;
+    IF OBJECT_ID('dbo.Crm_Activity') IS NOT NULL
+        EXEC sp_executesql N'INSERT #act SELECT cs.SaleName FROM dbo.Crm_Activity a
+            CROSS APPLY dbo.fn_Kpi_CleanSale(a.SaleName) cs
+            WHERE a.VoidAt IS NULL AND a.SaleName IS NOT NULL AND a.ActDate BETWEEN @From AND @To',
+            N'@From DATE, @To DATE', @From = @From, @To = @To;
     INSERT #a
-    SELECT SaleName, 'ACTIVITY', COUNT(*), COUNT(*), NULL
-    FROM (SELECT SaleName = q.QNSale FROM dbo.Qt_FollowUpLog f
-          JOIN #q q ON q.QNNo = f.QNNo WHERE f.ContactDate BETWEEN @From AND @To
-          UNION ALL
-          SELECT cs.SaleName FROM dbo.Rc_ContactLog cl
-          JOIN dbo.Rc_RecallTask t ON t.RecallID = cl.RecallID JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
-          CROSS APPLY dbo.fn_Kpi_CleanSale(e.SaleName) cs
-          WHERE cl.ContactDate BETWEEN @From AND @To) x
-    GROUP BY SaleName;
+    SELECT SaleName, 'ACTIVITY', COUNT(*), COUNT(*), NULL FROM #act GROUP BY SaleName;
 
     /* XREFER : งานกลุ่ม 2 ที่ได้ PO และระบุผู้แนะนำ + ใบลงทะเบียนอบรมที่ระบุผู้แนะนำ (ไม่ผูก QN) */
     CREATE TABLE #xr (SaleName NVARCHAR(100), RefKey NVARCHAR(60));

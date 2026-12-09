@@ -4,6 +4,8 @@ const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
 const { scopeOf, saleKey, SK, mine, assertMine } = require('./scope');
+const { scoreOf } = require('./crmHealth');
+const { loadScore } = require('../kpi/score');
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;
@@ -147,13 +149,16 @@ router.get('/my-work', wrap(async (req, res) => {
     ) idue
     UNION ALL
     SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
-      /* งานซ่อมที่ Sale ต้องคุยกับลูกค้า : รออนุมัติราคา หรือซ่อมเสร็จแล้วยังไม่ส่งคืน เกินเกณฑ์ใน Qt_RepairSetting */
+      /* งานซ่อมที่ Sale ต้องคุยกับลูกค้า : ตั้งแต่วันแรกที่รออนุมัติราคา หรือซ่อมเสร็จแล้วยังไม่ส่งคืน */
       SELECT TOP (40) Kind = 'REPAIR', WhenDate = CAST(j.StageSince AS DATE), Title = j.QNNo, Who = j.CustomerName,
-             Ref = CASE j.Stage WHEN 'QUOTE' THEN N'ลูกค้ายังไม่อนุมัติราคาซ่อม ' ELSE N'ซ่อมเสร็จแล้วยังไม่ส่งคืน ' END
-                   + CONVERT(NVARCHAR(10), j.StageDays) + N' วัน',
+             Ref = CASE
+                    WHEN j.Stage = 'DONE' AND j.StageDays >= 90 THEN N'ซ่อมเสร็จ ค้างรับ ' + CONVERT(NVARCHAR(10), j.StageDays) + N' วัน · ควรคิดค่าฝาก'
+                    WHEN j.Stage = 'DONE' AND j.StageDays >= 30 THEN N'ซ่อมเสร็จ ค้างรับ ' + CONVERT(NVARCHAR(10), j.StageDays) + N' วัน'
+                    WHEN j.Stage = 'QUOTE' THEN N'รอลูกค้าอนุมัติราคาซ่อม ' + CONVERT(NVARCHAR(10), ISNULL(j.StageDays, 0)) + N' วัน'
+                    ELSE N'ซ่อมเสร็จแล้วยังไม่ส่งคืน ' + CONVERT(NVARCHAR(10), ISNULL(j.StageDays, 0)) + N' วัน' END,
              Sale = j.ControlBy
       FROM dbo.v_Qt_RepairJob j
-      WHERE j.Stage IN ('QUOTE','DONE') AND j.IsLate = 1
+      WHERE j.Stage IN ('QUOTE','DONE')
         AND (@User IS NULL OR ${SK('j.ControlBy')} = @UK OR ${SK('j.ReferSaleName')} = @UK)
       ORDER BY j.StageSince
     ) pdue
@@ -172,11 +177,43 @@ router.get('/my-work', wrap(async (req, res) => {
       WHERE g.LastIn >= DATEADD(DAY, -14, @today) AND p.Available >= d.Qty
         AND (@User IS NULL OR ${SK('d.ControlBy')} = @UK OR ${SK('d.ReferSaleName')} = @UK)
       ORDER BY g.LastIn DESC
-    ) sdue;
+    ) sdue
+    UNION ALL
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      /* นัดติดตามจากบันทึกการติดต่อ (Crm_Activity) ที่ถึงกำหนดแล้วยังไม่ปิด : Title = รหัสลูกค้า, Ref = สิ่งที่ต้องทำ */
+      SELECT TOP (80) Kind = 'ACTIVITY', WhenDate = a.NextDate, Title = a.CustomerNo, Who = p.AccountName,
+             Ref = ISNULL(a.NextAction, N'ติดตามต่อจาก : ' + a.Subject)
+                   + CASE WHEN a.NextDate < @today THEN N' · เลยนัด ' + CONVERT(NVARCHAR(10), DATEDIFF(DAY, a.NextDate, @today)) + N' วัน' ELSE N'' END
+                   + N' #' + CONVERT(NVARCHAR(12), a.ActivityID),
+             Sale = ISNULL(a.SaleName, a.CreatedBy)
+      FROM dbo.Crm_Activity a
+      LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = a.CustomerNo
+      WHERE a.NextDate <= @today AND a.DoneAt IS NULL AND a.VoidAt IS NULL
+        AND (@User IS NULL OR ${SK('a.SaleName')} = @UK OR ${SK('a.CreatedBy')} = @UK)
+      ORDER BY a.NextDate
+    ) adue
+    UNION ALL
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      /* ใบประกาศใกล้หมดและโอกาสอบรมที่ยังไม่ปิด : เจ้าของลูกค้าเห็นในวันนี้ต้องทำ */
+      SELECT TOP (40) Kind = 'TRAIN', WhenDate = @today, Title = ISNULL(co.CourseCode, l.LeadType),
+             Who = p.AccountName,
+             Ref = l.Reason, Sale = sp.SaleName
+      FROM dbo.v_Tr_Leads l
+      JOIN dbo.Cus_Party p ON p.CustomerNo = CONVERT(NVARCHAR(20), l.CustomerId)
+      LEFT JOIN dbo.Kpi_SalesPerson sp ON sp.SaleID = p.SaleID
+      LEFT JOIN dbo.Tr_Course co ON co.CourseId = l.CourseId
+      WHERE ISNULL(l.FollowStatus, '') NOT IN ('W', 'X')
+        AND (@User IS NULL OR ${SK('sp.SaleName')} = @UK)
+      ORDER BY l.Score DESC
+    ) tdue;
   `);
-  const due = (q.recordsets[2] || []).map(r => ({
-    kind: t(r.Kind), when: d(r.WhenDate), title: t(r.Title), who: t(r.Who), why: t(r.Ref), sale: t(r.Sale),
-  })).sort((a, b) => String(a.when).localeCompare(String(b.when)));
+  const due = (q.recordsets[2] || []).map(r => {
+    const x = { kind: t(r.Kind), when: d(r.WhenDate), title: t(r.Title), who: t(r.Who), why: t(r.Ref), sale: t(r.Sale) };
+    /* นัดจากบันทึกการติดต่อ : เลขบันทึกต่อท้ายเหตุ (" #12") แยกออกมาให้หน้าจอเปิดหน้าต่างบันทึกต่อจากนัดนั้น */
+    const m = x.kind === 'ACTIVITY' && /\s#(\d+)$/.exec(x.why || '');
+    if (m) { x.act = Number(m[1]); x.why = x.why.slice(0, m.index); }
+    return x;
+  }).sort((a, b) => String(a.when).localeCompare(String(b.when)));
   res.json({
     user,
     rows: q.recordsets[0].map(r => ({
@@ -240,88 +277,7 @@ router.get('/customers', wrap(async (req, res) => {
   res.json({ seeAll: sc.seeAll, sale: sc.sale, rows: await custRows(sc.me) });
 }));
 
-/* ---------------------------------------------------------------------
-   GET /api/crm/board?sale=   หน้าแรกโมดูล crm : ลูกค้า ไปป์ไลน์ งานค้าง และสรุปราย Sale
-   Sale เห็นเฉพาะของตัวเอง ผู้จัดการ / บัญชี / ผู้ดูแล เลือก Sale ได้ (ไม่เลือก = ทุกคน)
-   --------------------------------------------------------------------- */
-const STALE_DAYS = 30;
-router.get('/board', wrap(async (req, res) => {
-  const sc = scopeOf(req);
-  const pick = sc.seeAll ? str(req.query.sale, 100) : null;
-  const me = sc.seeAll ? (pick ? saleKey(pick) : null) : sc.me;
-  const [cust, q] = await Promise.all([custRows(me), (await pool()).request()
-    .input('Me', sql.NVarChar(100), me).input('Stale', sql.Int, STALE_DAYS).query(`
-    SET NOCOUNT ON;
-    DECLARE @today DATE = CAST(GETDATE() AS DATE);
-    SELECT AsOf = CONVERT(CHAR(10), @today, 23);
-    SELECT K = ${SK('Owner')}, n = COUNT(*), Val = SUM(ISNULL(ExpectedValue, 0)), W = SUM(ISNULL(Weighted, 0)),
-           Stale = SUM(CASE WHEN ISNULL(UpdatedAt, CreatedAt) < DATEADD(DAY, -@Stale, @today) THEN 1 ELSE 0 END)
-    FROM dbo.v_Crm_Pipeline
-    WHERE IsClosed = 0 AND (@Me IS NULL OR ${SK('Owner')} = @Me)
-    GROUP BY ${SK('Owner')};
-    SELECT K = ${SK('ControlBy')}, n = COUNT(*), Amt = SUM(ISNULL(QuoPrice, 0))
-    FROM dbo.Qt_Quotation
-    WHERE QStatus IN ('WAIT_PO','PARTIAL_PO') AND ${MYQ('')}
-    GROUP BY ${SK('ControlBy')};
-    SELECT Late = ISNULL(SUM(CASE WHEN t.DueDate < @today THEN 1 ELSE 0 END), 0),
-           Soon = ISNULL(SUM(CASE WHEN t.DueDate >= @today AND t.DueDate < DATEADD(DAY, 30, @today) THEN 1 ELSE 0 END), 0)
-    FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
-    WHERE t.RecallStatus IN ('OPEN','OVERDUE') AND ${mine('e.CustomerID')};
-    SELECT n = COUNT(*) FROM dbo.Kpi_Complaint WHERE Status IN ('OPEN','INVEST') AND ${mine('CustomerID')};
-    SELECT Late = ISNULL(SUM(CASE WHEN NextQuote < @today THEN 1 ELSE 0 END), 0), Soon = ISNULL(SUM(CASE WHEN NextQuote >= @today THEN 1 ELSE 0 END), 0)
-    FROM dbo.Cus_ServiceContract WHERE IsActive = 1 AND NextQuote <= DATEADD(DAY, 30, @today) AND ${mine('CustomerNo')};
-    SELECT n = COUNT(*), Amt = ISNULL(SUM(CommAmount), 0) FROM dbo.Cus_Commission c JOIN dbo.Cus_Party u ON u.PartyID = c.EndUserID
-    WHERE c.Status IN ('PENDING','APPROVED') AND ${mine('u.CustomerNo')};
-    SELECT SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 AND NULLIF(SaleName, N'') IS NOT NULL ORDER BY SaleName;
-  `)]);
-  const [[h], deals, waits, [rc], [cmp], [ctr], [comm], sales] = q.recordsets;
-  const r2 = v => Math.round(n(v) * 100) / 100;
-  const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
-  /* ราย Sale : ลูกค้าที่ดูแล = เป็นผู้ดูแลกลุ่ม 1 หรือกลุ่ม 2 */
-  const by = new Map();
-  const row = k => by.get(k) || by.set(k, { sale: '', key: k, cust: 0, care: 0, overAr: 0, deals: 0, weighted: 0, stale: 0, wait: 0, waitAmt: 0 }).get(k);
-  for (const s of sales) { const o = row(saleKey(s.SaleName)); o.sale = o.sale || t(s.SaleName); }
-  for (const c of cust) {
-    for (const k of new Set([saleKey(c.saleG1), saleKey(c.saleG2)].filter(Boolean))) {
-      const o = row(k); o.cust++; if (c.segment === 'ต้องดูแล') o.care++; o.overAr += c.overAr;
-    }
-  }
-  for (const d of deals) { const o = row(t(d.K) || ''); o.deals += n(d.n); o.weighted += n(d.W); o.stale += n(d.Stale); }
-  for (const w of waits) { const o = row(t(w.K) || ''); o.wait += n(w.n); o.waitAmt += n(w.Amt); }
-  const bySale = [...by.values()]
-    .filter(o => (me ? o.key === me : true) && (o.cust || o.deals || o.wait))
-    .map(o => ({ ...o, sale: o.sale || (o.key ? o.key : '(ไม่ระบุ)'), overAr: r2(o.overAr), weighted: r2(o.weighted), waitAmt: r2(o.waitAmt) }));
-  const care = cust.filter(c => c.segment === 'ต้องดูแล' || c.overAr > 0)
-    .sort((a, b) => a.score - b.score || b.overAr - a.overAr).slice(0, 10);
-  res.json({
-    asof: h.AsOf, seeAll: sc.seeAll, sale: sc.seeAll ? (pick || '') : sc.sale, staleDays: STALE_DAYS,
-    sales: sc.seeAll ? sales.map(s => t(s.SaleName)) : [],
-    customers: {
-      n: cust.length, care: cust.filter(c => c.segment === 'ต้องดูแล').length,
-      openAr: r2(sum(cust, c => c.openAr)), overAr: r2(sum(cust, c => c.overAr)), overArN: cust.filter(c => c.overAr > 0).length,
-    },
-    pipeline: { n: sum(deals, d => n(d.n)), value: r2(sum(deals, d => n(d.Val))), weighted: r2(sum(deals, d => n(d.W))), stale: sum(deals, d => n(d.Stale)) },
-    wait: { n: sum(waits, w => n(w.n)), amount: r2(sum(waits, w => n(w.Amt))) },
-    recall: { late: n(rc.Late), soon: n(rc.Soon) },
-    complaints: n(cmp.n),
-    contracts: { late: n(ctr.Late), soon: n(ctr.Soon) },
-    commission: sc.seeAll ? { n: n(comm.n), amount: r2(comm.Amt) } : null,
-    bySale,
-    care: care.map(c => ({ cid: c.cid, name: c.name, score: c.score, segment: c.segment, overAr: c.overAr, openAr: c.openAr, late: c.late, sale: c.saleG1 || c.saleG2 || '' })),
-  });
-}));
-
-function scoreOf(x) {
-  let score = 100;
-  if (x.overAr > 0) score -= 30;
-  if (x.limit != null && x.openAr > x.limit) score -= 25;
-  if (x.late > 0) score -= Math.min(20, x.late);
-  if (x.quotes > 5) score -= 10;
-  score = Math.max(0, score);
-  const segment = x.quotes === 0 && x.openAr === 0 && x.late === 0 ? 'ยังเงียบ'
-    : score < 60 ? 'ต้องดูแล' : x.quotes > 0 ? 'มีงานเปิด' : 'ใช้งาน';
-  return { score, segment };
-}
+require('./crmBoard').mount(router, { wrap, sql, pool, scopeOf, saleKey, str, n, t, MYQ, mine, SK, custRows });
 
 router.get('/sales', wrap(async (req, res) => {
   const group = str(req.query.group, 2) || 'G2';
@@ -563,28 +519,17 @@ router.get('/scorecard', wrap(async (req, res) => {
   const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : new Date().toISOString().slice(0, 10);
   try {
     const db = await pool();
-    const r = await db.request()
-      .input('From', sql.Date, from)
-      .input('To', sql.Date, to)
-      .execute('dbo.sp_Kpi_Scorecard');
-    const def = await db.request().query(`SELECT KpiCode, Formula FROM dbo.Kpi_Definition WHERE IsActive = 1`);
     const sc = scopeOf(req);
-    const own = x => sc.seeAll || saleKey(x.SaleName) === sc.me;
+    const data = await loadScore(db, { from, to, sale: sc.seeAll ? null : (req.user && req.user.saleName) || '' });
+    const def = await db.request().query(`SELECT KpiCode, Formula FROM dbo.Kpi_Definition WHERE IsActive = 1`);
+    const own = x => sc.seeAll || saleKey(x.sale) === sc.me;
     res.json({
-      allowed: true, from, to,
-      seeAll: sc.seeAll,
+      allowed: true, from, to, seeAll: sc.seeAll,
+      closed: data.closed, closedBy: data.closedBy, closedAt: data.closedAt, closedMonths: data.closedMonths,
+      prior: data.prior, pipeline: data.pipeline,
       defs: def.recordset.map(x => ({ code: t(x.KpiCode), formula: t(x.Formula) })),
-      lines: (r.recordsets[0] || []).filter(own).map(x => ({
-        sale: t(x.SaleName), group: t(x.GroupCode), code: t(x.KpiCode), name: t(x.KpiName),
-        cat: t(x.Category), unit: t(x.Unit), dir: t(x.Direction), sort: n(x.SortNo),
-        target: x.TargetValue == null ? null : n(x.TargetValue), weight: x.Weight == null ? null : n(x.Weight),
-        actual: x.ActualValue == null ? null : n(x.ActualValue), score: x.Score == null ? null : n(x.Score),
-        num: x.Numerator == null ? null : n(x.Numerator), den: x.Denominator == null ? null : n(x.Denominator),
-      })),
-      people: (r.recordsets[1] || []).filter(own).map(x => ({
-        sale: t(x.SaleName), group: t(x.GroupCode), score: x.TotalScore == null ? null : n(x.TotalScore),
-        weight: x.WeightUsed == null ? null : n(x.WeightUsed), grade: t(x.Grade),
-      })),
+      lines: data.lines.filter(own),
+      people: data.people.filter(own),
     });
   } catch (e) {
     if (e.number >= 50000 && e.number < 60000) {
@@ -597,5 +542,6 @@ router.get('/scorecard', wrap(async (req, res) => {
 
 require('./crmContract').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./crmQuality').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
+require('./crmActivity').mount(router, { wrap, sql, pool, userOf, str, date, bad, scopeOf, assertMine, t, d });
 
 module.exports = router;

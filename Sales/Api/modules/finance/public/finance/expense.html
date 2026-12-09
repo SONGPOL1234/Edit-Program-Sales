@@ -17,7 +17,7 @@
   <div id="list"></div>
   <h2>ตามงาน</h2>
   <div id="jobList"></div>
-  <p class="note">ยอดนี้คือรายจ่ายที่ฝ่ายบัญชีบันทึกเอง ผูกใบเสนอราคาหรือรุ่นอบรมได้รายการละหนึ่งงาน ยังไม่ดึงจากสมุดบัญชีเดิม</p>
+  <p class="note">ยอดตั้งแต่ 20,000 บาทต้องให้ผู้จัดการอนุมัติก่อนนับในงบ เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้ ภาษีซื้อไปโผล่ในหน้ารายงานภาษี</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
     <div class="mhead"><h3>บันทึกรายจ่าย</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
@@ -25,6 +25,8 @@
       <div><label>ผู้รับเงิน *</label><input id="payee" placeholder="เช่น ผู้ขายอะไหล่"></div>
       <div class="w2"><label>รายการ *</label><input id="title" placeholder="เช่น ค่าอะไหล่"></div>
       <div><label>ยอด *</label><input id="amt" type="number" min="0" value="0"></div>
+      <div><label>หมวด</label><input id="cat" placeholder="เช่น ค่าเช่า"></div>
+      <div><label>ภาษีซื้อ</label><input id="vat" type="number" min="0" value="0"></div>
       <div><label>ใบเสนอราคา</label><input id="qn" placeholder="ว่างได้"></div>
       <div><label>รุ่นอบรม</label><input id="cls" placeholder="ว่างได้"></div>
       <div><label>หมายเหตุ</label><input id="note"></div>
