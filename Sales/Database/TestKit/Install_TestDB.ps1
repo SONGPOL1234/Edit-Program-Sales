@@ -176,6 +176,8 @@ if (-not $NoSample) {
     if (-not (Test-Path $sample)) { throw "ไม่พบ $sample : รัน python -I build_sample_data.py ก่อน" }
     Invoke-SqlFile $db $sample
     Invoke-SqlFile $db (Join-Path $Kit 'Sample_Account_Data.sql')   # เอกสารบัญชีตัวอย่าง (IV BL CT AP PM EI EE WH) ผูกกับข้อมูลชุดบน
+    Invoke-SqlFile $db (Join-Path $Kit 'Sample_Procurement_Data.sql')   # ใบขอซื้อ / ใบสั่งซื้อเดิม (tblPR tblPO) ผูกกับตั้งหนี้ชุดบน
+    Invoke-SqlFile $db (Join-Path $Kit 'Sample_Staff_Training.sql')   # ประวัติอบรม/การศึกษาพนักงานเดิม (Traning tbEducation) ใช้เป็นหลักฐานวิทยากรภายใน
 }
 
 # ---------------------------------------------------------------- 2) สคริปต์ระบบขายทั้งลำดับ + ตรวจว่า proc สำคัญเป็นเวอร์ชันล่าสุด

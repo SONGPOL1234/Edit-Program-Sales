@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบขอซื้อ / ใบสั่งซื้อ โปรแกรมเดิม</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ใบขอซื้อ / ใบสั่งซื้อ โปรแกรมเดิม</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">procurement</a> · <a href="../product/purchase.html#po">ใบสั่งซื้อระบบนี้</a> · <a href="../finance/payable.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">เจ้าหนี้ผู้ขาย</a></span>
+  <span class="asof">CalLAB · อ่านอย่างเดียว</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="po">ใบสั่งซื้อ (PO)</button><button data-t="pr">ใบขอซื้อ (PR)</button></div>
+  <section id="po"><div class="panel"><div class="filters">
+      <div><label>ตั้งแต่</label><input type="date" id="poFrom"></div><div><label>ถึง</label><input type="date" id="poTo"></div>
+      <div><label>ค้นเลขที่ (ทุกช่วงวัน)</label><input type="search" id="poQ" placeholder="PO / PR / ผู้ขาย / QN / AP"></div>
+      <div><label>&nbsp;</label><button class="btn primary" id="poLoad">โหลด</button></div></div></div>
+    <div id="poList"></div>
+    <p class="note">ใบสั่งซื้อจากหน้าจอ Purchase Order ของโปรแกรมเดิม · สถานะมาจากตั้งหนี้ (AP) ที่อ้างเลข PO นี้ : ยังไม่ตั้งหนี้ = รอของ / ใบกำกับ, ตั้งหนี้แล้ว, จ่ายแล้ว (มีใบสำคัญจ่าย)
+      · ใบสั่งซื้อที่ออกในระบบนี้ (เลข PO-V…) อยู่ที่หน้า <a href="../product/purchase.html#po">ใบสั่งซื้อและรับของ</a> · คลิกแถวเพื่อดูรายการ</p>
+  </section>
+  <section id="pr" hidden><div class="panel"><div class="filters">
+      <div><label>ตั้งแต่</label><input type="date" id="prFrom"></div><div><label>ถึง</label><input type="date" id="prTo"></div>
+      <div><label>ค้นเลขที่ (ทุกช่วงวัน)</label><input type="search" id="prQ" placeholder="PR / PO / ผู้ขาย / ผู้ขอ / QN"></div>
+      <div><label>&nbsp;</label><button class="btn primary" id="prLoad">โหลด</button></div></div></div>
+    <div id="prList"></div>
+    <p class="note">ใบขอซื้อจากหน้าจอ Purchase Request ของโปรแกรมเดิม อนุมัติ หัวหน้าแผนก → แล็บ → จัดซื้อ → MD / GM (เฉพาะใบที่ต้องเซ็น) · คลิกแถวเพื่อดูรายการและผู้อนุมัติ</p>
+  </section>
+</main>
+<script src="legacy.js"></script>
+</body>
+</html>

@@ -42,7 +42,7 @@ async function snapshot(me) {
                     WHERE c.CourseId = co.CourseId AND c.Status = 'DONE' AND c.StartDate > DATEADD(DAY, -365, CAST(GETDATE() AS DATE)))
     FROM dbo.Tr_Course co LEFT JOIN dbo.Tr_Course nx ON nx.CourseId = co.NextCourseId
     ORDER BY co.CourseCode;
-    SELECT t.TrainerId, t.TrainerName, t.Expertise, t.Active, t.TrainerType, t.Phone, t.Email, t.FeePerDay,
+    SELECT t.TrainerId, t.TrainerName, t.Expertise, t.Active, t.TrainerType, t.Phone, t.Email, t.FeePerDay, t.TechId,
            p.Classes12m, p.Hours12m, p.Revenue12m, p.AvgTrainerScore, p.Evaluations,
            Upcoming = (SELECT COUNT(*) FROM dbo.Tr_Class c
                        WHERE c.TrainerId = t.TrainerId AND c.Status <> 'CANCEL' AND c.EndDate >= CAST(GETDATE() AS DATE))
@@ -154,7 +154,7 @@ async function snapshot(me) {
       runs12: n(r.Runs12), pax12: n(r.Pax12), revenue12: n(r.Rev12),
     })),
     trainers: q.recordsets[1].map(r => ({
-      id: r.TrainerId, name: t(r.TrainerName), expertise: t(r.Expertise), type: t(r.TrainerType) || 'I',
+      id: r.TrainerId, name: t(r.TrainerName), expertise: t(r.Expertise), type: t(r.TrainerType) || 'I', techId: t(r.TechId),
       phone: t(r.Phone), email: t(r.Email), fee: r.FeePerDay == null ? null : n(r.FeePerDay), active: !!r.Active,
       classes12: n(r.Classes12m), hours12: n(r.Hours12m), revenue12: n(r.Revenue12m),
       score: r.AvgTrainerScore == null ? null : n(r.AvgTrainerScore), evals: n(r.Evaluations), upcoming: n(r.Upcoming),
@@ -303,6 +303,10 @@ router.post('/trainer', EDIT, wrap(async (req, res) => {
     evidence: str(q.evidence, 50),
     expire: q.expire ? date(q.expire, 'วันหมดอายุ') : null,
   })).filter(q => q.name) : null;
+  /* วิทยากรภายในผูกกับพนักงานในโปรแกรมเดิม (Technical) เพื่อใช้ประวัติอบรม / การศึกษาเดิมเป็นหลักฐานคุณสมบัติ : ตรวจก่อนบันทึก */
+  const link = Object.prototype.hasOwnProperty.call(b, 'techId');
+  const techId = link && type === 'I' ? str(b.techId, 5) : null;
+  if (techId) await checkStaff(num(b.id, 'วิทยากร', 1), techId);
   const r = await (await pool()).request()
     .input('TrainerName', sql.NVarChar(150), name)
     .input('Expertise', sql.NVarChar(200), str(b.expertise, 200))
@@ -317,7 +321,52 @@ router.post('/trainer', EDIT, wrap(async (req, res) => {
     .input('User', sql.NVarChar(50), user50(req))
     .execute('dbo.sp_Tr_SaveTrainer');
   const row = r.recordset && r.recordset[0];
+  if (row && (link || type === 'E')) {
+    await (await pool()).request().input('I', sql.Int, Number(row.TrainerId)).input('T', sql.NVarChar(5), techId)
+      .query('UPDATE dbo.Tr_Trainer SET TechId = @T WHERE TrainerId = @I');
+  }
   res.json({ ok: true, id: row && Number(row.TrainerId), name: row && row.TrainerName });
+}));
+
+async function checkStaff(id, techId) {
+  const c = (await (await pool()).request().input('I', sql.Int, id || 0).input('T', sql.NVarChar(5), techId)
+    .query(`SELECT Staff = (SELECT COUNT(*) FROM dbo.Technical WHERE LTRIM(RTRIM(TechId)) = @T),
+      Other = (SELECT TOP (1) TrainerName FROM dbo.Tr_Trainer WHERE TechId = @T AND TrainerId <> @I)`)).recordset[0];
+  if (!c.Staff) bad('ไม่พบพนักงานรหัสนี้ในโปรแกรมเดิม');
+  if (c.Other) bad('พนักงานคนนี้ผูกกับวิทยากร ' + c.Other + ' อยู่แล้ว');
+}
+
+/* พนักงานจากโปรแกรมเดิม (Technical) สำหรับเลือกเป็นวิทยากรภายใน + จำนวนหลักสูตร / ชั่วโมงที่เคยอบรม (Traning) */
+router.get('/staff', EDIT, wrap(async (req, res) => {
+  const raw = str(req.query.q, 60);
+  const q = raw ? '%' + raw.replace(/[[%_]/g, c => '[' + c + ']') + '%' : null;
+  const r = await (await pool()).request().input('Q', sql.NVarChar(70), q).query(`
+    SELECT TOP (50) TechId, TechName, NameThai, SurnameThai, Position, Department, TechStatus, TrainerId, CoursesTaken, TrainingHours,
+           LastTraining = CONVERT(CHAR(10), LastTraining, 23)
+    FROM dbo.v_CL_TrainerStaff
+    WHERE @Q IS NULL OR TechId LIKE @Q OR TechName LIKE @Q OR NameThai LIKE @Q OR SurnameThai LIKE @Q OR Position LIKE @Q OR Department LIKE @Q
+    ORDER BY TechName`);
+  res.json({ ok: true, rows: r.recordset.map(x => ({
+    techId: t(x.TechId), name: t(x.TechName), nameTh: [t(x.NameThai), t(x.SurnameThai)].filter(Boolean).join(' ') || null,
+    position: t(x.Position), dept: t(x.Department), status: t(x.TechStatus), trainerId: x.TrainerId == null ? null : Number(x.TrainerId),
+    courses: n(x.CoursesTaken), hours: n(x.TrainingHours), last: d(x.LastTraining),
+  })) });
+}));
+
+/* ประวัติอบรม (Traning) และการศึกษา (tbEducation) ของพนักงานในโปรแกรมเดิม : อ่านอย่างเดียว */
+router.get('/staff/:techId/history', EDIT, wrap(async (req, res) => {
+  const id = str(req.params.techId, 5);
+  if (!id) bad('ไม่มีรหัสพนักงาน');
+  const r = await (await pool()).request().input('T', sql.NVarChar(5), id).query(`
+    SET NOCOUNT ON;
+    SELECT D = CONVERT(CHAR(10), dbo.fn_CL_Date(x.DateTran), 23), x.Course, x.Instructor, x.Institution, x.Description, x.TranHours, x.CreditHours
+    FROM dbo.Traning x WHERE LTRIM(RTRIM(x.TechId)) = @T ORDER BY dbo.fn_CL_Date(x.DateTran) DESC;
+    SELECT e.ItemEducation, e.Course, e.Department, e.Institution, e.Grade, e.YearEnd
+    FROM dbo.tbEducation e WHERE LTRIM(RTRIM(e.TechId)) = @T ORDER BY e.ItemEducation;`);
+  res.json({ ok: true,
+    training: r.recordsets[0].map(x => ({ date: d(x.D), course: t(x.Course), instructor: t(x.Instructor), institution: t(x.Institution), desc: t(x.Description), hours: n(x.TranHours), credit: n(x.CreditHours) })),
+    education: r.recordsets[1].map(x => ({ course: t(x.Course), dept: t(x.Department), institution: t(x.Institution), grade: t(x.Grade), year: t(x.YearEnd) })),
+  });
 }));
 
 router.post('/class', EDIT, wrap(async (req, res) => {

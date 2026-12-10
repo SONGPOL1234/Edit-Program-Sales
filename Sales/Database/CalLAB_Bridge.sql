@@ -150,7 +150,14 @@ SELECT q.QuotationID, QNNo = q.QuotationNo, q.Revision,
        InquiryDate  = CAST(q.InquiryDate AS DATE),
        ReceiveDate  = dbo.fn_CL_Date(q.ReceiveDate),
        SubmitDate   = dbo.fn_CL_Date(q.SubmitDate),
-       q.QuotationType, q.Subject,
+       /* ชนิดงานยึด Subject ของโปรแกรมเดิมก่อน (ยอดซ่อม = Subject งานซ่อม) ไม่ตรงคำไหนจึงใช้ QuotationType เดิม */
+       QuotationType = COALESCE(CASE WHEN q.Subject LIKE N'%Repair%' OR q.Subject LIKE N'%ซ่อม%' THEN N'Repair'
+                                     WHEN q.Subject LIKE N'%Training%' OR q.Subject LIKE N'%อบรม%' THEN N'Training'
+                                     WHEN q.Subject LIKE N'%Rental%' OR q.Subject LIKE N'%เช่า%' THEN N'Rental'
+                                     WHEN q.Subject LIKE N'%Product%' OR q.Subject LIKE N'%ขายสินค้า%' THEN N'Product'
+                                     WHEN q.Subject LIKE N'%Calibration%' OR q.Subject LIKE N'%สอบเทียบ%' THEN N'Calibration' END,
+                                NULLIF(LTRIM(RTRIM(q.QuotationType)), N'')),
+       q.Subject,
        IsSalesSubject = CAST(CASE WHEN s.Subject IS NULL THEN 0 ELSE 1 END AS BIT),
        QuoPrice     = CAST(ISNULL(q.Qprice, 0) AS DECIMAL(18,2)),
        CurrencyCode = CASE WHEN NULLIF(q.Currency, N'') IS NULL OR q.Currency IN (N'Baht', N'บาท') THEN 'THB' ELSE LEFT(UPPER(q.Currency), 3) END,

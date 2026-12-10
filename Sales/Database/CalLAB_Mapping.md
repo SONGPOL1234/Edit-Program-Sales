@@ -15,6 +15,14 @@
 | crm ลูกค้า | Customers & Sales | `Customer`, `Contact`, `tblCustomerRQ` (`v_CL_Customer`, `v_CL_Contact`, `sp_Cus_SyncFromCalLAB`) | `tblCommission`, `tblCommissionList` (ดูข้อสังเกต), `tblCustomerReq` |
 | crm สถานะงาน | Calibration Workflow → Billing | `Instrument`, `History`, `Workorder`, `tblDelivery`, `tblInvoice` + `tblInvoiceList` (`v_CL_ItemStatus` → `St_ItemTrack`) | `tblTracking`, `tblBill` (สถานะยังไม่มีขั้นวางบิล) |
 | finance | Billing + ฝั่งจ่าย | `tblDelivery`, `tblBill`, `tblInvoice`, `tblCreditNote`, `tblWHTax`, `tblPayable`, `tblPaymentV`, `tblIExpenses`, `tblEExpenses`, `tblExpData` (`Account_Bridge.sql`, ดู `Account_Mapping.md`) | — |
+| crm Recall | Calibration Workflow | วันถึงกำหนดจาก `Instrument` + `History.NextDate` (`v_CL_CalEvent`, `v_CL_RecallDetail`, `sp_Rc_SyncFromCalLAB`) งานติดตามเก็บเองใน `Rc_*` | `TblRecall` (เป็นการทวนสอบเครื่องมือมาตรฐานของแล็บ ไม่ใช่ลูกค้า : ไม่ใช้) |
+| procurement | Procurement | `tblSupplier` → `Pd_Supplier` · `tblPayable` (เจ้าหนี้เดิม) · `tblPR` `tblPRList` `tblPO` `tblPOList` อ่านอย่างเดียว (`Procurement_Bridge.sql` ลำดับ 35, หน้า `procurement/legacy.html`) ใบสั่ง รับของ เจ้าหนี้ที่ระบบนี้ทำเก็บใน `Pd_*` (เลข PO-V… ไม่ชนเลขเดิม) | — |
+| repair | Quotations | ใบเสนอราคางานซ่อม = `Quotation.Subject` งานซ่อม (`v_CL_Quotation.QuotationType` ยึด Subject ก่อน QuotationType เดิม) ขั้นซ่อม ช่าง อะไหล่ ไม่มีในฐานเดิม : เก็บเองใน `Qt_Repair*` | — |
+| kpi | Quotations + Billing | ยอดเสนอ `Quotation` (ผ่าน `Qt_Quotation`) ยอดบิล `tblInvoice` / `tblDelivery` (ผ่าน `St_ItemTrack`, `v_CL_Invoice`, `v_Ac_OpenInvoice`) สกอร์การ์ด บันทึกเหตุการณ์ ไม่มีตารางเดิม : เก็บเองใน `Kpi_*` `Crm_Activity` | — |
+| training | ไม่มีสมุดขายหลักสูตร | ขายหลักสูตรให้ลูกค้า (หลักสูตร รุ่น ลงทะเบียน ผู้เรียน ใบประกาศ วิทยากร) ไม่มีตารางเดิม : เก็บเองใน `Tr_*` · วิทยากรภายในผูก `Tr_Trainer.TechId` → `Technical` แล้วแสดง `Traning` + `tbEducation` เดิมเป็นหลักฐานคุณสมบัติ (อ่านอย่างเดียว, `/api/training/staff`) · ใบเสนอราคา Training Fee เดิมมีวิว `v_CL_TrainingQuotation` แต่ยังไม่ได้ใช้ในหน้าใด | `Traning` `tbEducation` = ประวัติอบรม / การศึกษาของพนักงาน ไม่ใช่การขายหลักสูตร |
+| crm pipeline | ไม่มีสมุดนี้ | โอกาสขายไม่มีตารางเดิม : เก็บเองใน `Crm_Opportunity` `Crm_OppStage` `Crm_OppHist` (ผูกลูกค้าด้วย CustomerID เดิม) | — |
+| crm สินค้า / สต็อก | ไม่มีสมุดนี้ | ทะเบียนสินค้า สต็อก ไม่มีตารางเดิม : เก็บเองใน `Pd_Product` `Pd_ProductAlias` `Pd_StockMove` · บรรทัดขายสินค้าในใบเสนอเดิมอ่านผ่าน `v_CL_ProductSaleLine` → `Pd_SaleLine` | — |
+| ops | ไม่มีสมุดนี้ | เฝ้าระบบไม่มีตารางเดิม : เก็บเองใน `Sys_ModuleCheck` (`Ops_Monitor.sql`) | — |
 
 - ทวงหนี้ งบประมาณ กระทบยอดธนาคาร ไม่มีตารางเดิม : เก็บในตารางของระบบนี้เอง
 - sync `QuotationCost` : เพิ่มเฉพาะใบที่ยังไม่มีต้นทุนในระบบนี้ (ไม่ทับที่แก้แล้ว) · `CDComm` / `PDComm` ถือเป็น COM % ตามหน้าจอ Cost Details **ต้องยืนยันกับข้อมูลจริง** ถ้าเป็นจำนวนเงินต้องแก้

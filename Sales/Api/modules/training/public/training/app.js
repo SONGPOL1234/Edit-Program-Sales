@@ -512,9 +512,44 @@ function openTrainer(t) {
   renderCourses(t ? t.courses.map(c => c.id) : []);
   renderQuals(t ? t.quals : []);
   $("trHist").innerHTML = t ? trainerHist(t.id) : "";
+  $("tStaffQ").value = "";
+  staffBox(t ? t.techId : null);
   dTrainer.err("");
   dTrainer.open();
 }
+/* วิทยากรภายใน : ผูกพนักงานในโปรแกรมเดิม แล้วแสดงประวัติอบรม / การศึกษาเดิมเป็นหลักฐานคุณสมบัติ (อ่านอย่างเดียว) */
+async function staffBox(sel) {
+  $("tStaffBox").hidden = $("tType").value !== "I";
+  if ($("tStaffBox").hidden) return;
+  const id = sel === undefined ? $("tStaff").value : sel;
+  try {
+    const rows = (await api("staff?q=" + encodeURIComponent($("tStaffQ").value.trim()))).rows;
+    if (id && !rows.some(r => r.techId === id)) rows.unshift({ techId: id, name: id });
+    $("tStaff").innerHTML = `<option value="">ไม่ผูก</option>` + rows.map(r => `<option value="${esc(r.techId)}">${esc(r.techId + " " + (r.name || "") + (r.position ? " · " + r.position : "") + (r.courses ? " · อบรม " + r.courses + " หลักสูตร " + r.hours + " ชม." : ""))}</option>`).join("");
+    $("tStaff").value = id || "";
+  } catch (e) { $("tStaff").innerHTML = `<option value="${esc(id || "")}">${esc(id || "ไม่ผูก")}</option>`; dTrainer.err("โหลดรายชื่อพนักงานไม่ได้: " + e.message); }
+  staffHist();
+}
+async function staffHist() {
+  const id = $("tStaff").value, box = $("tStaffHist");
+  if (!id) { box.innerHTML = ""; return; }
+  try {
+    const h = await api("staff/" + encodeURIComponent(id) + "/history");
+    const tr = h.training.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>วันที่</th><th>หลักสูตร</th><th>สถาบัน / ผู้สอน</th><th class="r">ชม.</th></tr></thead><tbody>`
+      + h.training.map(x => `<tr><td>${esc(ListView.date(x.date))}</td><td>${esc(x.course || "")}</td><td>${esc([x.institution, x.instructor].filter(Boolean).join(" · "))}</td><td class="r">${x.hours || ""}</td></tr>`).join("") + `</tbody></table></div>` : `<p class="note">ไม่มีประวัติอบรมในโปรแกรมเดิม</p>`;
+    const ed = h.education.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>วุฒิ / สาขา</th><th>สถาบัน</th><th>ผล</th><th>ปีที่จบ</th></tr></thead><tbody>`
+      + h.education.map(x => `<tr><td>${esc([x.course, x.dept].filter(Boolean).join(" · "))}</td><td>${esc(x.institution || "")}</td><td>${esc(x.grade || "")}</td><td>${esc(x.year || "")}</td></tr>`).join("") + `</tbody></table></div>` : `<p class="note">ไม่มีประวัติการศึกษาในโปรแกรมเดิม</p>`;
+    box.innerHTML = `<p class="lmeta">ประวัติอบรมจากโปรแกรมเดิม (${h.training.length})</p>${tr}<p class="lmeta">การศึกษาจากโปรแกรมเดิม (${h.education.length})</p>${ed}`;
+  } catch (e) { box.innerHTML = `<p class="note">อ่านประวัติไม่ได้: ${esc(e.message)}</p>`; }
+}
+$("tType").addEventListener("change", () => staffBox());
+$("bStaff").onclick = () => staffBox();
+$("tStaffQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); staffBox(); } });
+$("tStaff").addEventListener("change", () => {
+  const o = $("tStaff").selectedOptions[0];
+  if (o && o.value && !$("tName").value.trim()) $("tName").value = o.textContent.split(" · ")[0].slice(o.value.length + 1).trim();
+  staffHist();
+});
 function qualRow(q) {
   const row = document.createElement("div");
   row.className = "qrow";
@@ -597,7 +632,7 @@ $("bQual").onclick = () => $("qRows").append(qualRow({}));
 $("bTrainer").onclick = () => run(dTrainer, () => api("trainer", {
   id: +$("trId").value || undefined,
   name: $("tName").value, type: $("tType").value, fee: $("tFee").value === "" ? null : +$("tFee").value,
-  phone: $("tPhone").value, email: $("tEmail").value, expertise: $("tExp").value, active: $("tActive").checked,
+  phone: $("tPhone").value, email: $("tEmail").value, expertise: $("tExp").value, active: $("tActive").checked, techId: $("tType").value === "I" ? $("tStaff").value : "",
   courses: [...$("cChecks").querySelectorAll("input:checked")].map(x => +x.value),
   quals: [...$("qRows").querySelectorAll(".qrow")].map(row => ({ name: row.querySelector("[data-n]").value, evidence: row.querySelector("[data-e]").value, expire: row.querySelector("[data-x]").value })).filter(q => q.name.trim()),
 }));

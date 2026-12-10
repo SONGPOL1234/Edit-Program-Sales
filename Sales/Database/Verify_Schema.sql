@@ -57,5 +57,8 @@ IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_SyncFromCalLAB')) NOT LIKE N'%Quotati
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_SyncFromCalLAB')) NOT LIKE N'%QuotationRemark%'
     THROW 50916, N'sync ใบเสนอราคาไม่ดึงต้นทุน (QuotationCost) และบันทึกติดตาม (QuotationRemark) : รัน CalLAB_Bridge.sql ใหม่ แล้ว CalLAB_Bridge_Part2.sql และ Procurement_Workflow.sql', 1;
 
+IF OBJECT_ID(N'dbo.v_CL_PurchaseOrder') IS NULL OR OBJECT_ID(N'dbo.v_CL_PurchaseRequest') IS NULL
+    THROW 50917, N'ยังไม่มีวิวใบขอซื้อ / ใบสั่งซื้อของโปรแกรมเดิม : รัน Procurement_Bridge.sql', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

@@ -33,7 +33,8 @@ $SalesInstallOrder = @(
     @{ N = 29; File = 'Database\Repair_Counter.sql' },
     @{ N = 30; File = 'Database\Procurement_Rules.sql' },
     @{ N = 31; File = 'Database\Kpi_Rules.sql' },
-    @{ N = 32; File = 'Database\Account_SalesDocs.sql' }
-    @{ N = 33; File = 'Database\Account_Bridge.sql' }
-    @{ N = 34; File = 'Database\Account_Issue.sql' }
+    @{ N = 32; File = 'Database\Account_SalesDocs.sql' },
+    @{ N = 33; File = 'Database\Account_Bridge.sql' },
+    @{ N = 34; File = 'Database\Account_Issue.sql' },
+    @{ N = 35; File = 'Database\Procurement_Bridge.sql' }
 )

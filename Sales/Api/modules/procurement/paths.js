@@ -14,6 +14,7 @@ function miss(res, error) { res.status(404).json({ ok: false, error: error || '�
 function send(req, res, body) { res.json(D.present(req, body)); }
 
 module.exports = function mount(router) {
+  require('./legacy')(router);   // ใบขอซื้อ / ใบสั่งซื้อของโปรแกรมเดิม (อ่านอย่างเดียว)
   router.get(['/', '/dashboard'], wrap(async (req, res) => {
     const c = await D.counts();
     send(req, res, { ok: true, ...c });
