@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบแจ้งหนี้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<script src="docview.js"></script>
+<script src="docedit.js"></script>
+</head>
+<body>
+<header>
+  <h1>ใบแจ้งหนี้</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="bill.html">ใบวางบิล</a> · <a href="receipt.html">ใบกำกับ/ใบเสร็จ</a> · <a href="creditnote.html">ใบลดหนี้</a> · <a href="../account/">ลูกหนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ใบแจ้งหนี้ (IV) จากหน้าจอ Delivery / Invoice List ของโปรแกรมเดิม (อ่านอย่างเดียว) รวมกับใบเลข IVN ที่ระบบนี้ออก · สถานะ "รับเงินแล้ว" เมื่อมีใบกำกับ/ใบเสร็จ (RV) ที่ไม่ยกเลิกอ้างใบนี้ หรือติ๊ก "จ่ายเงินแล้ว" ในโปรแกรมเดิม · "เกินกำหนด" ใช้ Due Date ในใบ · ยอดในใบ = ก่อน VAT + VAT (ลูกค้าหัก ณ ที่จ่ายตอนจ่าย) · คลิกแถวเพื่อดูรายการ (มีหน่วย) เครื่องมือในใบ และเอกสารที่เกี่ยวข้อง · พิมพ์แบบฟอร์ม A4 ได้จากปุ่มในหน้ารายละเอียด</p>
+</main>
+<script>DocEdit.page(document.getElementById("list"), "iv");</script>
+</body>
+</html>

@@ -2,20 +2,29 @@
 <html lang="th">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ภาษีขาย</title>
+<title>ภาษี</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
-  <h1>ภาษีขาย</h1>
+  <h1>ภาษี</h1>
   <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="../account/">ลูกหนี้</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
-  <div id="list"></div>
-  <p class="note">ฐานภาษีรวมใบสอบเทียบ ใบสินค้า และอบรมที่วางบิลแล้ว ราคายังไม่รวมภาษี จึงคูณด้วยอัตรา VAT ของแบบฟอร์ม ภาษีซื้อคือยอดที่บันทึกในสมุดรายจ่าย ยังไม่ครบสำหรับยื่น ภ.พ.30 ถ้ามีภาษีซื้อที่ยังไม่ได้บันทึก</p>
+  <div class="utabs" id="tabs">
+    <button data-t="out">ภาษีขาย</button><button data-t="in">ภาษีซื้อ</button><button data-t="pp30">ภ.พ.30</button><button data-t="wht">หัก ณ ที่จ่าย</button>
+  </div>
+  <section id="out"><div id="outList"></div>
+    <p class="note">จากใบกำกับภาษี/ใบเสร็จ (RV) ในโปรแกรมเดิมที่ไม่ยกเลิก ตามวันที่ RV ใช้ยอดภาษีที่พิมพ์ในใบ หักใบลดหนี้ที่อ้าง RV · แยกธุรกิจตาม Subject ของ RV · ค่าอบรมที่ไม่ได้ออก RV ในโปรแกรมเดิมไม่อยู่ในนี้</p></section>
+  <section id="in" hidden><div id="inList"></div>
+    <p class="note">ตั้งหนี้ (AP) และค่าใช้จ่ายมี VAT (EI) ในโปรแกรมเดิม + สมุดรายจ่ายที่อนุมัติแล้ว + ใบรับของจัดซื้อ (PO ที่ตั้งหนี้ในโปรแกรมเดิมแล้วไม่นับซ้ำ) ตามวันที่เอกสาร</p></section>
+  <section id="pp30" hidden><div id="ppList"></div>
+    <p class="note">ภาษีขาย − ภาษีซื้อ รายเดือน ใช้ตรวจก่อนยื่น ภ.พ.30 · ยอดบวก = ต้องชำระ ยอดลบ = เครดิตภาษียกไป</p></section>
+  <section id="wht" hidden><div id="whtList"></div>
+    <p class="note">หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) ที่บริษัทหักผู้รับเงิน ในโปรแกรมเดิม แยกแบบที่ยื่น · ส่วนที่ลูกค้าหักบริษัทอยู่ที่หน้ารับเงิน</p></section>
 </main>
 <script src="tax.js"></script>
 </body>

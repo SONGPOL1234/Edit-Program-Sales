@@ -283,6 +283,11 @@ GO
    6) SYNC : Quotation (ตาราง Quotation / QuotationItem เดิมเป็นต้นฉบับ)
       ข้อมูลที่มีเฉพาะระบบใหม่ (เหตุผลไม่ได้งาน, SourceType, ตัวเชื่อม Recall, follow-up) ไม่ถูกเขียนทับ
    --------------------------------------------------------------------- */
+/* ผลการติดตามสำหรับบันทึกที่มาจาก QuotationRemark (ไม่มีผล) : ไม่อยู่ในตัวเลือกของหน้าจอ (FRESULTS ใน quotation.js) */
+IF OBJECT_ID('dbo.Qt_FollowUpResult') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Qt_FollowUpResult WHERE ResultCode = 'CALLAB')
+    INSERT dbo.Qt_FollowUpResult (ResultCode, ResultText, NextStatus) VALUES ('CALLAB', N'บันทึกจากโปรแกรมเดิม', NULL);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_Qt_SyncFromCalLAB @SinceDays INT = NULL
 AS
 BEGIN
@@ -326,6 +331,31 @@ BEGIN
         VALUES (s.QNNo, s.LineNum, s.Description, s.SerialNo, s.Manuf, s.Model, s.Qty, s.UnitPrice,
          CASE WHEN s.UnitPrice > 0 THEN CAST(ROUND(100.0 * s.UDiscount / s.UnitPrice, 2) AS DECIMAL(5,2)) ELSE 0 END,
          s.PONo, s.PODate, s.InvoiceNo, s.InvoiceDate, s.ForecastDate, s.LineStatus);
+
+    /* ต้นทุน (QuotationCost 1:1) -> Qt_CostDetail : เพิ่มเฉพาะใบที่ยังไม่มี ไม่ทับที่แก้ในระบบนี้
+       CDComm / PDComm = COM % (หน้าจอ Cost Details) จึงตัดให้อยู่ 0..100 ; ช่องอื่นชื่อตรงกันทีละช่อง */
+    INSERT dbo.Qt_CostDetail (QNNo, OnSiteDate, OnSiteArea, EngCostPerDay, EngStaff, LeadCostPerDay, LeadStaff, OilPerKm, Km,
+        Transport, TransCostPerTrip, Trips, Hotel, HotelCostPerNight, Rooms, ComPct, SubContract, OthersCal, RemarkCal,
+        ProdCost, ProdComPct, ProdTaxVat, ProdOthers, RemarkProd)
+    SELECT q.QNNo, CAST(c.CDOnsiteDate AS DATE), NULLIF(LTRIM(RTRIM(c.CDOnsiteArea)), N''),
+        ISNULL(c.CDEngineerCostDay, 0), ISNULL(c.CDEngineerStaff, 0), ISNULL(c.CDLeadCostDay, 0), ISNULL(c.CDLeadStaff, 0),
+        ISNULL(c.CDOilCostKm, 0), ISNULL(c.CDOilKm, 0), NULLIF(LTRIM(RTRIM(c.CDTransport)), N''), ISNULL(c.CDTransCostTrip, 0), ISNULL(c.CDTransTrip, 0),
+        NULLIF(LTRIM(RTRIM(c.CDHotel)), N''), ISNULL(c.CDHotelCostDay, 0), ISNULL(c.CDHotelDay, 0),
+        CASE WHEN c.CDComm BETWEEN 0 AND 100 THEN c.CDComm ELSE 0 END, ISNULL(c.CDSubContract, 0), ISNULL(c.CDOthers, 0), NULLIF(LTRIM(RTRIM(c.CDRemarks)), N''),
+        ISNULL(c.PDCost, 0), CASE WHEN c.PDComm BETWEEN 0 AND 100 THEN c.PDComm ELSE 0 END, ISNULL(c.PDVat, 0), ISNULL(c.PDOhers, 0), NULLIF(LTRIM(RTRIM(c.PDRemarks)), N'')
+    FROM #q q
+    JOIN dbo.QuotationCost c ON LTRIM(RTRIM(c.QuotationNo)) = q.QNNo
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.Qt_CostDetail d WHERE d.QNNo = q.QNNo);
+
+    /* บันทึกติดตาม (QuotationRemark) -> Qt_FollowUpLog ช่องทาง OTHER ผล CALLAB : ไม่เพิ่มซ้ำ (QN + วันที่ + ข้อความ) */
+    INSERT dbo.Qt_FollowUpLog (QNNo, ContactDate, Channel, ResultCode, Note, CreatedBy)
+    SELECT q.QNNo, r.D, 'OTHER', 'CALLAB', r.Note, r.ByName
+    FROM #q q
+    CROSS APPLY (SELECT D = CAST(x.DateRemark AS DATE), Note = LEFT(LTRIM(RTRIM(CONVERT(NVARCHAR(MAX), x.NoteRemark))), 500),
+                        ByName = LEFT(NULLIF(LTRIM(RTRIM(x.ByRemark)), N''), 100)
+                 FROM dbo.QuotationRemark x WHERE LTRIM(RTRIM(x.QuotationNo)) = q.QNNo AND x.DateRemark IS NOT NULL) r
+    WHERE NULLIF(r.Note, N'') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo AND f.ResultCode = 'CALLAB' AND f.ContactDate = r.D AND f.Note = r.Note);
     COMMIT;
 
     /* สถานะหัวใบคำนวณจากบรรทัด (proc เดิมจาก Quotation_Calibration.sql) */

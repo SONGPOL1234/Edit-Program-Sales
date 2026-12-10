@@ -35,5 +35,27 @@ IF OBJECT_ID(N'dbo.Crm_Activity') IS NULL
 IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Actual')) NOT LIKE N'%Crm_Activity%'
     THROW 50909, N'sp_Kpi_Actual ไม่นับ Crm_Activity ใน KPI ACTIVITY : รัน Sales_KPI.sql ใหม่', 1;
 
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_OpenInvoice')) NOT LIKE N'%v_CL_Invoice%'
+    THROW 50910, N'v_Ac_OpenInvoice ไม่อ่านหัว IV จริง : ลูกหนี้จะกลับไปใช้ผลรวมราคาเครื่อง  ต้องจบที่ Account_Bridge.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Ac_ArAsOf')) NOT LIKE N'%v_CL_Invoice%'
+    THROW 50912, N'sp_Ac_ArAsOf ถูก Finance_Collect.sql ทับ : ลูกหนี้ ณ วันที่ไม่ตรงกับรายการค้าง  ต้องจบที่ Account_Bridge.sql', 1;
+
+IF OBJECT_ID(N'dbo.v_Ac_CashOut') IS NULL OR OBJECT_ID(N'dbo.v_Ac_VatMonth') IS NULL OR OBJECT_ID(N'dbo.v_Ac_PayableAll') IS NULL
+    THROW 50911, N'ยังไม่มีวิวบัญชี (v_Ac_CashOut / v_Ac_VatMonth / v_Ac_PayableAll) : รัน Account_Bridge.sql', 1;
+
+IF OBJECT_ID(N'dbo.Ac_DocSeries') IS NULL OR OBJECT_ID(N'dbo.Ac_WHCert') IS NULL OR OBJECT_ID(N'dbo.sp_Ac_NextDocNo') IS NULL
+    THROW 50914, N'ยังไม่มีตารางผู้ออกเอกสาร / 50 ทวิ ของระบบนี้ : รัน Account_Issue.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_WhtMonth')) NOT LIKE N'%v_Ac_WHTaxAll%'
+    THROW 50913, N'v_Ac_WhtMonth ถูก Account_Bridge.sql ทับ : ภ.ง.ด.3 / 53 ไม่นับ 50 ทวิ ที่ระบบนี้ออก  ต้องจบที่ Account_Issue.sql', 1;
+
+IF OBJECT_ID(N'dbo.Ac_Inv') IS NULL OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_VatMonth')) NOT LIKE N'%Ac_Rv%'
+    THROW 50915, N'ภาษี / ลูกหนี้ / เงินออก ไม่นับเอกสารที่ระบบนี้ออก (IVN RVN APN PMN) : รัน Account_SalesDocs.sql แล้ว Account_Bridge.sql', 1;
+
+IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_SyncFromCalLAB')) NOT LIKE N'%QuotationCost%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_SyncFromCalLAB')) NOT LIKE N'%QuotationRemark%'
+    THROW 50916, N'sync ใบเสนอราคาไม่ดึงต้นทุน (QuotationCost) และบันทึกติดตาม (QuotationRemark) : รัน CalLAB_Bridge.sql ใหม่ แล้ว CalLAB_Bridge_Part2.sql และ Procurement_Workflow.sql', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

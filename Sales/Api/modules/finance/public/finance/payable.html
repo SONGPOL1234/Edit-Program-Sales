@@ -10,14 +10,16 @@
 <body>
 <header>
   <h1>เจ้าหนี้ผู้ขาย</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">finance</a> · <a href="collect.html#cash">เงินเข้าออกรายเดือน</a> · <a href="../product/purchase.html">ใบสั่งซื้อ</a></span>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="collect.html#cash">เงินเข้าออกรายเดือน</a> · <a href="../product/purchase.html">ใบสั่งซื้อ</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
   <div id="list"></div>
   <p class="note">ยอดเจ้าหนี้สินค้าเป็นมูลค่าที่รับบวกภาษีมูลค่าเพิ่ม หักภาษีหัก ณ ที่จ่าย และหักใบลดหนี้ที่ยังไม่จ่าย
     ค่าขนส่ง อากร และพิธีการที่ระบุผู้รับเงินไว้ตอนรับของ เป็นเจ้าหนี้คนละบรรทัด
-    เลขใบแจ้งหนี้ห้ามซ้ำในผู้ขายเดียวกัน คนรับของจ่ายใบที่ตัวเองรับไม่ได้ และลบวันที่จ่ายได้เมื่อใส่เหตุผล</p>
+    เลขใบแจ้งหนี้ห้ามซ้ำในผู้ขายเดียวกัน คนรับของจ่ายใบที่ตัวเองรับไม่ได้ และลบวันที่จ่ายได้เมื่อใส่เหตุผล
+    · แถว "ตั้งหนี้เดิม" มาจากหน้าจอ Accounts Payable ของโปรแกรมเดิม (อ่านอย่างเดียว) ยอด = ยอดรวมภาษีหักภาษีหัก ณ ที่จ่าย
+    จ่ายแล้วเมื่อมีใบสำคัญจ่าย (PM) ของผู้ขายเดียวกันอ้างเลขใบกำกับหรือ PO · ใบที่ PO อยู่ในจัดซื้อของระบบนี้แล้วไม่แสดงซ้ำ</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3 id="dT">บันทึกการจ่าย</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">

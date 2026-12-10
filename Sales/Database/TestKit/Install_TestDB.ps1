@@ -175,6 +175,7 @@ if (-not $NoSample) {
     $sample = Join-Path $Kit 'Sample_CalLAB_Data.sql'
     if (-not (Test-Path $sample)) { throw "ไม่พบ $sample : รัน python -I build_sample_data.py ก่อน" }
     Invoke-SqlFile $db $sample
+    Invoke-SqlFile $db (Join-Path $Kit 'Sample_Account_Data.sql')   # เอกสารบัญชีตัวอย่าง (IV BL CT AP PM EI EE WH) ผูกกับข้อมูลชุดบน
 }
 
 # ---------------------------------------------------------------- 2) สคริปต์ระบบขายทั้งลำดับ + ตรวจว่า proc สำคัญเป็นเวอร์ชันล่าสุด

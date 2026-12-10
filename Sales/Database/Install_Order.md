@@ -37,6 +37,9 @@
 | 29 | `Database/Repair_Counter.sql` | เดินขั้นซ่อมทีละขั้น วางบิลเมื่อมี Invoice · ใบรับเครื่อง · ซ่อมซ้ำต้องเลือกฟรีหรือคิดเงิน · ล็อกอะไหล่หลังวางบิล · ตัดสต็อก · ใบสั่งผู้รับเหมา · ชั่วโมงช่าง | 16, 17, 26 |
 | 30 | `Database/Procurement_Rules.sql` | ราคาเกินเกณฑ์ค้างรออนุมัติ · จ่ายต้องมีใบแจ้งหนี้และห้ามซ้ำ · ยกเลิกจ่ายต้องมีเหตุผล · ปิดยอดค้างแทนยกเลิกใบที่รับบางส่วน · ยกเลิกใบรับและคืนผู้ขาย · บรรทัดบริการไม่เข้าสต็อก · ราคาหลายผู้ขาย · ใบขอซื้อ · ภาษีและเจ้าหนี้คนละราย · ประวัติอนุมัติ | 17, 29 |
 | 31 | `Database/Kpi_Rules.sql` | เดือนที่ปิดแล้วห้ามเขียนทับ · เปิดใหม่ต้องมีเหตุผลและเก็บผลเดิม · นับกิจกรรมที่ผูกคนหรือใบ · ผู้แนะนำต้องอยู่ในทะเบียน · น้ำหนักรวม 100 · เก็บบุคคลที่แก้เป้า | 10, 20, 26 |
+| 32 | `Database/Account_SalesDocs.sql` | เอกสารบัญชีที่ระบบนี้บันทึกเอง (ตารางเท่านั้น) : ใบแจ้งหนี้ `Ac_Inv`, วางบิล `Ac_Bill`, ใบกำกับ/ใบเสร็จ `Ac_Rv`, ลดหนี้ `Ac_Ct`, ตั้งหนี้ `Ac_Ap`, ใบสำคัญจ่าย `Ac_Pm` เลขชุดใหม่ IVN BLN RVN CTN APN PMN ไม่ชนกับโปรแกรมเดิม (ร่าง D → ออก O → ยกเลิก V) · บันทึกผ่าน `/api/account/book` เมื่อผู้จัดการตั้งให้ระบบนี้ออกชนิดนั้นแล้ว (ข้อ 34) | 27 |
+| 33 | `Database/Account_Bridge.sql` | เอกสารบัญชีของ CalLAB อ่านอย่างเดียว (`v_CL_Invoice` IV, `v_CL_TaxInvoice` RV, `v_CL_Bill`, `v_CL_CreditNote`, `v_CL_Payable` AP, `v_CL_PaymentVoucher` PM, `v_CL_Expense` EI/EE, `v_CL_WHTax`, `v_CL_ExpCode`) · สรุป `v_Ac_VatMonth` (ภ.พ.30), `v_Ac_WhtMonth`, `v_Ac_PayableAll`, `v_Ac_CashOut` · **ทับ** `v_Ac_OpenInvoice` และ `sp_Ac_ArAsOf` ให้ยอดสอบเทียบมาจากหัว IV จริง หักใบลดหนี้ และครบกำหนดจาก Due Date ในใบ · ดู [Account_Mapping.md](Account_Mapping.md) | 27, 30, 32 |
+| 34 | `Database/Account_Issue.sql` | ขั้น D ออกเอกสารบัญชีจากระบบนี้ทีละชนิด : ผู้ออกแต่ละชนิด `Ac_DocSeries` (เริ่ม = โปรแกรมเดิมทุกชนิด ย้ายได้เฉพาะ EI / EE / WH โดยผู้จัดการ ห้ามถ้าโปรแกรมเดิมยังออกหลังวันเริ่ม) · เลขต่อจากเลขสูงสุดของปีในโปรแกรมเดิม `sp_Ac_NextDocNo` · เลข EI / EE บน `Ac_Expense` · 50 ทวิ `Ac_WHCert` + `v_Ac_WHTaxAll` · **ทับ** `v_Ac_WhtMonth` ของข้อ 33 ให้นับทั้งสองแหล่ง · สวิตช์ผู้ออกคุมเอกสารของข้อ 32 ด้วย | 27, 32, 33 |
 
 **วิธีติดตั้งที่รองรับ** : `Database/Install-Sales.ps1` รันไฟล์ตามลำดับนี้ทุกครั้ง บันทึกลง `Sys_SchemaVersion` แล้วจบด้วย `Verify_Schema.sql`
 
@@ -56,6 +59,8 @@ cd Sales\Database
   - `sp_Pd_SyncSalesFromCalLAB` ต้องอ้าง `StockFrom` (ไม่งั้น Invoice ไม่ตัดสต็อก)
   - `sp_Qt_SetRepairStage` ต้องรับ `@SetDevice` (ไม่งั้นขั้นงานซ่อมกลับเป็นแบบเก่า)
   - `sp_Tr_TargetProgress` ต้องอ้าง `v_Kpi_TrainingTarget` (ไม่งั้นเป้าอบรมกลับเป็นของไฟล์อบรม)
+  - `v_Ac_OpenInvoice` ต้องอ้าง `v_CL_Invoice` (ไม่งั้นลูกหนี้กลับไปใช้ผลรวมราคาเครื่อง : รัน `Account_Bridge.sql` หลัง `Finance_Books.sql` / `Finance_Collect.sql` เสมอ)
+  - `v_Ac_WhtMonth` ต้องอ้าง `v_Ac_WHTaxAll` (ไม่งั้น ภ.ง.ด.3 / 53 ไม่นับ 50 ทวิ ที่ระบบนี้ออก : รัน `Account_Issue.sql` หลัง `Account_Bridge.sql` เสมอ)
 - ไฟล์ที่แก้พร้อมข้อ 19 (ฐานที่ติดตั้งไว้แล้วต้องรันซ้ำ) : `CalLAB_Bridge_Part2.sql` (sync ที่อยู่ที่ CalLAB แก้) แล้ว `Procurement_Workflow.sql` ตาม · `Auth_Customer.sql` (รวมลูกค้าย้ายใบขายสินค้า บันทึกการทวงหนี้ เครื่องมือ Recall และประวัติ · ตรวจเลขผู้เสียภาษีเฉพาะที่ใส่ / แก้) · `Finance_Collect.sql` · `Quotation_Guard.sql` · แล้ว `Customer_Change.sql`
 - `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
 

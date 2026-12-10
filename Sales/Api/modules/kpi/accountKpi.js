@@ -135,7 +135,8 @@ router.get('/account-kpi', wrap(async (req, res) => {
     GROUP BY p.CustomerNo, p.AccountName, p.CreditLimit
     HAVING SUM(o.Amount) > p.CreditLimit;
 
-    /* เก็บได้ภายในเครดิต : ใบสอบเทียบที่วันครบกำหนดอยู่ในปี เทียบวันที่มีเลข RV กับเทอมของรหัสบนใบ */
+    /* เก็บได้ภายในเครดิต : ใบสอบเทียบที่วันครบกำหนดอยู่ในปี เทียบวันที่มีเลข RV กับวันครบกำหนด
+       (DueDate ในหัว IV จริง ถ้ามี ไม่งั้นวันที่ใบ + เทอมของรหัสบนใบ นิยามเดียวกับ v_Ac_OpenInvoice) */
     ;WITH cfg AS (
       SELECT PayDays = ISNULL((SELECT TOP (1) PayFollowDays FROM dbo.St_Setting), 30)
     ), inv AS (
@@ -153,7 +154,8 @@ router.get('/account-kpi', wrap(async (req, res) => {
     FROM inv i
     CROSS JOIN cfg
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = i.CustomerID
-    CROSS APPLY (SELECT Due = DATEADD(DAY, ISNULL(p.CreditDays, cfg.PayDays), i.InvoiceDate)) d
+    OUTER APPLY (SELECT TOP (1) v.DueDate FROM dbo.v_CL_Invoice v WHERE v.InvoiceNo = i.InvoiceNo) h
+    CROSS APPLY (SELECT Due = COALESCE(h.DueDate, DATEADD(DAY, ISNULL(p.CreditDays, cfg.PayDays), i.InvoiceDate))) d
     WHERE d.Due >= @from AND d.Due <= @to;
 
     IF OBJECT_ID('tempdb..#docs') IS NOT NULL DROP TABLE #docs;
@@ -186,11 +188,17 @@ router.get('/account-kpi', wrap(async (req, res) => {
 
     SELECT Billed = ISNULL((
              SELECT SUM(x.Amt) FROM (
-               SELECT Amt = SUM(ISNULL(t.UnitPrice, 0))
-               FROM dbo.St_ItemTrack t
-               WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
-               GROUP BY t.InvoiceNo
-               HAVING MIN(t.InvoiceDate) >= @from AND MIN(t.InvoiceDate) <= @to
+               /* สอบเทียบ : ยอดก่อน VAT ของหัว IV จริง หักใบลดหนี้ ถ้ามี */
+               SELECT Amt = CASE WHEN hv.Net IS NOT NULL THEN hv.Net - ISNULL(hc.Diff, 0) ELSE g.Amt END
+               FROM (
+                 SELECT t.InvoiceNo, Amt = SUM(ISNULL(t.UnitPrice, 0))
+                 FROM dbo.St_ItemTrack t
+                 WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
+                 GROUP BY t.InvoiceNo
+                 HAVING MIN(t.InvoiceDate) >= @from AND MIN(t.InvoiceDate) <= @to
+               ) g
+               OUTER APPLY (SELECT TOP (1) v.Net FROM dbo.v_CL_Invoice v WHERE v.InvoiceNo = g.InvoiceNo) hv
+               OUTER APPLY (SELECT Diff = SUM(c.Diff) FROM dbo.v_CL_CreditNote c WHERE c.RefKind = 'INV' AND c.RefNo = g.InvoiceNo) hc
                UNION ALL
                SELECT SUM(s.Qty * s.UnitPrice)
                FROM dbo.Pd_SaleLine s
@@ -236,10 +244,11 @@ router.get('/account-kpi', wrap(async (req, res) => {
     SELECT ChaseDen = COUNT(*),
            ChaseNum = ISNULL(SUM(CASE WHEN lg.FirstDate IS NOT NULL AND lg.FirstDate <= DATEADD(DAY, 7, x.Due) THEN 1 ELSE 0 END), 0)
     FROM (
-      SELECT d.InvoiceNo, Due = DATEADD(DAY, ISNULL(p.CreditDays, cfg.PayDays), d.InvoiceDate), d.PaidDate, d.OpenLeft
+      SELECT d.InvoiceNo, Due = COALESCE(h.DueDate, DATEADD(DAY, ISNULL(p.CreditDays, cfg.PayDays), d.InvoiceDate)), d.PaidDate, d.OpenLeft
       FROM #docs d
       CROSS JOIN cfg
       LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = d.CustomerID
+      OUTER APPLY (SELECT TOP (1) v.DueDate FROM dbo.v_CL_Invoice v WHERE v.InvoiceNo = d.InvoiceNo) h
     ) x
     OUTER APPLY (
       SELECT FirstDate = MIN(l.ContactDate) FROM dbo.Ac_CollectLog l WHERE l.InvoiceNo = x.InvoiceNo

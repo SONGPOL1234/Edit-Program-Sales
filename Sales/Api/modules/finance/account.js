@@ -1,5 +1,6 @@
 /* API ส่วนบัญชี : ลูกหนี้จากใบแจ้งหนี้ที่ซิงก์แล้ว
-   สอบเทียบอ่านจาก St_ItemTrack (IV / RV)  สินค้าอ่านจาก Pd_SaleLine เมื่อมีการขาย
+   สอบเทียบอ่านจาก St_ItemTrack (IV / RV) ยอดใบใช้หัว IV จริงใน CalLAB (v_CL_Invoice) หักใบลดหนี้ ถ้ามี (Account_Bridge.sql)
+   ภาษี เจ้าหนี้เดิม (AP) ค่าใช้จ่ายเดิม (EI / EE) และเงินออก อ่านจากวิวใน Account_Bridge.sql  สินค้าอ่านจาก Pd_SaleLine เมื่อมีการขาย
    อบรมอ่านจาก Tr_Registration ที่วางบิลแล้ว (รับเงินก่อนมีระบบวางบิลและไม่มีวันที่ใบ ไม่นับเป็นใบแจ้งหนี้) (เลขใบ วันที่ใบ วันรับเงิน เลขใบเสร็จ บันทึกที่หน้าอบรม sp_Tr_SetBilling)
    การรับชำระมาจากโปรแกรมเดิมตอนซิงก์  วงเงินเครดิตบันทึกผ่าน sp_Cus_SetCreditLimit     */
 const express = require('express');
@@ -26,13 +27,13 @@ router.get('/data', wrap(async (req, res) => {
 
     /* ใบค้างที่โอนหนี้ไปรหัสใหม่ (เปลี่ยนนิติบุคคล) : ลูกหนี้ = รหัสใหม่ตาม v_Ac_OpenInvoice */
     SELECT x.InvoiceNo, InvoiceDate = CONVERT(CHAR(10), x.InvoiceDate, 23), CustomerID = COALESCE(o.CustomerID, x.CustomerID), x.CustomerName, x.SaleName,
-           x.Biz, x.Items, x.Amount, x.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), x.TaxInvoiceDate, 23), x.Days,
+           x.Biz, x.Items, a.Amount, x.TaxInvoiceNo, TaxInvoiceDate = CONVERT(CHAR(10), x.TaxInvoiceDate, 23), x.Days,
            Status = CASE
              WHEN wo.WriteOffId IS NOT NULL THEN 'WO'
              WHEN x.Biz = 'PRD' AND ISNULL(cash.Settle, 0) <= 0 THEN 'OPEN'
-             WHEN x.Biz = 'PRD' AND cash.Settle + 0.009 < x.Amount THEN 'PARTIAL'
+             WHEN x.Biz = 'PRD' AND cash.Settle + 0.009 < a.Amount THEN 'PARTIAL'
              WHEN x.Biz = 'PRD' THEN 'PAID'
-             WHEN ISNULL(cash.Settle, 0) > 0 AND x.PaidItems < x.Items AND cash.Settle + 0.009 < x.Amount THEN 'PARTIAL'
+             WHEN ISNULL(cash.Settle, 0) > 0 AND x.PaidItems < x.Items AND cash.Settle + 0.009 < a.Amount THEN 'PARTIAL'
              WHEN x.PaidItems = 0 THEN 'OPEN'
              WHEN x.PaidItems < x.Items THEN 'PARTIAL'
              ELSE 'PAID' END,
@@ -75,6 +76,10 @@ router.get('/data', wrap(async (req, res) => {
       WHERE (g.PayStatus = 'INV' OR (g.PayStatus = 'PAID' AND g.InvoiceDate IS NOT NULL)) AND c.Status <> 'CANCEL'
       GROUP BY k.InvoiceNo
     ) x
+    /* สอบเทียบ : ยอดก่อน VAT ของหัว IV จริง หักใบลดหนี้ที่อ้าง IV  ไม่มีหัวใบใช้ผลรวมราคาเครื่อง */
+    OUTER APPLY (SELECT TOP (1) v.Net FROM dbo.v_CL_Invoice v WHERE x.Biz = 'CAL' AND v.InvoiceNo = x.InvoiceNo) hv
+    OUTER APPLY (SELECT Diff = SUM(c.Diff) FROM dbo.v_CL_CreditNote c WHERE x.Biz = 'CAL' AND c.RefKind = 'INV' AND c.RefNo = x.InvoiceNo) hc
+    CROSS APPLY (SELECT Amount = CASE WHEN hv.Net IS NOT NULL THEN hv.Net - ISNULL(hc.Diff, 0) ELSE x.Amount END) a
     LEFT JOIN dbo.v_Ac_OpenInvoice o ON o.InvoiceNo = x.InvoiceNo AND o.Biz = x.Biz
     LEFT JOIN (
       SELECT InvoiceNo, Biz, Settle = SUM(Amount + Discount)
@@ -83,7 +88,7 @@ router.get('/data', wrap(async (req, res) => {
     LEFT JOIN dbo.St_WriteOff wo ON wo.InvoiceNo = x.InvoiceNo AND wo.Status = 'A'
     WHERE ${openOnly ? 1 : 0} = 0
        OR (wo.WriteOffId IS NULL AND (
-            (x.Biz = 'PRD' AND ISNULL(cash.Settle, 0) + 0.009 < x.Amount)
+            (x.Biz = 'PRD' AND ISNULL(cash.Settle, 0) + 0.009 < a.Amount)
             OR (x.Biz <> 'PRD' AND x.PaidItems < x.Items)))
     ORDER BY x.InvoiceDate DESC, x.InvoiceNo;
 
@@ -144,12 +149,10 @@ router.get('/board', wrap(async (req, res) => {
     SELECT n = COUNT(*), Sales = ISNULL(SUM(QuoPrice), 0), Cost = ISNULL(SUM(ActualCost), 0),
            Missing = (SELECT COUNT(*) FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 0)
     FROM dbo.v_Qt_RepairJob WHERE Approved = 1 AND HasActual = 1;
-    IF OBJECT_ID('dbo.v_Pd_Payable') IS NOT NULL
-      EXEC (N'SELECT n = COUNT(*), OpenAmt = ISNULL(SUM(Amount), 0), OverAmt = ISNULL(SUM(CASE WHEN IsOver = 1 THEN Amount ELSE 0 END), 0),
-                     OverN = ISNULL(SUM(IsOver), 0),
-                     Due7 = ISNULL(SUM(CASE WHEN IsOver = 0 AND DueDate <= DATEADD(DAY, 7, CAST(GETDATE() AS DATE)) THEN Amount ELSE 0 END), 0)
-              FROM dbo.v_Pd_Payable WHERE IsPaid = 0');
-    ELSE SELECT n = 0, OpenAmt = 0, OverAmt = 0, OverN = 0, Due7 = 0;
+    SELECT n = COUNT(*), OpenAmt = ISNULL(SUM(Amount), 0), OverAmt = ISNULL(SUM(CASE WHEN IsOver = 1 THEN Amount ELSE 0 END), 0),
+           OverN = ISNULL(SUM(IsOver), 0),
+           Due7 = ISNULL(SUM(CASE WHEN IsOver = 0 AND DueDate <= DATEADD(DAY, 7, CAST(GETDATE() AS DATE)) THEN Amount ELSE 0 END), 0)
+    FROM dbo.v_Ac_PayableAll WHERE IsPaid = 0;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
   const prod = q.recordsets[2][0] || { Sales: 0, Cost: 0 };
@@ -165,61 +168,52 @@ router.get('/board', wrap(async (req, res) => {
     training: { sales: round(tr.Revenue), delivered: round(tr.Delivered), n: num(tr.n), classes: num(tr.Classes), cost: round(tr.Cost), gp: round(num(tr.Revenue) - num(tr.Cost)) },
     /* งานซ่อมที่ได้งานแล้วและบันทึกต้นทุนจริง (ค่าผู้รับเหมา + อะไหล่ ที่หน้างานซ่อม)  missing = ได้งานแล้วแต่ยังไม่บันทึกต้นทุนจริง */
     repair: { n: num(rp.n), sales: round(rp.Sales), cost: round(rp.Cost), gp: round(num(rp.Sales) - num(rp.Cost)), missing: num(rp.Missing) },
-    /* เจ้าหนี้ผู้ขายที่ยังไม่จ่าย (ใบรับของ) */
+    /* เจ้าหนี้ผู้ขายที่ยังไม่จ่าย (ใบรับของ + AP เดิม) */
     payable: (r => ({ n: num(r.n), open: round(r.OpenAmt), over: round(r.OverAmt), overN: num(r.OverN), due7: round(r.Due7) }))(q.recordsets[5][0] || {}),
   });
 }));
 
-/* ภาษีขายอ่านอย่างเดียว : ยอดใบสอบเทียบที่ซิงก์คูณอัตรา VAT ในแบบฟอร์มใบเสนอราคา ราคายังไม่รวมภาษี */
+/* ภาษีอ่านอย่างเดียวจากเอกสารจริง (v_Ac_VatMonth / v_Ac_WhtMonth ใน Account_Bridge.sql)
+   ภาษีขาย = RV ที่ไม่ยกเลิก หักใบลดหนี้ที่อ้าง RV  ภาษีซื้อ = AP / EI เดิม + สมุดรายจ่าย + ใบรับของจัดซื้อ
+   หัก ณ ที่จ่าย = หนังสือรับรองที่บริษัทหักผู้อื่น แยก ภ.ง.ด.3 / 53 */
 router.get('/tax', wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    DECLARE @vat DECIMAL(9,4) = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
-    SELECT VatRate = @vat;
-    SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), Biz, n = COUNT(*), Amount = SUM(Amount)
-    FROM (
-      SELECT InvoiceNo, InvoiceDate = MIN(InvoiceDate), Amount = SUM(ISNULL(UnitPrice, 0)), Biz = 'CAL'
-      FROM dbo.St_ItemTrack
-      WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
-      GROUP BY InvoiceNo
-      UNION ALL
-      SELECT CONVERT(NVARCHAR(30), s.InvoiceNo), MIN(s.InvoiceDate), SUM(s.Qty * s.UnitPrice), 'PRD'
-      FROM dbo.Pd_SaleLine s
-      WHERE NOT EXISTS (SELECT 1 FROM dbo.St_ItemTrack t WHERE t.InvoiceNo = s.InvoiceNo)
-      GROUP BY s.InvoiceNo
-      UNION ALL
-      SELECT k.InvoiceNo, MIN(COALESCE(g.InvoiceDate, c.EndDate, c.StartDate)), SUM(ISNULL(g.Amount, 0)), 'TRN'
-      FROM dbo.Tr_Registration g
-      JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
-      CROSS APPLY (SELECT InvoiceNo = CONVERT(NVARCHAR(30), COALESCE(NULLIF(LTRIM(RTRIM(g.InvoiceNo)), ''), 'TRN-' + CONVERT(VARCHAR(12), g.RegId)))) k
-      WHERE g.PayStatus IN ('INV','PAID') AND g.InvoiceDate IS NOT NULL AND c.Status <> 'CANCEL'
-      GROUP BY k.InvoiceNo
-    ) x
-    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23), Biz
-    ORDER BY CONVERT(CHAR(7), InvoiceDate, 23) DESC, Biz;
-    SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), Vat = SUM(VatAmt)
-    FROM dbo.Ac_Expense
-    WHERE IsActive = 1 AND Status = 'A' AND VatAmt > 0
-    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);`);
+    SELECT VatRate = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
+    SELECT Month, Side, Src, Biz, n, Base, Vat FROM dbo.v_Ac_VatMonth ORDER BY Month DESC;
+    SELECT Month, FormNo, FormName, n, Base, Tax FROM dbo.v_Ac_WhtMonth ORDER BY Month DESC, FormNo;`);
   const rate = num(q.recordsets[0][0] && q.recordsets[0][0].VatRate) || 7;
   const round = v => Math.round(num(v) * 100) / 100;
-  const byMonth = new Map();
+  const out = new Map(), inp = new Map();
   for (const r of q.recordsets[1]) {
     const month = text(r.Month);
-    const row = byMonth.get(month) || { month, n: 0, amount: 0, vat: 0, cal: 0, prd: 0, trn: 0 };
-    const amount = round(r.Amount);
-    row.n += num(r.n);
-    row.amount = round(row.amount + amount);
-    row.vat = round(row.amount * rate / 100);
-    if (r.Biz === 'PRD') row.prd = round(row.prd + amount);
-    else if (r.Biz === 'TRN') row.trn = round(row.trn + amount);
-    else row.cal = round(row.cal + amount);
-    byMonth.set(month, row);
+    if (r.Side === 'OUT') {
+      const row = out.get(month) || { month, n: 0, amount: 0, vat: 0, cal: 0, prd: 0, trn: 0, cn: 0 };
+      if (r.Src === 'RV') row.n += num(r.n);
+      else row.cn = round(row.cn + num(r.Base));
+      row.amount = round(row.amount + num(r.Base));
+      row.vat = round(row.vat + num(r.Vat));
+      const k = r.Biz === 'PRD' ? 'prd' : r.Biz === 'TRN' ? 'trn' : 'cal';
+      row[k] = round(row[k] + num(r.Base));
+      out.set(month, row);
+    } else {
+      const row = inp.get(month) || { month, n: 0, base: 0, vat: 0, ap: 0, ei: 0, exp: 0, po: 0 };
+      const k = String(r.Src || '').toLowerCase();
+      row.n += num(r.n);
+      row.base = round(row.base + num(r.Base));
+      row.vat = round(row.vat + num(r.Vat));
+      if (k in row) row[k] = round(row[k] + num(r.Vat));
+      inp.set(month, row);
+    }
   }
   res.json({
     vatRate: rate,
-    rows: [...byMonth.values()],
-    input: (q.recordsets[2] || []).map(r => ({ month: text(r.Month), vat: round(r.Vat) })),
+    rows: [...out.values()],
+    input: [...inp.values()],
+    wht: q.recordsets[2].map(r => ({
+      month: text(r.Month), form: r.FormNo == null ? null : num(r.FormNo), formName: text(r.FormName),
+      n: num(r.n), base: round(r.Base), tax: round(r.Tax),
+    })),
   });
 }));
 
@@ -277,16 +271,10 @@ router.get('/collect', wrap(async (req, res) => {
     ) b
     GROUP BY Bucket;
 
-    /* เงินออกรายเดือน = ค่าใช้จ่าย + จ่ายเจ้าหนี้ผู้ขาย (Procurement_Workflow.sql) */
-    IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
-    CREATE TABLE #out (D DATE, Amt DECIMAL(18,2));
-    INSERT #out SELECT ExpenseDate, Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A';
-    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
-      INSERT #out EXEC (N'SELECT PaidDate, GoodsThb + ISNULL(VatAmt,0) - ISNULL(WhtAmt,0) FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL AND Status = ''OK''
-        UNION ALL SELECT PaidDate, Amount FROM dbo.Pd_PoCharge WHERE PaidDate IS NOT NULL');
-    SELECT Month = CONVERT(CHAR(7), D, 23), n = COUNT(*), amt = SUM(Amt)
-    FROM #out GROUP BY CONVERT(CHAR(7), D, 23);
-    DROP TABLE #out;
+    /* เงินออกรายเดือน = สมุดรายจ่าย + จ่ายเจ้าหนี้ผู้ขาย + PM / EI / EE เดิม (v_Ac_CashOut) */
+    SELECT Month = CONVERT(CHAR(7), PaidDate, 23), n = COUNT(*), amt = SUM(Amount)
+    FROM dbo.v_Ac_CashOut WHERE PaidDate IS NOT NULL
+    GROUP BY CONVERT(CHAR(7), PaidDate, 23);
 
     SELECT Bucket, n = COUNT(*), amt = SUM(Amount)
     FROM (
@@ -446,16 +434,7 @@ router.get('/bank', wrap(async (req, res) => {
     WHERE IsActive = 1 AND TxnDate BETWEEN @from AND @to
     ORDER BY TxnDate DESC, LineId DESC;
     SELECT InAmt = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_Receipt WHERE PaidDate BETWEEN @from AND @to);
-    IF OBJECT_ID('tempdb..#out') IS NOT NULL DROP TABLE #out;
-    CREATE TABLE #out (Amt DECIMAL(18,2));
-    INSERT #out SELECT Amount FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A' AND ExpenseDate BETWEEN @from AND @to;
-    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
-      EXEC sys.sp_executesql
-        N'INSERT #out SELECT ISNULL(GoodsThb, 0) + ISNULL(VatAmt, 0) - ISNULL(WhtAmt, 0) FROM dbo.Pd_PoReceipt WHERE PaidDate BETWEEN @from AND @to AND Status = ''OK'';
-          INSERT #out SELECT Amount FROM dbo.Pd_PoCharge WHERE PaidDate BETWEEN @from AND @to',
-        N'@from DATE, @to DATE', @from = @from, @to = @to;
-    SELECT OutAmt = ISNULL(SUM(Amt), 0) FROM #out;
-    DROP TABLE #out;
+    SELECT OutAmt = ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_CashOut WHERE PaidDate BETWEEN @from AND @to;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
   const rows = q.recordsets[0].map(r => ({
@@ -502,27 +481,42 @@ router.post('/bank-void', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* รายจ่าย : สมุดรายจ่ายของระบบนี้ (แก้ / อนุมัติได้) + ค่าใช้จ่ายเดิมใน CalLAB EI / EE (อ่านอย่างเดียว ย้อนหลัง ?days= วัน ค่าเริ่มต้น 400) */
 router.get('/expenses', wrap(async (req, res) => {
-  const q = await (await pool()).request().query(`
+  const days = reqNum(req.query.days, 'จำนวนวัน', 1, 3660) || 400;
+  const q = await (await pool()).request().input('Days', sql.Int, days).query(`
     SET NOCOUNT ON;
-    SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note, Category, VatAmt, Status, UpdatedBy
+    SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note, Category, VatAmt, Status, UpdatedBy,
+           DocNo, ExpCode, SupInvoiceNo
     FROM dbo.Ac_Expense WHERE IsActive = 1
     ORDER BY ExpenseDate DESC, ExpenseId DESC;
+    SELECT Src, ExpNo, ExpDate = CONVERT(CHAR(10), ExpDate, 23), DocNo, Payee, ExpCode, ExpName, Title, Net, Vat, Amount, ByName, Remarks
+    FROM dbo.v_CL_Expense
+    WHERE ExpDate >= DATEADD(DAY, -@Days, CAST(GETDATE() AS DATE))
+    ORDER BY ExpDate DESC, ExpNo DESC;
   `);
-  const rows = q.recordset.map(r => ({
-    id: num(r.ExpenseId), date: text(r.ExpenseDate), payee: text(r.Payee), title: text(r.Title),
+  const own = q.recordsets[0].map(r => ({
+    id: num(r.ExpenseId), src: 'BOOK', date: text(r.ExpenseDate), payee: text(r.Payee), title: text(r.Title),
     amount: Math.round(num(r.Amount) * 100) / 100, qn: text(r.QNNo), classNo: text(r.ClassNo), note: text(r.Note),
     category: text(r.Category), vat: Math.round(num(r.VatAmt) * 100) / 100, status: text(r.Status), by: text(r.UpdatedBy),
+    no: text(r.DocNo), expCode: text(r.ExpCode), doc: text(r.SupInvoiceNo),
   }));
+  const legacy = q.recordsets[1].map(r => ({
+    id: null, src: text(r.Src), no: text(r.ExpNo), doc: text(r.DocNo), date: text(r.ExpDate), payee: text(r.Payee), title: text(r.Title),
+    amount: Math.round(num(r.Amount) * 100) / 100, qn: null, classNo: null, note: text(r.Remarks),
+    category: [text(r.ExpCode), text(r.ExpName)].filter(Boolean).join(' ') || null, expCode: text(r.ExpCode),
+    vat: Math.round(num(r.Vat) * 100) / 100, status: 'A', by: text(r.ByName),
+  }));
+  const rows = own.concat(legacy);
   const jobs = new Map();
-  for (const x of rows.filter(r => r.status === 'A')) {
+  for (const x of own.filter(r => r.status === 'A')) {
     const key = x.qn || x.classNo || '';
     const row = jobs.get(key) || { qn: x.qn, classNo: x.classNo, n: 0, amount: 0 };
     row.n += 1;
     row.amount = Math.round((row.amount + x.amount) * 100) / 100;
     jobs.set(key, row);
   }
-  res.json({ rows, jobs: [...jobs.values()].sort((a, b) => b.amount - a.amount) });
+  res.json({ days, rows, jobs: [...jobs.values()].sort((a, b) => b.amount - a.amount) });
 }));
 
 router.post('/expense', wrap(async (req, res) => {
@@ -561,9 +555,10 @@ router.get('/budget', wrap(async (req, res) => {
     FROM dbo.v_Ac_Receipt
     WHERE YEAR(PaidDate) = @Y
     GROUP BY MONTH(PaidDate);
-    SELECT M = MONTH(ExpenseDate), amt = SUM(Amount)
-    FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A' AND YEAR(ExpenseDate) = @Y
-    GROUP BY MONTH(ExpenseDate);
+    /* จ่ายจริงทุกแหล่ง : สมุดรายจ่าย จ่ายผู้ขาย และ PM / EI / EE เดิม (v_Ac_CashOut) */
+    SELECT M = MONTH(PaidDate), amt = SUM(Amount)
+    FROM dbo.v_Ac_CashOut WHERE YEAR(PaidDate) = @Y
+    GROUP BY MONTH(PaidDate);
     SELECT BudgetMonth, Income, ExpenseAmt, Note FROM dbo.Ac_Budget WHERE BudgetYear = @Y;
   `);
   const round = v => Math.round(num(v) * 100) / 100;
@@ -601,9 +596,27 @@ router.post('/budget', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/* เจ้าหนี้ผู้ขาย : ใบรับของจากจัดซื้อ ครบกำหนด = วันรับ + เครดิตผู้ขาย  บันทึกเลขใบแจ้งหนี้และการจ่าย */
+/* เจ้าหนี้ผู้ขาย : ใบรับของจากจัดซื้อ ครบกำหนด = วันรับ + เครดิตผู้ขาย  บันทึกเลขใบแจ้งหนี้และการจ่าย
+   + ตั้งหนี้เดิมใน CalLAB (AP) ที่ PO ไม่ซ้ำกับจัดซื้อ : อ่านอย่างเดียว จ่ายแล้วเมื่อมีใบสำคัญจ่าย (PM) อ้างใบกำกับหรือ PO */
 const proc = require('../procurement/data');
-router.get('/payable', wrap(async (req, res) => { res.json({ ok: true, rows: await proc.payables() }); }));
+async function legacyPayables() {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT Src, VendorPONo, SupplierCode, SupplierName, ReceiptDate = CONVERT(CHAR(10), ReceiptDate, 23), DocNo, SupInvoiceNo, ExpCode,
+           Amount, DueDate = CONVERT(CHAR(10), DueDate, 23), PaidDate = CONVERT(CHAR(10), PaidDate, 23), PayRef, IsPaid, IsOver, DaysOver
+    FROM dbo.v_Ac_PayableAll WHERE Src IN ('CALLAB', 'BOOK')`);
+  return q.recordset.map(r => ({
+    id: null, src: text(r.Src), po: text(r.VendorPONo), supplier: text(r.SupplierCode), supplierName: text(r.SupplierName), payDays: null,
+    kind: 'AP', date: text(r.ReceiptDate), doc: text(r.DocNo), invoice: text(r.SupInvoiceNo), expCode: text(r.ExpCode),
+    amount: Math.round(num(r.Amount) * 100) / 100, importCost: 0,
+    due: text(r.DueDate), paid: text(r.PaidDate), ref: text(r.PayRef), paidBy: null,
+    isPaid: !!r.IsPaid, over: !!r.IsOver, daysOver: num(r.DaysOver),
+  }));
+}
+router.get('/payable', wrap(async (req, res) => {
+  const [mine, legacy] = await Promise.all([proc.payables(), legacyPayables()]);
+  res.json({ ok: true, rows: mine.map(x => ({ src: 'PO', ...x })).concat(legacy) });
+}));
 router.post('/payable', wrap(async (req, res) => { await proc.payReceipt(req); res.json({ ok: true }); }));
 
 /* งานบัญชีวันนี้ : ไม่ส่งใบทั้งก้อน */
@@ -619,7 +632,7 @@ router.get('/today', wrap(async (req, res) => {
       OverAmt = (SELECT ISNULL(SUM(Amount), 0) FROM dbo.v_Ac_OpenInvoice WHERE IsOver = 1),
       PromiseN = (SELECT COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE PromiseDate IS NOT NULL AND PromiseDate <= @today),
       WriteOffN = (SELECT COUNT(*) FROM dbo.St_WriteOff WHERE Status = 'P'),
-      PayableN = (SELECT COUNT(*) FROM dbo.v_Pd_Payable WHERE IsPaid = 0 AND DueDate <= DATEADD(DAY, 7, @today)),
+      PayableN = (SELECT COUNT(*) FROM dbo.v_Ac_PayableAll WHERE IsPaid = 0 AND DueDate <= DATEADD(DAY, 7, @today)),
       BankN = (SELECT COUNT(*) FROM dbo.Ac_BankLine WHERE IsActive = 1 AND MatchKind IS NULL),
       WhtN = (SELECT COUNT(*) FROM dbo.Ac_CashIn WHERE IsActive = 1 AND Wht > 0 AND NULLIF(LTRIM(WhtCertNo), N'') IS NULL);
   `);
@@ -780,8 +793,8 @@ router.get('/export', wrap(async (req, res) => {
     UNION ALL
     SELECT 'RECEIPT', InvoiceNo, CONVERT(CHAR(10), PaidDate, 23), Biz, CustomerID, Amount FROM dbo.v_Ac_Receipt
     UNION ALL
-    SELECT 'EXPENSE', Title, CONVERT(CHAR(10), ExpenseDate, 23), Category, Payee, Amount
-    FROM dbo.Ac_Expense WHERE IsActive = 1 AND Status = 'A';
+    SELECT 'EXPENSE', CONCAT(Src, ' ', Ref, ' ', Title), CONVERT(CHAR(10), PaidDate, 23), COALESCE(Category, ExpCode), Payee, Amount
+    FROM dbo.v_Ac_CashOut;
   `);
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const body = ['ชนิด,อ้างอิง,วันที่,ธุรกิจหรือหมวด,ลูกค้าหรือผู้รับ,ยอด']
@@ -789,5 +802,9 @@ router.get('/export', wrap(async (req, res) => {
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.send('\uFEFF' + body.join('\r\n'));
 }));
+
+/* เอกสารที่ระบบนี้บันทึก (books.js) แล้วจึงหน้าอ่านของโปรแกรมเดิม (docs.js) */
+router.use(require('./books').router);
+router.use(require('./docs'));
 
 module.exports = router;

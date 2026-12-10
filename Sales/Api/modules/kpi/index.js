@@ -5,6 +5,7 @@ const express = require('express');
 const score = require('./score');
 const api = express.Router();
 api.use(require('./dashboard'));
+api.use(require('./analytics'));
 api.use(require('./accountKpi'));
 api.use(require('./processLog'));
 api.use(require('./saleGroup'));

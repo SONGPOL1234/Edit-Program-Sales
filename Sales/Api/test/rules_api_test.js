@@ -26,7 +26,9 @@ async function call(path, body) {
     ok(list.status === 200 && row && typeof row.score === 'number' && row.segment, 'รายชื่อลูกค้ามีคะแนนสุขภาพ', row && row.segment);
 
     const tax = await call('/api/account/tax');
-    ok(tax.status === 200 && typeof tax.body.vatRate === 'number' && Array.isArray(tax.body.rows) && tax.body.rows.every(x => x.vat >= 0), 'ภาษีขายอ่านอย่างเดียว', tax.body.vatRate);
+    /* เดือนที่มีแต่ใบลดหนี้อ้าง RV ภาษีขายติดลบได้ จึงตรวจแค่รูปแบบ  ยอดตรงกับวิวตรวจใน account_bridge_test.js */
+    ok(tax.status === 200 && typeof tax.body.vatRate === 'number' && Array.isArray(tax.body.rows) && tax.body.rows.every(x => typeof x.vat === 'number')
+      && Array.isArray(tax.body.input) && Array.isArray(tax.body.wht), 'ภาษีอ่านอย่างเดียว (ขาย ซื้อ หัก ณ ที่จ่าย)', tax.body.vatRate);
     const board = await call('/api/account/board');
     ok(board.status === 200 && board.body.training && typeof board.body.training.sales === 'number', 'แดชบอร์ดมียอดอบรม', board.body.training);
 

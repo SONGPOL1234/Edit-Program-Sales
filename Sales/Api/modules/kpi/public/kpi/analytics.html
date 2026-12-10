@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รายงานบริหาร · ลูกหนี้ โอกาสขาย ยอดขาย ซ่อม ลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+h2 .note{font-weight:500;margin-left:6px}
+.sec{display:grid;gap:14px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:860px){.cols2{grid-template-columns:1fr}}
+.fn-row{display:grid;grid-template-columns:150px 1fr 130px;gap:8px;align-items:center;padding:4px 0;font-size:var(--fs-sm)}
+.fn-label{text-align:right;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fn-bar{background:var(--sunken);border-radius:var(--r);height:20px;overflow:hidden}
+.fn-bar i{display:block;height:100%;background:var(--c,var(--brand));border-radius:var(--r)}
+.fn-val{color:var(--text-2);white-space:nowrap;font-size:var(--fs-xs)}
+.tblbar{display:flex;justify-content:flex-end;margin:4px 0 6px}
+.chartwrap{position:relative}
+.chartwrap svg{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c,var(--brand));margin-right:4px;vertical-align:middle}
+@media print{.noprint{display:none !important}.panel{box-shadow:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>รายงานบริหาร</h1>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="menu.html">kpi</a> · <a href="../ops/">เฝ้าระบบ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>A1 · อายุลูกหนี้ / DSO <span class="note">ยอดคงค้างจากใบแจ้งหนี้ที่ยังเปิด + แนวโน้มจาก snapshot รายวัน</span></h2>
+    <div class="kpis" id="a1Cards"></div>
+    <div class="cols2">
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">แบ่งตามอายุหนี้</h3>
+        <div class="gridwrap" id="a1Buckets"></div>
+      </div>
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">แยกตามธุรกิจ</h3>
+        <div class="gridwrap" id="a1Biz"></div>
+      </div>
+    </div>
+    <div class="chartwrap" id="a1Trend"></div>
+  </section>
+
+  <section class="panel">
+    <h2>A2 · โอกาสขาย (Pipeline funnel) <span class="note">โอกาสเปิดทุกสถานะ · ค่า weighted = มูลค่า × ความน่าจะเป็น</span></h2>
+    <div class="kpis" id="a2Cards"></div>
+    <div class="cols2">
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">ช่องทาง (Funnel)</h3>
+        <div id="a2Funnel"></div>
+      </div>
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">รายละเอียดรายสถานะ</h3>
+        <div class="gridwrap" id="a2Stages"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>A3 · ยอดขายรายเดือน <span class="note">Booking = ได้ PO / รับงาน · Invoice = ออกใบแจ้งหนี้ · เป้า = Kpi_SalesTarget (ย้อนหลัง 24 เดือน)</span></h2>
+    <div class="kpis" id="a3Cards"></div>
+    <div class="legend">
+      <span><i class="dot" style="--c:var(--brand)"></i>Booking</span>
+      <span><i class="dot" style="--c:var(--info)"></i>Invoice</span>
+      <span><i class="dot" style="--c:var(--muted)"></i>เป้า</span>
+    </div>
+    <div class="chartwrap" id="a3Chart"></div>
+    <div class="gridwrap" id="a3Tbl"></div>
+  </section>
+
+  <section class="panel">
+    <h2>A4 · ซ่อม / บริการ (SLA) <span class="note">จาก v_Qt_RepairJob · อัตรา turnaround และงานค้าง</span></h2>
+    <div class="kpis" id="a4Cards"></div>
+    <div class="cols2">
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">งานเปิดค้างตามขั้นตอน</h3>
+        <div class="gridwrap" id="a4Stage"></div>
+      </div>
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">ตามช่าง</h3>
+        <div class="gridwrap" id="a4Tech"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>A5 · ลูกค้าซื้อซ้ำ / Churn <span class="note">จากใบที่ชนะ 24 เดือนล่าสุด · churn = ไม่มีรายการใน 12 เดือนหลังสุด</span></h2>
+    <div class="kpis" id="a5Cards"></div>
+    <div class="cols2">
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">ลูกค้าซื้อซ้ำสูงสุด</h3>
+        <div class="gridwrap" id="a5Repeat"></div>
+      </div>
+      <div>
+        <h3 style="font-size:var(--fs-sm);color:var(--text-2)">ลูกค้าผู้เริ่มเงียบ (churn)</h3>
+        <div class="gridwrap" id="a5Churn"></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="err" id="err"></p>
+</main>
+<script src="analytics.js"></script>
+</body>
+</html>

@@ -41,7 +41,16 @@ INSERT @chk VALUES
  (N'Customer',N'Cus_Contact (sync จาก Contact)',              N'SELECT COUNT(*) FROM dbo.Cus_Contact',                              '>', 0, 'WARN'),
  (N'KPI',     N'Kpi_SalesPerson (จาก Technical)',             N'SELECT COUNT(*) FROM dbo.Kpi_SalesPerson WHERE TechId IS NOT NULL', '>', 0, 'FAIL'),
  (N'KPI',     N'Kpi_SalesTarget',                             N'SELECT COUNT(*) FROM dbo.Kpi_SalesTarget',                          '>', 0, 'WARN'),
- (N'KPI',     N'Kpi_JobLog ไม่มี error',                      N'SELECT COUNT(*) FROM dbo.Kpi_JobLog WHERE Result = ''ERROR''',      '=', 0, 'WARN');
+ (N'KPI',     N'Kpi_JobLog ไม่มี error',                      N'SELECT COUNT(*) FROM dbo.Kpi_JobLog WHERE Result = ''ERROR''',      '=', 0, 'WARN'),
+ (N'Account', N'v_CL_Invoice มีหัว IV',                        N'SELECT COUNT(*) FROM dbo.v_CL_Invoice',                             '>', 0, 'WARN'),
+ (N'Account', N'IV : Net + VAT = Grand',                       N'SELECT COUNT(*) FROM dbo.v_CL_Invoice WHERE ABS(Net + Vat - Grand) > 1', '=', 0, 'WARN'),
+ (N'Account', N'RV : Net + VAT - WHT = Grand',                 N'SELECT COUNT(*) FROM dbo.v_CL_TaxInvoice WHERE IsCancelled = 0 AND ABS(Net + Vat - Wht - Grand) > 1', '=', 0, 'WARN'),
+ (N'Account', N'AP : Net + VAT - WHT = Grand',                 N'SELECT COUNT(*) FROM dbo.v_CL_Payable WHERE ABS(Total - Discount + Vat - Wht - Grand) > 1', '=', 0, 'WARN'),
+ (N'Account', N'RV ที่ไม่ยกเลิกหา IV ที่อ้างได้',               N'SELECT COUNT(*) FROM dbo.v_CL_TaxInvoice r WHERE r.IsCancelled = 0 AND NOT EXISTS (SELECT 1 FROM dbo.v_CL_TaxInvoiceRef x WHERE x.ReceiptNo = r.ReceiptNo)', '=', 0, 'WARN'),
+ (N'Account', N'ลูกหนี้สอบเทียบใช้ยอดหัว IV',                  N'SELECT COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE Biz = ''CAL'' AND AmountSrc = ''IV''', '>', 0, 'WARN'),
+ (N'Account', N'ภาษีขายรายเดือนมีข้อมูล',                      N'SELECT COUNT(*) FROM dbo.v_Ac_VatMonth WHERE Side = ''OUT''',        '>', 0, 'WARN'),
+ (N'Account', N'ชนิดที่ระบบนี้ออก โปรแกรมเดิมไม่ออกซ้ำหลังวันเริ่ม', N'SELECT ISNULL(SUM(LegacyAfter), 0) FROM dbo.v_Ac_DocSeries',       '=', 0, 'FAIL'),
+ (N'Account', N'เลข 50 ทวิ ไม่ชนกับโปรแกรมเดิม',                N'SELECT COUNT(*) FROM dbo.Ac_WHCert w JOIN dbo.tblWHTax t ON LTRIM(RTRIM(t.WHID)) = w.WHNo', '=', 0, 'FAIL');
 
 DECLARE @a NVARCHAR(30), @n NVARCHAR(200), @q NVARCHAR(MAX), @op VARCHAR(2), @v INT, @sev VARCHAR(4), @r INT;
 DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT Area, Name, Q, Op, Val, Sev FROM @chk;

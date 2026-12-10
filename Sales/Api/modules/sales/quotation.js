@@ -10,7 +10,6 @@ const { bad, BadRequest, userOf, str, date, num, inTran, wrap } = require('../..
 const { has, MANAGERS } = require('../../routes/auth');
 const { scopeOf, saleKey, MY_CUST, SK, assertMine } = require('../crm/scope');
 const { checkSave, SETTABLE } = require('./quoteSave');
-const outbound = require('../../tools/outbound');
 
 /* ขอบเขตใบเสนอราคาของ Sale (เหมือน crm) : ลูกค้าของฉัน หรือเป็น Control By / ผู้แนะนำในใบ  @Me = NULL เห็นทั้งหมด */
 const QT_MINE = a => `(@Me IS NULL OR ${a}.CustomerID IN ${MY_CUST} OR ${SK(a + '.ControlBy')} = @Me OR ${SK(a + '.ReferSaleName')} = @Me)`;
@@ -924,13 +923,13 @@ router.post('/form', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/* ส่งใบถึงลูกค้าทางอีเมล บันทึกผู้รับและเวลา  วันส่งของรอบติดตามเลื่อนเมื่อ startClock เป็นจริง */
+/* ส่งใบถึงลูกค้าทางอีเมล : เขียน Qt_QuoteMail + เอาเข้าคิว outbox ใน transaction เดียว (worker ตามมาส่งจริง)
+   วันส่งของรอบติดตามเลื่อนเมื่อ startClock เป็นจริง */
 router.post('/send', wrap(async (req, res) => {
   const no = qn(req.body.no);
   await assertQuote(req, no);
   const to = str(req.body.to, 200);
   if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) bad('อีเมลไม่ถูกต้อง');
-  if (!process.env.SMTP_HOST) bad('ยังไม่ได้ตั้ง SMTP จึงยังไม่บันทึกว่าส่งแล้ว');
   const q = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
     SELECT q.QNNo, q.CustomerName, q.QuoPrice, q.CurrencyCode, q.Subject, q.PriceValidity,
            D = CONVERT(CHAR(10), COALESCE(q.SubmitDate, q.InquiryDate), 23)
@@ -943,15 +942,19 @@ router.post('/send', wrap(async (req, res) => {
   const text = [`ใบเสนอราคา ${h.QNNo}`, h.CustomerName || '', h.Subject || '',
     `ยอด ${h.QuoPrice} ${String(h.CurrencyCode || '').trim()}`, h.PriceValidity ? `ยืนราคา ${h.PriceValidity}` : '',
     lines].filter(Boolean).join('\n');
-  await outbound.deliver({ to, subject, text });
   const user = userOf(req);
   const start = req.body.startClock === true || req.body.startClock === 1 || req.body.startClock === '1';
-  await (await pool()).request().input('No', sql.NVarChar(30), no).input('To', sql.NVarChar(200), to)
-    .input('By', sql.NVarChar(100), user).input('Sub', sql.NVarChar(300), subject)
-    .input('Start', sql.Bit, start ? 1 : 0).query(`
-      INSERT dbo.Qt_QuoteMail (QNNo, SentTo, SentBy, Subject) VALUES (@No, @To, @By, @Sub);
-      IF @Start = 1
-        UPDATE dbo.Qt_Quotation SET SubmitDate = CAST(GETDATE() AS DATE) WHERE QNNo = @No;`);
+  await inTran(async tx => {
+    await tx.request().input('No', sql.NVarChar(30), no).input('To', sql.NVarChar(200), to)
+      .input('By', sql.NVarChar(100), user).input('Sub', sql.NVarChar(300), subject)
+      .input('Start', sql.Bit, start ? 1 : 0).query(`
+        INSERT dbo.Qt_QuoteMail (QNNo, SentTo, SentBy, Subject) VALUES (@No, @To, @By, @Sub);
+        IF @Start = 1
+          UPDATE dbo.Qt_Quotation SET SubmitDate = CAST(GETDATE() AS DATE) WHERE QNNo = @No;`);
+    await tx.request().input('EventType', sql.NVarChar(50), 'QUOTE').input('RefNo', sql.NVarChar(100), no)
+      .input('Payload', sql.NVarChar(sql.MAX), JSON.stringify({ to, subject, text }))
+      .query('EXEC dbo.sp_Sys_OutboxEnqueue @EventType = @EventType, @RefNo = @RefNo, @Payload = @Payload;');
+  });
   res.json({ ok: true });
 }));
 

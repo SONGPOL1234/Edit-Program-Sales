@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตั้งหนี้และใบสำคัญจ่าย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<script src="docview.js"></script>
+<script src="docedit.js"></script>
+</head>
+<body>
+<header>
+  <h1>ตั้งหนี้และใบสำคัญจ่าย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="payable.html">เจ้าหนี้ผู้ขาย</a> · <a href="wht.html">หัก ณ ที่จ่าย</a> · <a href="expense.html">ค่าใช้จ่าย</a></span>
+  <span class="asof">โปรแกรมเดิม (อ่านอย่างเดียว) + เลข APN / PMN ของระบบนี้</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="ap">ตั้งเจ้าหนี้ (AP)</button><button data-t="pm">ใบสำคัญจ่าย (PM)</button></div>
+  <section id="ap"><p class="lmeta" id="apAsof"></p><div id="apList"></div>
+    <p class="note">ตั้งหนี้ (AP) จากหน้าจอ Accounts Payable ของโปรแกรมเดิม (อ่านอย่างเดียว) รวมกับใบเลข APN ที่ระบบนี้ออก · ยอดจ่าย = ก่อน VAT + VAT − หัก ณ ที่จ่าย ·
+      "จ่ายแล้ว" เมื่อมีใบสำคัญจ่าย (PM) ของผู้ขายเดียวกันอ้างเลขใบกำกับหรือ PO · ภาพรวมเจ้าหนี้ทุกแหล่ง (รวมใบรับของจัดซื้อ) อยู่ที่หน้าเจ้าหนี้ผู้ขาย</p></section>
+  <section id="pm" hidden><p class="lmeta" id="pmAsof"></p><div id="pmList"></div>
+    <p class="note">ใบสำคัญจ่าย (PM) จากหน้าจอ Payment Voucher ของโปรแกรมเดิม (อ่านอย่างเดียว) รวมกับใบเลข PMN ที่ระบบนี้ออก · 1 ใบจ่ายได้หลายใบกำกับ ดูแต่ละบรรทัดในหน้ารายละเอียด</p></section>
+</main>
+<script>
+ListView.tabs("tabs");
+DocEdit.page(document.getElementById("apList"), "ap", { tab: "ap", first: true, asof: "apAsof" });
+DocEdit.page(document.getElementById("pmList"), "pm", { tab: "pm", asof: "pmAsof" });
+</script>
+</body>
+</html>

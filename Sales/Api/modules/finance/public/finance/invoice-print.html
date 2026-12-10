@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบแจ้งหนี้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+@page{size:A4;margin:12mm}
+.sheet{max-width:794px;margin:0 auto;background:var(--panel);padding:24px}
+.qf .ttl .no{font-size:13px;font-weight:600}
+.qf .sub{color:var(--print-soft);font-size:11px}
+@media print{.sheet{padding:0;max-width:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>พิมพ์ใบแจ้งหนี้</h1>
+  <span class="nav">ระบบขาย · <a href="invoice.html">ใบแจ้งหนี้</a></span>
+  <span class="sp"></span>
+  <button class="btn primary noprint" id="bPrint">พิมพ์ / บันทึก PDF</button>
+</header>
+<main>
+  <p class="note noprint" id="msg">หัวกระดาษใช้ค่าจากตั้งค่าแบบฟอร์มใบเสนอราคา · ที่อยู่และเลขผู้เสียภาษีของลูกค้ามาจากทะเบียนลูกค้า · ยอดตรงกับใบในโปรแกรมเดิม / ใบ IVN ของระบบนี้ (ลูกค้าหัก ณ ที่จ่ายตอนจ่าย ไม่ได้หักออกจากยอดในใบ)</p>
+  <div class="sheet"><div class="qf" id="doc"><p>กำลังโหลด…</p></div></div>
+</main>
+<script src="invoice-print.js"></script>
+</body>
+</html>

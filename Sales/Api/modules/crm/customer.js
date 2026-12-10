@@ -8,6 +8,7 @@ const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, bad, wrap } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
+const { taxIdOk } = require('../../lib/taxId');
 
 const router = express.Router();
 const t = v => (v == null ? '' : String(v).trim());
@@ -163,6 +164,11 @@ router.post('/save', wrap(async (req, res) => {
   if ('active' in b) j.active = b.active === false || b.active === 0 ? 0 : 1;
   if (!cid && b.contact && typeof b.contact === 'object')
     j.contact = { name: str(b.contact.name, 150), position: str(b.contact.position, 100), phone: str(b.contact.phone, 100), mobile: str(b.contact.mobile, 50), email: str(b.contact.email, 200) };
+  /* ตรวจเลขผู้เสียภาษี 13 หลักก่อนสร้าง (SP dbo.fn_Cus_TaxOk ตรวจซ้ำเป็นหลักประกัน) */
+  if (!cid && j.tax) {
+    const tax = j.tax.replace(/\D/g, '');
+    if (tax && !taxIdOk(tax)) bad('เลขประจำตัวผู้เสียภาษี / บัตรประชาชน ต้องเป็นตัวเลข 13 หลักที่ถูกต้อง');
+  }
   /* สร้างใหม่ : เตือนลูกค้าที่อาจซ้ำก่อน ให้ผู้ใช้ยืนยัน */
   if (!cid && !b.confirmDup) {
     const dup = await dupOf({ name: j.name, tax: (j.tax || '').replace(/[-\s]/g, ''), email: j.email });

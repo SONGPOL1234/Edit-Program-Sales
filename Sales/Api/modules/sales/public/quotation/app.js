@@ -32,6 +32,8 @@ const EXP_SOON = 7;      // เตือนเมื่อราคาจะห�
 const CHANNEL = {PHONE:"โทรศัพท์",EMAIL:"อีเมล",LINE:"LINE",VISIT:"เข้าพบ",OTHER:"อื่น ๆ"};
 let REASON = {};
 const FRESULT = {CONSIDER:"ลูกค้ากำลังพิจารณา",BUDGET_WAIT:"รออนุมัติงบ",PO_SOON:"จะออก PO เร็ว ๆ นี้",REVISE:"ขอแก้ไข / ต่อราคา",NO_ANSWER:"ติดต่อไม่ได้",PO_RECEIVED:"ได้รับ PO",LOST:"ไม่ได้งาน"};
+/* แสดงผลเท่านั้น : บันทึกติดตามที่ซิงก์จาก QuotationRemark ของโปรแกรมเดิม (ไม่ใช่ตัวเลือก) */
+const resText = r => FRESULT[r] || (r === "CALLAB" ? "บันทึกจากโปรแกรมเดิม" : r);
 
 /* ---------- API (public/shared/api.js ชื่อผู้บันทึกมาจาก session) ---------- */
 const api = window.quotationApi;
@@ -435,7 +437,7 @@ function drawQ(q){
       <div class="w2"><label>บันทึก</label><input type="text" id="lNote"></div>
       <div class="w4" style="text-align:right"><span class="err" id="lErr"></span> <button class="btn primary" data-a="addLog">บันทึกการติดตาม</button></div></div>` : ""}
     ${L.length ? `<table class="sub"><thead><tr><th>วันที่</th><th>ช่องทาง</th><th>ผล</th><th>ผู้ติดต่อ</th><th>บันทึก</th><th>นัดครั้งถัดไป</th><th>โดย</th></tr></thead><tbody>
-      ${L.slice().reverse().map(x=>`<tr><td>${fmtD(x.date)}</td><td>${esc(CHANNEL[x.ch]||x.ch)}</td><td>${esc(FRESULT[x.res]||x.res)}</td><td>${esc(x.who||"")}</td><td style="white-space:normal">${esc(x.note)}</td><td>${fmtD(x.next)}</td><td>${esc(x.by)}</td></tr>`).join("")}</tbody></table>`
+      ${L.slice().reverse().map(x=>`<tr><td>${fmtD(x.date)}</td><td>${esc(CHANNEL[x.ch]||x.ch)}</td><td>${esc(resText(x.res))}</td><td>${esc(x.who||"")}</td><td style="white-space:normal">${esc(x.note)}</td><td>${fmtD(x.next)}</td><td>${esc(x.by)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">ยังไม่มีบันทึกการติดตาม</div>`}`;
   const body = {info, items, hist, cust, fu:fuHtml}[tab];
   const acts = e ? `<span class="sp"></span><button class="btn" data-a="cancelEdit">ยกเลิก</button><button class="btn primary" data-a="save">บันทึก</button>`
@@ -724,7 +726,7 @@ $("bMail").onclick = ()=>{
     return `<div class="mailbox"><div class="mailmeta">ถึง: ${esc(s)} &nbsp;·&nbsp; สำเนา: Sales Manager<br>เรื่อง: [แจ้งเตือน] ใบเสนอราคารอ PO ที่ต้องติดตามวันนี้ ${qs.length} ใบ (${fmtD(ASOF)})</div>
       <p>เรียน คุณ${esc(s)}</p><p>ใบเสนอราคาต่อไปนี้ส่งให้ลูกค้าแล้วครบ ${FU_LEVELS.join(" / ")} วัน แต่ยังไม่ได้รับ PO กรุณาติดตามและบันทึกผลในหน้า Quotation List</p>
       <table class="sub"><thead><tr><th>Quo. No.</th><th>ลูกค้า</th><th>ส่งเมื่อ</th><th>รอมา</th><th>สาเหตุแจ้งเตือน</th><th>ติดตามล่าสุด</th><th class="r">มูลค่า</th></tr></thead><tbody>
-      ${qs.map(q=>`<tr><td><b>${esc(q.no)}</b></td><td style="white-space:normal">${esc(q.cust)}</td><td>${fmtD(q.sub)}</td><td>${q.fu.age} วัน</td><td>${esc(q.fu.why)}</td><td>${q.fu.last?fmtD(q.fu.last.date)+" "+esc(FRESULT[q.fu.last.res]||""):"-"}</td><td class="r">${fmtM(q.amount)}</td></tr>`).join("")}
+      ${qs.map(q=>`<tr><td><b>${esc(q.no)}</b></td><td style="white-space:normal">${esc(q.cust)}</td><td>${fmtD(q.sub)}</td><td>${q.fu.age} วัน</td><td>${esc(q.fu.why)}</td><td>${q.fu.last?fmtD(q.fu.last.date)+" "+esc(resText(q.fu.last.res)||""):"-"}</td><td class="r">${fmtM(q.amount)}</td></tr>`).join("")}
       <tr><td colspan="6" class="r"><b>รวม</b></td><td class="r"><b>${fmtM(qs.reduce((t,q)=>t+q.amount,0))}</b></td></tr></tbody></table>
       <p style="font-size:11px;color:var(--muted)">ระบบส่งอัตโนมัติทุกเช้า (SQL Agent → sp_Qt_SendFollowUpMail)</p></div>`;
   };

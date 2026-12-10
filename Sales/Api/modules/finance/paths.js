@@ -25,13 +25,21 @@ async function invoices() {
            TaxD = CONVERT(CHAR(10), TaxInvoiceDate, 23),
            OpenAmt = CASE WHEN TaxInvoiceNo IS NULL THEN Amount ELSE 0 END
     FROM (
-      SELECT t.InvoiceNo, CustomerID = MIN(t.CustomerID), CustomerName = MIN(t.CustomerName),
-             SaleName = MIN(t.ControlBy), Biz = 'CAL', InvoiceDate = MIN(t.InvoiceDate),
-             Items = COUNT(*), Amount = SUM(ISNULL(t.UnitPrice, 0)),
-             TaxInvoiceNo = MAX(t.TaxInvoiceNo), TaxInvoiceDate = MAX(t.TaxInvoiceDate)
-      FROM dbo.St_ItemTrack t
-      WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
-      GROUP BY t.InvoiceNo
+      /* สอบเทียบ : ยอดก่อน VAT ของหัว IV จริง หักใบลดหนี้ (Account_Bridge.sql)  ไม่มีหัวใบใช้ผลรวมราคาเครื่อง */
+      SELECT g.InvoiceNo, g.CustomerID, g.CustomerName, g.SaleName, g.Biz, g.InvoiceDate, g.Items,
+             Amount = CASE WHEN hv.Net IS NOT NULL THEN hv.Net - ISNULL(hc.Diff, 0) ELSE g.Amount END,
+             g.TaxInvoiceNo, g.TaxInvoiceDate
+      FROM (
+        SELECT t.InvoiceNo, CustomerID = MIN(t.CustomerID), CustomerName = MIN(t.CustomerName),
+               SaleName = MIN(t.ControlBy), Biz = 'CAL', InvoiceDate = MIN(t.InvoiceDate),
+               Items = COUNT(*), Amount = SUM(ISNULL(t.UnitPrice, 0)),
+               TaxInvoiceNo = MAX(t.TaxInvoiceNo), TaxInvoiceDate = MAX(t.TaxInvoiceDate)
+        FROM dbo.St_ItemTrack t
+        WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
+        GROUP BY t.InvoiceNo
+      ) g
+      OUTER APPLY (SELECT TOP (1) v.Net FROM dbo.v_CL_Invoice v WHERE v.InvoiceNo = g.InvoiceNo) hv
+      OUTER APPLY (SELECT Diff = SUM(c.Diff) FROM dbo.v_CL_CreditNote c WHERE c.RefKind = 'INV' AND c.RefNo = g.InvoiceNo) hc
       UNION ALL
       SELECT s.InvoiceNo, MIN(s.CustomerId), MIN(COALESCE(p.AccountName, s.CustomerId)), MIN(s.SaleName), 'PRD',
              MIN(s.InvoiceDate), COUNT(*), SUM(s.Qty * s.UnitPrice), NULL, NULL
@@ -187,20 +195,17 @@ async function jobs() {
 
 async function cashMonths() {
   const inn = await incomeMonths();
-  /* เงินออก = ค่าใช้จ่าย + จ่ายเจ้าหนี้ผู้ขาย (ใบรับของที่บันทึกวันจ่ายแล้ว ตาม Procurement_Workflow.sql) */
+  /* เงินออกจริงทุกแหล่ง (v_Ac_CashOut ใน Account_Bridge.sql)
+     expense = สมุดรายจ่าย + EI / EE เดิม   supplier = จ่ายผู้ขายจัดซื้อ (ใบรับของ / ค่าใช้จ่ายนำเข้า) + ใบสำคัญจ่าย PM เดิม */
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    SELECT Month = CONVERT(CHAR(7), ExpenseDate, 23), amt = SUM(Amount)
-    FROM dbo.Ac_Expense WHERE IsActive = 1
-    GROUP BY CONVERT(CHAR(7), ExpenseDate, 23);
-    IF COL_LENGTH('dbo.Pd_PoReceipt', 'PaidDate') IS NOT NULL
-      EXEC (N'SELECT Month = CONVERT(CHAR(7), PaidDate, 23), amt = SUM(Amt) FROM (
-                SELECT PaidDate, Amt = GoodsThb + ISNULL(VatAmt,0) - ISNULL(WhtAmt,0) FROM dbo.Pd_PoReceipt WHERE PaidDate IS NOT NULL AND Status = ''OK''
-                UNION ALL SELECT PaidDate, Amount FROM dbo.Pd_PoCharge WHERE PaidDate IS NOT NULL) z
-              GROUP BY CONVERT(CHAR(7), PaidDate, 23)');
-    ELSE SELECT Month = CAST(NULL AS CHAR(7)), amt = CAST(0 AS DECIMAL(14,2)) WHERE 1 = 0;`);
-  const out = new Map(q.recordsets[0].map(r => [t(r.Month), money(r.amt)]));
-  const ap = new Map(q.recordsets[1].map(r => [t(r.Month), money(r.amt)]));
+    SELECT Month = CONVERT(CHAR(7), PaidDate, 23),
+           Expense = SUM(CASE WHEN Src IN ('EXP', 'EI', 'EE') THEN Amount ELSE 0 END),
+           Supplier = SUM(CASE WHEN Src IN ('EXP', 'EI', 'EE') THEN 0 ELSE Amount END)
+    FROM dbo.v_Ac_CashOut WHERE PaidDate IS NOT NULL
+    GROUP BY CONVERT(CHAR(7), PaidDate, 23);`);
+  const out = new Map(q.recordset.map(r => [t(r.Month), money(r.Expense)]));
+  const ap = new Map(q.recordset.map(r => [t(r.Month), money(r.Supplier)]));
   const ids = new Set([...inn.map(x => x.id), ...out.keys(), ...ap.keys()]);
   return [...ids].filter(Boolean).sort().reverse().map(id => {
     const got = inn.find(x => x.id === id);
@@ -233,27 +238,18 @@ async function forecast() {
   return groups;
 }
 
+/* ภาษีขายจาก RV จริง หักใบลดหนี้ที่อ้าง RV (v_Ac_VatMonth)  ภาษีซื้อดูที่ /api/account/tax */
 async function taxMonths() {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    DECLARE @vat DECIMAL(9,4) = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
-    SELECT VatRate = @vat;
-    SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), n = COUNT(*), Amount = SUM(Amount)
-    FROM (
-      SELECT InvoiceNo, InvoiceDate = MIN(InvoiceDate), Amount = SUM(ISNULL(UnitPrice, 0))
-      FROM dbo.St_ItemTrack
-      WHERE NULLIF(LTRIM(RTRIM(InvoiceNo)), N'') IS NOT NULL
-      GROUP BY InvoiceNo
-    ) x
-    GROUP BY CONVERT(CHAR(7), InvoiceDate, 23)
-    ORDER BY CONVERT(CHAR(7), InvoiceDate, 23) DESC`);
+    SELECT VatRate = ISNULL((SELECT TOP (1) VatRate FROM dbo.Qt_FormSetting), 7);
+    SELECT Month, n = SUM(CASE WHEN Src = 'RV' THEN n ELSE 0 END), Amount = SUM(Base), Vat = SUM(Vat)
+    FROM dbo.v_Ac_VatMonth WHERE Side = 'OUT'
+    GROUP BY Month ORDER BY Month DESC`);
   const rate = n(q.recordsets[0][0] && q.recordsets[0][0].VatRate) || 7;
   return {
     vatRate: rate,
-    rows: q.recordsets[1].map(r => {
-      const amount = money(r.Amount);
-      return { id: t(r.Month), month: t(r.Month), n: n(r.n), amount, vat: money(amount * rate / 100) };
-    }),
+    rows: q.recordsets[1].map(r => ({ id: t(r.Month), month: t(r.Month), n: n(r.n), amount: money(r.Amount), vat: money(r.Vat) })),
   };
 }
 

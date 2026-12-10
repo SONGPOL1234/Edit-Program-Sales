@@ -2,8 +2,26 @@
 
 > ลำดับติดตั้ง SQL ทั้งหมด และ Job อัตโนมัติ ดู [Install_Order.md](Install_Order.md)
 
-อ้างอิง: `Database/CalLAB_Schema_Atlas.html` และ `Database/CalLAB_Create.sql` (94 ตาราง ใน dbo)
+อ้างอิง: `Database/CalLAB_Schema_Atlas.html` (พจนานุกรมคอลัมน์และความสัมพันธ์ทั้งหมดอยู่ใน [CalLAB_Schema.md](CalLAB_Schema.md)) และ `Database/CalLAB_Create.sql` (94 ตาราง ใน dbo)
 ข้อควรรู้: ฐานจริงประกาศ FK ไว้แค่ 2 ตัว ความสัมพันธ์ที่เหลืออนุมานจากชื่อคอลัมน์ และคอลัมน์วันที่จำนวนมากเก็บเป็นข้อความ `NVARCHAR(10)`
+
+## 0) โมดูลกับกลุ่มตารางเดิม : ตรวจกับโค้ดจริงแล้ว (2026-12-10)
+
+กลุ่มตามแผนผัง `CalLAB_Schema.md` · "อ่านจริง" = มีวิว / sync ที่อ่านตารางนั้นอยู่ในระบบนี้
+
+| โมดูล | กลุ่มเดิม | อ่านจริง (ผ่าน) | ยังไม่อ่าน |
+|---|---|---|---|
+| sales ใบเสนอราคา | Quotations + แคตตาล็อก | `Quotation`, `QuotationItem` (`v_CL_Quotation*`, `sp_Qt_SyncFromCalLAB`) · `QuotationCost` → `Qt_CostDetail` และ `QuotationRemark` → `Qt_FollowUpLog` (เพิ่มใน sync วันนี้) | `Description` / `SubDescription` ใช้แค่ชื่อเครื่องใน `v_CL_Instrument` ยังไม่ได้เป็นแคตตาล็อกราคาของหน้าขาย · `OrderConfirm`, `tblCurrency` |
+| crm ลูกค้า | Customers & Sales | `Customer`, `Contact`, `tblCustomerRQ` (`v_CL_Customer`, `v_CL_Contact`, `sp_Cus_SyncFromCalLAB`) | `tblCommission`, `tblCommissionList` (ดูข้อสังเกต), `tblCustomerReq` |
+| crm สถานะงาน | Calibration Workflow → Billing | `Instrument`, `History`, `Workorder`, `tblDelivery`, `tblInvoice` + `tblInvoiceList` (`v_CL_ItemStatus` → `St_ItemTrack`) | `tblTracking`, `tblBill` (สถานะยังไม่มีขั้นวางบิล) |
+| finance | Billing + ฝั่งจ่าย | `tblDelivery`, `tblBill`, `tblInvoice`, `tblCreditNote`, `tblWHTax`, `tblPayable`, `tblPaymentV`, `tblIExpenses`, `tblEExpenses`, `tblExpData` (`Account_Bridge.sql`, ดู `Account_Mapping.md`) | — |
+
+- ทวงหนี้ งบประมาณ กระทบยอดธนาคาร ไม่มีตารางเดิม : เก็บในตารางของระบบนี้เอง
+- sync `QuotationCost` : เพิ่มเฉพาะใบที่ยังไม่มีต้นทุนในระบบนี้ (ไม่ทับที่แก้แล้ว) · `CDComm` / `PDComm` ถือเป็น COM % ตามหน้าจอ Cost Details **ต้องยืนยันกับข้อมูลจริง** ถ้าเป็นจำนวนเงินต้องแก้
+- sync `QuotationRemark` : ช่องทาง OTHER ผล `CALLAB` ("บันทึกจากโปรแกรมเดิม" ไม่อยู่ในตัวเลือกหน้าจอ) ไม่เพิ่มซ้ำ (QN + วันที่ + ข้อความ) ข้อความตัดที่ 500 ตัว
+  บันทึกเหล่านี้นับใน KPI ที่ใช้ `Qt_FollowUpLog` (เช่น AD_OSR ติดตามหลังออกหน้างาน 14 วัน และงานติดตามของเซลล์) เหมือนบันทึกในระบบนี้
+- `tblCommission` = ค่าคอมที่จ่ายให้ผู้ติดต่อฝั่งลูกค้า (ชื่อ เบอร์ บัญชีธนาคาร) ไม่ใช่โครงเดียวกับ `Cus_Commission` (ตัวแทน → ลูกค้าปลายทาง) จึงยังไม่ย้าย ต้องตัดสินใจว่าจะเก็บหรือไม่
+- `tblTracking` = เวลาเข้า/ออกแต่ละแผนก (Rec Job Lab CS TM QA INV + StepP01..) ต่อ OrderNo ฐานทดสอบไม่มีข้อมูล ยังไม่รู้ความหมายของ TM / StepP จึงยังไม่ต่อเข้าหน้าสถานะ
 
 ## แนวทางที่เสนอ
 

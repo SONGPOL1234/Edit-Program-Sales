@@ -163,3 +163,53 @@ BEGIN
      WHERE CommID = @CommID;
 END;
 GO
+
+/* คำนวณค่าคอมมิชชันปลายเดือนอัตโนมัติ (Freelance/Broker ที่มี CommissionPct > 0)
+   ฐาน = ใบเสนอราคาที่ออกบิลแล้วในเดือน (Qt_Quotation.InvoiceNo/InvoiceDate) ผูก End User -> Agent ผ่าน Cus_AgentLink
+   ใส่เฉพาะรายการใหม่ (ไม่ซ้ำ AgentID+EndUserID+DocNo) สถานะ PENDING รออนุมัติในหน้า commission
+   รัน: EXEC dbo.sp_Cus_CalculateCommission;                                   -- เดือนก่อนหน้า
+        EXEC dbo.sp_Cus_CalculateCommission @YearMonth = '2026-11';
+        EXEC dbo.sp_Cus_CalculateCommission @YearMonth = '2026-11', @PreviewOnly = 1;  -- ดูอย่างเดียว */
+CREATE OR ALTER PROCEDURE dbo.sp_Cus_CalculateCommission
+    @YearMonth  CHAR(7) = NULL,
+    @PreviewOnly BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @YearMonth IS NULL
+        SET @YearMonth = CONVERT(CHAR(7), DATEADD(MONTH, -1, GETDATE()), 23);
+    DECLARE @from DATE = CAST(@YearMonth + N'-01' AS DATE);
+    DECLARE @to   DATE = DATEADD(DAY, -1, DATEADD(MONTH, 1, @from));
+
+    SELECT q.InvoiceNo AS DocNo, q.InvoiceDate AS DocDate,
+           u.PartyID AS EndUserID, l.AgentID,
+           COALESCE(l.CommissionPct, p.CommissionPct) AS CommPct,
+           ISNULL(p.WHTPct, 3) AS WHTPct,
+           q.QuoPrice AS BaseAmount
+    INTO #src
+    FROM dbo.Qt_Quotation q
+    JOIN dbo.Cus_Party u ON u.CustomerNo = q.CustomerID AND u.PartyType = 'USER' AND u.IsActive = 1
+    JOIN dbo.Cus_AgentLink l ON l.EndUserID = u.PartyID AND l.EndDate IS NULL
+    JOIN dbo.Cus_Party a ON a.PartyID = l.AgentID AND a.IsActive = 1
+    LEFT JOIN dbo.Cus_AgentProfile p ON p.PartyID = a.PartyID
+    WHERE NULLIF(LTRIM(RTRIM(q.InvoiceNo)), N'') IS NOT NULL
+      AND q.InvoiceDate BETWEEN @from AND @to
+      AND COALESCE(l.CommissionPct, p.CommissionPct) > 0;
+
+    SELECT s.* INTO #new FROM #src s
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.Cus_Commission c
+                      WHERE c.AgentID = s.AgentID AND c.EndUserID = s.EndUserID AND c.DocNo = s.DocNo);
+
+    IF @PreviewOnly = 0
+        INSERT dbo.Cus_Commission (AgentID, EndUserID, DocNo, DocDate, BaseAmount, CommPct, WHTAmount)
+        SELECT AgentID, EndUserID, DocNo, DocDate, BaseAmount, CommPct,
+               ROUND(BaseAmount * CommPct / 100.0 * WHTPct / 100.0, 2)
+        FROM #new;
+
+    SELECT Created   = (SELECT COUNT(*) FROM #new),
+           Month     = @YearMonth,
+           BaseTotal = ISNULL((SELECT SUM(BaseAmount) FROM #new), 0),
+           CommTotal = ISNULL((SELECT SUM(ROUND(BaseAmount * CommPct / 100.0, 2)) FROM #new), 0),
+           WHTTotal  = ISNULL((SELECT SUM(ROUND(BaseAmount * CommPct / 100.0 * WHTPct / 100.0, 2)) FROM #new), 0);
+END;
+GO

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คิวงานส่งออก (Outbox)</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>คิวงานส่งออก (Outbox)</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="audit.html">บันทึกการกระทำ</a> · <a href="users.html">ผู้ใช้</a> · <a href="logs.html">Log</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel">
+    <p class="note">งานแจ้งเตือน / อีเมล / LINE / webhook ที่รอส่งออกโดย worker (<code>tools/outbox-worker.js</code>) ค้างรอส่ง = สถานะ <b>PENDING</b> เกินเวลาที่กำหนดแต่ยังไม่ได้ส่ง งานที่ส่งไม่สำเร็จเกินจำนวนครั้งที่ตั้งไว้จะกลายเป็น <b>FAILED</b> ให้รีไดรฟ์ได้ที่นี่</p>
+  </div>
+  <div class="kpis" id="sum"></div>
+  <div id="list"></div>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3>รายละเอียดงาน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <p class="err" id="dErr" style="margin:0 0 8px"></p>
+      <pre id="detail" style="white-space:pre-wrap;font-size:var(--fs-sm);margin:0"></pre>
+    </div>
+    <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="dRetry">รีไดรฟ์รายการนี้</button></div>
+  </div></div>
+</main>
+<script src="outbox.js"></script>
+</body>
+</html>

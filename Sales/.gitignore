@@ -8,7 +8,12 @@ Recall/_recall_data.json
 Database/TestKit/Sample_CalLAB_Data.sql
 Database/TestKit/logs/
 Api/node_modules/
+# รายงาน coverage ที่ c8 สร้าง (npm run coverage)
+Api/coverage/
 # ไฟล์แนบที่ผู้ใช้อัปโหลด (PO / ใบขอลูกค้า) อยู่บน server เท่านั้น
 Api/storage/
 # log ของ server และรายงานที่สร้างตอนรัน
 Api/logs/
+# ผลลัพธ์ของ Playwright (npm run e2e)
+Api/playwright-report/
+Api/test-results/

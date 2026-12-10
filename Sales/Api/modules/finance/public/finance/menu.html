@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>finance</title>
+<title>account</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 </head>
 <body>
 <header>
-  <h1>finance</h1>
+  <h1>account</h1>
   <span class="nav"><a href="../home/">เมนู</a> · <a href="../sales/">sales</a> · <a href="../crm/">crm</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
 </header>
 <main>
@@ -26,11 +26,27 @@
     <a class="card" href="payable.html"><b>เจ้าหนี้ผู้ขาย</b><span>ใบรับของที่ครบกำหนดและเกินกำหนดจ่าย</span></a>
     <a class="card" href="expense.html"><b>ค่าใช้จ่าย</b><span>สมุดรายจ่ายที่บันทึกเอง และแยกตามงาน</span></a>
     <a class="card" href="budget.html"><b>งบประมาณ</b><span>งบรายเดือนเทียบรับจริงและจ่ายจริง</span></a>
-    <a class="card" href="tax.html"><b>ภาษีขาย</b><span>สอบเทียบ สินค้า และอบรม คูณอัตราในแบบฟอร์ม</span></a>
+    <a class="card" href="tax.html"><b>ภาษี</b><span>ภาษีขาย ภาษีซื้อ ภ.พ.30 และหัก ณ ที่จ่าย จากเอกสารจริง</span></a>
     <a class="card" href="/api/account/export"><b>ส่งออก CSV</b><span>ลูกหนี้ค้าง รายรับ และรายจ่ายที่อนุมัติแล้ว</span></a>
     <a class="card" href="bank.html"><b>กระทบยอดธนาคาร</b><span>บันทึกรายการเดินบัญชี แล้วเทียบยอดรวมกับเงินเข้าและเงินออก</span></a>
   </div>
-  <p class="note">เงินเข้าคือเลข RV รวมค่าอบรมที่รับแล้ว เงินออกคือสมุดรายจ่ายที่บันทึกเอง รวมกับการจ่ายเจ้าหนี้ผู้ขาย รายการเดินบัญชีบันทึกที่หน้ากระทบยอด</p>
+  <h2>เอกสารขาย</h2>
+  <div class="cards">
+    <a class="card" href="invoice.html"><b>ใบแจ้งหนี้ (IV)</b><span>รายการ เครื่องมือในใบ และสถานะรับเงิน / เกินกำหนด</span></a>
+    <a class="card" href="bill.html"><b>ใบวางบิล (BL)</b><span>บิลที่รวมหลายใบแจ้งหนี้ และวันวางบิล</span></a>
+    <a class="card" href="receipt.html"><b>ใบกำกับภาษี/ใบเสร็จ (RV)</b><span>วิธีรับเงิน ภาษีที่ลูกค้าหัก และใบที่ยกเลิก</span></a>
+    <a class="card" href="creditnote.html"><b>ใบลดหนี้ (CT)</b><span>ยอดเดิม ยอดใหม่ และเอกสารที่อ้าง</span></a>
+  </div>
+  <h2>เอกสารจ่าย</h2>
+  <div class="cards">
+    <a class="card" href="ap.html#ap"><b>ตั้งเจ้าหนี้ (AP)</b><span>ใบกำกับผู้ขาย ครบกำหนด และจ่ายแล้วหรือยัง</span></a>
+    <a class="card" href="ap.html#pm"><b>ใบสำคัญจ่าย (PM)</b><span>วิธีจ่าย เช็ค / โอน และใบกำกับที่จ่าย</span></a>
+    <a class="card" href="expense.html"><b>ค่าใช้จ่าย (EI / EE)</b><span>สมุดรายจ่าย และค่าใช้จ่ายมี / ไม่มี VAT ของเดิม</span></a>
+    <a class="card" href="wht.html"><b>หนังสือรับรองหัก ณ ที่จ่าย (WH)</b><span>50 ทวิ แยก ภ.ง.ด.3 / 53</span></a>
+    <a class="card" href="issuer.html"><b>ผู้ออกเอกสาร</b><span>เอกสารชนิดไหนออกในโปรแกรมเดิม ชนิดไหนออกจากระบบนี้</span></a>
+  </div>
+  <p class="note">เงินเข้าคือเลข RV รวมค่าอบรมที่รับแล้ว เงินออกคือสมุดรายจ่ายที่บันทึกเอง รวมกับการจ่ายเจ้าหนี้ผู้ขาย รายการเดินบัญชีบันทึกที่หน้ากระทบยอด
+    · เอกสารขายและเอกสารจ่ายอ่านจากโปรแกรมเดิม ยกเว้นชนิดที่ผู้จัดการย้ายมาออกที่ระบบนี้ (หน้า ผู้ออกเอกสาร)</p>
 </main>
 </body>
 </html>

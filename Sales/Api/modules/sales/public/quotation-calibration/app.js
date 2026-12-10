@@ -45,6 +45,8 @@ const LST = {SUBMIT:"รอ PO", PO:"ได้ PO", JOB:"รับงาน / RN
 let REASON = {};
 const CHANNEL = {PHONE:"โทรศัพท์",EMAIL:"อีเมล",LINE:"LINE",VISIT:"เข้าพบ",OTHER:"อื่น ๆ"};
 const FRESULT = {CONSIDER:"ลูกค้ากำลังพิจารณา",BUDGET_WAIT:"รออนุมัติงบ",PO_SOON:"จะออก PO เร็ว ๆ นี้",REVISE:"ขอแก้ไข / ต่อราคา",NO_ANSWER:"ติดต่อไม่ได้",PO_RECEIVED:"ได้รับ PO",LOST:"ไม่ได้งาน"};
+/* แสดงผลเท่านั้น : บันทึกติดตามที่ซิงก์จาก QuotationRemark ของโปรแกรมเดิม (ไม่ใช่ตัวเลือก) */
+const resText = r => FRESULT[r] || (r === "CALLAB" ? "บันทึกจากโปรแกรมเดิม" : r);
 const QST = {DRAFT:"ร่าง",SUBMIT:"ส่งแล้ว รอ PO",PARTIAL:"ได้ PO บางรายการ",PO:"ได้ PO แล้ว",JOB:"รับงานแล้ว",INV:"ออก Invoice ครบ",LOST:"ไม่ได้งาน",CANCEL:"ยกเลิก"};
 const GP_TARGET = 30;
 const APPR_AMT = 500000;
@@ -790,7 +792,7 @@ function followDue(q){
   return { age, due, next: last && last.next };
 }
 function historyItems(q){
-  const a = q.logs.map(x=>({d:x.date, h:`<span class="d">${esc(fmtD(x.date))} · ${esc(CHANNEL[x.ch]||x.ch)}${x.by?" · "+esc(x.by):""}</span><br><b>${esc(FRESULT[x.res]||x.res)}</b>${x.who?" · "+esc(x.who):""}${x.note?`<br>${esc(x.note)}`:""}${x.next?`<br><span class="d">นัดครั้งถัดไป ${esc(fmtD(x.next))}</span>`:""}`}));
+  const a = q.logs.map(x=>({d:x.date, h:`<span class="d">${esc(fmtD(x.date))} · ${esc(CHANNEL[x.ch]||x.ch)}${x.by?" · "+esc(x.by):""}</span><br><b>${esc(resText(x.res))}</b>${x.who?" · "+esc(x.who):""}${x.note?`<br>${esc(x.note)}`:""}${x.next?`<br><span class="d">นัดครั้งถัดไป ${esc(fmtD(x.next))}</span>`:""}`}));
   const b = q.hist.map(h=>({d:h.d, h:`<span class="d">${esc(fmtD(h.d))}${h.by?" · "+esc(h.by):""}</span><br>${esc(h.t)}`}));
   return a.concat(b).sort((x,y)=>String(y.d).localeCompare(String(x.d)));
 }

@@ -1,6 +1,7 @@
 /* Sales API : แปดโมดูล sales, crm, finance, training, repair, procurement, kpi, ops
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const { pool, DB_SERVER, DB_NAME } = require('./db');
 const sales = require('./modules/sales');
@@ -17,6 +18,8 @@ const auth = require('./routes/auth');
 const { homeDesk } = require('./public/home/desk');
 const log = require('./routes/log');
 const audit = require('./routes/audit');
+const outbox = require('./routes/outbox');
+const logapi = require('./routes/logs');
 const notify = require('./routes/notify');
 const { deprecate } = require('./routes/deprecate');
 
@@ -28,6 +31,13 @@ app.disable('x-powered-by');
 /* TRUST_PROXY=1 เมื่อมี reverse proxy (IIS / Caddy) ที่มี TLS อยู่หน้า server  cookie Secure จึงทำงาน */
 const trust = String(process.env.TRUST_PROXY || '');
 app.set('trust proxy', trust === '1' || trust === 'true' ? 1 : false);
+/* request id : ใช้เชื่อม error ที่แสดงกับ log ใช้ ID ที่ proxy/หน้าบ้านส่งมาถ้ามี */
+app.use((req, res, next) => {
+  const fromHeader = String(req.get('X-Request-Id') || '').slice(0, 64);
+  req.id = fromHeader || crypto.randomBytes(8).toString('hex');
+  res.set('X-Request-Id', req.id);
+  next();
+});
 app.use(express.json({ limit: '4mb' }));      // 4mb : โลโก้ในแบบฟอร์มใบเสนอราคา
 app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' }); next(); });
 app.use(auth.authenticate);                    // ทุกหน้าและทุก API ต้องเข้าระบบ (ยกเว้นหน้า login)
@@ -63,6 +73,8 @@ app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
 app.post(['/api/account/writeoff-approve', '/api/account/expense-approve'], auth.need(...auth.MANAGERS));
+/* เปลี่ยนผู้ออกเอกสารบัญชี (โปรแกรมเดิม / ระบบนี้) : ผู้จัดการเท่านั้น ผู้ดูแลระบบไม่ผ่าน */
+app.post('/api/account/series', auth.needStrict(...auth.MANAGERS));
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', sales.api);
 /* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
@@ -86,6 +98,8 @@ app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
 app.use('/api/notify', notify.router);
 app.use('/api/audit', auth.need(...auth.MANAGERS), audit.router);
+app.use('/api/outbox', auth.need(...auth.MANAGERS), outbox.router);
+app.use('/api/logs', auth.need(...auth.MANAGERS), logapi.router);
 /* Sale เห็นสกอร์การ์ดของตัวเองได้ ที่เหลือของ /api/kpi ยังเป็นของผู้จัดการ */
 app.get('/api/kpi/mine', auth.need('SALE', ...auth.MANAGERS), wrap(kpi.mine));
 app.use('/api/kpi', auth.need(...auth.MANAGERS), kpi.api);
@@ -123,8 +137,8 @@ app.use((err, req, res, next) => {
   const userErr = err instanceof BadRequest || (err.number >= 50000 && err.number < 60000) || err.type === 'entity.parse.failed';
   if (userErr) { res.status(400).json({ ok: false, error: err.message }); return; }
   const id = log.ref();
-  log.line('error', id, req.method, req.originalUrl, err);
-  res.status(500).json({ ok: false, error: 'ข้อผิดพลาดของระบบ', ref: id });
+  log.json({ level: 'error', ref: id, requestId: req.id, method: req.method, path: req.originalUrl, error: err.stack || err.message });
+  res.status(500).json({ ok: false, error: 'ข้อผิดพลาดของระบบ', ref: id, requestId: req.id });
 });
 
 app.listen(PORT, HOST, () => {

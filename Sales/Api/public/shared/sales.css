@@ -246,6 +246,9 @@ th{position:sticky;top:0;background:var(--gray-50);font-weight:600;font-size:var
 td{padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
 tbody tr:hover{background:var(--hover)}
 tr.sel,tr.sel:hover{background:var(--selected)}
+/* แถวเอกสารที่ยกเลิก : ตัวเลขยังอ่านได้ แต่ไม่นับในยอด */
+tr.void td{color:var(--muted)}
+tr.void td:first-child b{text-decoration:line-through}
 th.sorted::after{content:" ▲";font-size:9px;color:var(--brand)}
 th.sorted.desc::after{content:" ▼"}
 .r{text-align:right;font-variant-numeric:tabular-nums}
@@ -450,6 +453,11 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
   header,.noprint{display:none!important}
   main{padding:0;max-width:none}
   .panel,.gridwrap,.kpi,.card{box-shadow:none}
+  /* หน้าต่างเอกสารที่เปิดอยู่ (.mback.show) พิมพ์อย่างเดียว ไม่พิมพ์รายการข้างหลัง */
+  main:has(> .mback.show) > :not(.mback.show){display:none!important}
+  .mback.show{position:static;background:none;padding:0;overflow:visible}
+  .mback.show .mbox{box-shadow:none;max-width:none!important;border-radius:0}
+  .mback.show .mhead .x,.mback.show .mfoot{display:none!important}
 }
 
 /* ---------- 16. Responsive ---------------------------------------------- */

@@ -6,6 +6,7 @@
    - ทุก API ต้องเข้าระบบ ยกเว้น /api/auth/login, /api/health  หน้า HTML ที่ยังไม่เข้าระบบส่งไป /login.html */
 const crypto = require('crypto');
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { sql, pool } = require('../db');
 const { bad, str, wrap } = require('./util');
 
@@ -134,7 +135,17 @@ const loginName = v => {
   return s;
 };
 
-router.post('/login', wrap(async (req, res) => {
+/* กัน brute-force ชั้นแอป : นับเฉพาะความล้มเหลวต่อ IP (สอดคล้องกับ lockout รายบัญชีที่ฐาน ผิด 5 ครั้ง = ล็อก 15 นาที) */
+const loginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  handler: (req, res) => res.status(429).json({ ok: false, error: 'พยายามเข้าระบบมากเกินไป กรุณาลองใหม่ในภายหลัง' }),
+});
+
+router.post('/login', loginLimit, wrap(async (req, res) => {
   const b = req.body || {};
   const login = String(b.login || '').trim().toLowerCase().slice(0, 128);
   const pw = String(b.password || '');

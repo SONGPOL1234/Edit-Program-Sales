@@ -4,6 +4,7 @@ const { homeDesk } = require('../public/home/desk');
 const { saleKey, scopeOf } = require('../modules/crm/scope');
 const { checkNewPassword, hashPassword, verifyPassword } = require('../routes/auth');
 const { BadRequest } = require('../routes/util');
+const { taxIdOk } = require('../lib/taxId');
 
 let fail = 0;
 function ok(cond, name) {
@@ -39,6 +40,13 @@ const stored = hashPassword('NewPass2026x');
 ok(verifyPassword('NewPass2026x', stored) === true, 'ตรวจรหัสที่ตรงกันได้');
 ok(verifyPassword('NewPass2026y', stored) === false, 'รหัสที่ไม่ตรงไม่ผ่าน');
 assert.ok(stored.startsWith('scrypt$'));
+
+console.log('เลขผู้เสียภาษี 13 หลัก');
+ok(taxIdOk('0105540086316') === true, 'เลขที่ถูกต้องผ่าน');
+ok(taxIdOk('0105540086315') === false, 'หลักตรวจสุดท้ายผิดไม่ผ่าน');
+ok(taxIdOk('1234') === false, 'สั้นเกินไม่ผ่าน');
+ok(taxIdOk('abcdefghijklm') === false, 'ไม่ใช่ตัวเลขไม่ผ่าน');
+ok(taxIdOk(null) === false && taxIdOk('') === false, 'ค่าว่างไม่ผ่าน');
 
 console.log('ตรวจหัวใบก่อนบันทึก');
 const { checkSave } = require('../modules/sales/quoteSave');
