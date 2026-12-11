@@ -31,7 +31,9 @@ async function call(path, body) {
       const owner = await call('/api/crm/my-work?user=' + encodeURIComponent(USER));
       ok(owner.body.rows.some(x => x.no === qn && x.mine === 'OWN'), 'ผู้ดูแลยังเห็นใบของตัวเอง', qn);
     }
-    const set = await call('/api/crm/repair-stage', { no: qn, stage: 'RECV', tech: 'ช่างทดสอบ', note: 'รับเครื่องทดสอบ' });
+    /* รับเครื่องต้องมี S/N หรือ Cal. ID, ผู้ส่งเครื่อง และอาการที่ลูกค้าแจ้ง (Repair_Counter.sql) */
+    const set = await call('/api/crm/repair-stage', { no: qn, stage: 'RECV', tech: 'ช่างทดสอบ', note: 'รับเครื่องทดสอบ',
+      serial: 'ZZ-SHOP-' + Date.now().toString(36), sender: 'ผู้ส่งทดสอบ', symptom: 'เปิดไม่ติด' });
     ok(set.status === 200, 'บันทึกรับเครื่อง', set.body);
     const list = await call('/api/crm/repair');
     ok(list.body.rows.some(x => x.no === qn && x.shop === 'RECV' && x.shopNote === 'รับเครื่องทดสอบ'), 'รายการซ่อมเห็นสถานะ', qn);

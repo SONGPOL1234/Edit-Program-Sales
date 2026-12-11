@@ -68,7 +68,7 @@ async function kpiActivity(p, sale) {
     }
 
     console.log('บันทึก → My Work → ปิดนัด');
-    r = await post('crm/activity', { cid: myCid, kind: 'VISIT', subject: TAG + ' first', detail: 'd', next: TODAY, nextAction: TAG + ' call back' }, 'SALE');
+    r = await post('crm/activity', { cid: myCid, kind: 'VISIT', contact: 'คุณทดสอบติดต่อ', subject: TAG + ' first', detail: 'd', next: TODAY, nextAction: TAG + ' call back' }, 'SALE');
     ok(r.status === 200 && r.body.id > 0, 'Sale บันทึกการติดต่อลูกค้าของตัวเองได้', r);
     const id1 = r.body.id;
     const row1 = (await p.request().input('I', id1).query('SELECT SaleName, CreatedBy FROM dbo.Crm_Activity WHERE ActivityID = @I')).recordset[0] || {};
@@ -101,8 +101,11 @@ async function kpiActivity(p, sale) {
     ok(r.status === 200, 'ผู้บันทึกยกเลิกของตัวเองได้', r);
 
     console.log('KPI ACTIVITY');
+    /* Kpi_Rules.sql : นับเฉพาะบันทึกที่ไม่ถูกยกเลิก และมีผู้ติดต่อหรือใบเสนอราคา */
+    r = await post('crm/activity', { cid: myCid, kind: 'CALL', subject: TAG + ' no contact' }, 'SALE');
+    ok(r.status === 200, 'บันทึกที่ไม่มีผู้ติดต่อบันทึกได้', r);
     const kpi1 = await kpiActivity(p, me);
-    ok(kpi1 === kpi0 + 1, 'นับเฉพาะบันทึกที่ไม่ถูกยกเลิก (+1)', { before: kpi0, after: kpi1 });
+    ok(kpi1 === kpi0 + 1, 'นับเฉพาะบันทึกที่ไม่ถูกยกเลิกและมีผู้ติดต่อ (+1)', { before: kpi0, after: kpi1 });
   } catch (e) {
     fail++; console.log('  FAIL', e.message);
   } finally {
