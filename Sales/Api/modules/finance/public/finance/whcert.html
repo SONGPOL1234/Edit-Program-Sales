@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หนังสือรับรองการหักภาษี ณ ที่จ่าย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>พิมพ์ 50 ทวิ</h1>
+  <span class="nav">ระบบขาย · <a href="menu.html">account</a> · <a href="wht.html">หนังสือรับรองหัก ณ ที่จ่าย</a></span>
+  <span class="sp"></span><button class="btn ondark" onclick="window.print()">พิมพ์</button>
+</header>
+<main style="max-width:900px">
+  <div id="doc"><p class="note">กำลังโหลด…</p></div>
+  <p class="note noprint">ข้อมูลผู้จ่ายเงิน (ชื่อ ที่อยู่ เลขผู้เสียภาษีของบริษัท) มาจากตั้งค่าแบบฟอร์มใบเสนอราคา · ฉบับที่ 1 ให้ผู้ถูกหักภาษีแนบแบบแสดงรายการ ฉบับที่ 2 เก็บไว้เป็นหลักฐาน</p>
+</main>
+<script>
+(async function () {
+"use strict";
+const esc = ListView.esc, money = ListView.money;
+const box = c => c ? "☑" : "☐";
+/* จำนวนเงินเป็นตัวอักษร (บาท / สตางค์) */
+function bahtText(v) {
+  const D = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"], P = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
+  const part = s => {
+    let out = "";
+    s = String(+s);
+    if (s.length > 6) return part(s.slice(0, -6)) + "ล้าน" + part(s.slice(-6));
+    for (let i = 0; i < s.length; i++) {
+      const d = +s[i], p = s.length - i - 1;
+      if (!d) continue;
+      if (p === 1 && d === 1) out += "สิบ";
+      else if (p === 1 && d === 2) out += "ยี่สิบ";
+      else if (p === 0 && d === 1 && s.length > 1) out += "เอ็ด";
+      else out += D[d] + P[p];
+    }
+    return out;
+  };
+  const [b, s] = (Math.round(v * 100) / 100).toFixed(2).split(".");
+  return (+b ? part(b) + "บาท" : "") + (+s ? part(s) + "สตางค์" : "ถ้วน");
+}
+try {
+  if (window.authReady) await authReady;
+  const id = new URLSearchParams(location.search).get("id");
+  const r = await fetch("/api/account/wht-cert/" + encodeURIComponent(id || ""));
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.status);
+  const c = d.cert, p = d.payer || {};
+  const fmtTax = s => String(s || "").replace(/^(\d)(\d{4})(\d{5})(\d{2})(\d)$/, "$1-$2-$3-$4-$5");
+  document.title = "50 ทวิ " + c.no;
+  document.getElementById("doc").innerHTML = `
+    <div class="sect"><div class="shead"><h2>หนังสือรับรองการหักภาษี ณ ที่จ่าย <small>ตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร</small></h2>
+      <span>เลขที่ <b>${esc(c.no)}</b></span>${c.status === "VOID" ? ` <span class="badge t-danger">ยกเลิก : ${esc(c.voidReason || "")}</span>` : ""}</div>
+    <div class="sbody">
+      <h3>ผู้มีหน้าที่หักภาษี ณ ที่จ่าย</h3>
+      <div class="facts"><div><label>ชื่อ</label><b>${esc(p.name || "")}</b></div><div><label>เลขประจำตัวผู้เสียภาษี</label><b>${esc(fmtTax(p.taxNo))}</b></div><div><label>ที่อยู่</label><b>${esc(p.addr || "")}</b></div></div>
+      <h3>ผู้ถูกหักภาษี ณ ที่จ่าย</h3>
+      <div class="facts"><div><label>ชื่อ</label><b>${esc(c.payee)}</b></div><div><label>เลขประจำตัวผู้เสียภาษี</label><b>${esc(fmtTax(c.taxNo))}</b></div><div><label>ที่อยู่</label><b>${esc(c.addr || "")}</b></div></div>
+      <p>${box(c.form === 4)} ภ.ง.ด.3 &nbsp; ${box(c.form === 7)} ภ.ง.ด.53</p>
+      <table class="grid"><thead><tr><th>ประเภทเงินได้พึงประเมินที่จ่าย</th><th>วัน เดือน ปี ที่จ่าย</th><th class="r">จำนวนเงินที่จ่าย</th><th class="r">ภาษีที่หักและนำส่งไว้</th></tr></thead>
+        <tbody><tr><td>${esc(c.income)} (${esc(c.pct)}%)</td><td>${esc(ListView.date(c.date))}</td><td class="r">${money(c.base)}</td><td class="r">${money(c.tax)}</td></tr>
+        <tr><td colspan="2"><b>รวม</b> (${esc(bahtText(c.tax))})</td><td class="r"><b>${money(c.base)}</b></td><td class="r"><b>${money(c.tax)}</b></td></tr></tbody></table>
+      <p>ผู้จ่ายเงิน ${[1, 2, 3, 4].map(k => `${box(c.payMode === k)} (${k}) ${["หัก ณ ที่จ่าย", "ออกให้ตลอดไป", "ออกให้ครั้งเดียว", "อื่น ๆ"][k - 1]}`).join(" &nbsp; ")}</p>
+      <p>ขอรับรองว่าข้อความและตัวเลขดังกล่าวข้างต้นถูกต้องตรงกับความจริงทุกประการ</p>
+      <p style="text-align:right;margin-top:40px">ลงชื่อ .............................................. ผู้จ่ายเงิน<br>วันที่ ${esc(ListView.date(c.date))}</p>
+    </div></div>`;
+} catch (e) { document.getElementById("doc").innerHTML = `<p class="err">โหลดไม่ได้: ${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

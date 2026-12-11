@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตรวจใบประกาศ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+</head>
+<body>
+<header><h1>ตรวจใบประกาศอบรม</h1></header>
+<main>
+  <div class="panel"><div class="form">
+    <div class="w2"><label>เลขใบประกาศ</label><input id="no" placeholder="เช่น PCT26-00001"></div>
+    <div><label>&nbsp;</label><button class="btn primary" id="b" type="button">ตรวจ</button></div>
+  </div><p id="out" class="note"></p></div>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const fmtDate = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); const mon = m && MON[Number(m[2]) - 1]; return mon ? m[3] + "-" + mon + "-" + m[1] : (s || ""); };
+  async function lookup(no) {
+    const r = await fetch("/api/training/cert-public?no=" + encodeURIComponent(no));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    if (!d.found) { $("out").textContent = "ไม่พบใบประกาศนี้ หรือถูกยกเลิกแล้ว"; return; }
+    $("out").innerHTML = `<b>${esc(d.no)}</b> ${esc(d.name)}<br>หลักสูตร ${esc(d.course)}<br>ออกวันที่ ${esc(fmtDate(d.issue))} หมดอายุ ${esc(fmtDate(d.expire))}<br><span class="badge t-${d.valid ? "success" : "danger"}">${d.valid ? "ยังไม่หมดอายุ" : "หมดอายุแล้ว"}</span>`;
+  }
+  const q = new URLSearchParams(location.search).get("no");
+  if (q) { $("no").value = q; lookup(q).catch(e => { $("out").textContent = e.message; }); }
+  $("b").onclick = () => lookup($("no").value.trim()).catch(e => { $("out").textContent = e.message; });
+})();
+</script>
+</body>
+</html>

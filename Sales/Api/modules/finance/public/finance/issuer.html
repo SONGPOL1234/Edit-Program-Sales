@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ผู้ออกเอกสารบัญชี</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ผู้ออกเอกสารบัญชี</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="expense.html">ค่าใช้จ่าย</a> · <a href="wht.html">หัก ณ ที่จ่าย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>ประวัติการเปลี่ยน</h2>
+  <div id="hist"></div>
+  <p class="note">โปรแกรมเดิมยังออกเลขเอกสารบัญชีทุกชนิด ถ้าสองระบบออกชนิดเดียวกันพร้อมกัน เลขจะชนและบันทึกซ้ำ จึงย้ายได้ทีละชนิด
+    · ค่าใช้จ่ายมี VAT (EI) ไม่มี VAT (EE) และหนังสือรับรองหัก ณ ที่จ่าย (WH) : ย้ายมาออกที่ระบบนี้แทนโปรแกรมเดิม ใช้เลขชุดเดิมต่อกัน
+    · ใบแจ้งหนี้ วางบิล ใบกำกับ/ใบเสร็จ ลดหนี้ ตั้งหนี้ ใบสำคัญจ่าย : เปิดให้ระบบนี้ออกคู่กับโปรแกรมเดิมได้ ใช้เลขชุดใหม่ IVN BLN RVN CTN APN PMN จึงไม่ชน
+      แต่ต้องตกลงกันว่างานไหนออกที่ไหน (งานสอบเทียบที่ผูกเครื่องมือและใบรับยังออกในโปรแกรมเดิม) ไม่งั้นงานเดียวจะถูกบันทึกสองที่
+    <br>ขั้นตอน : (1) เลิกใช้หน้าจอนั้นในโปรแกรมเดิม (2) ผู้จัดการตั้งให้ระบบนี้ออก พร้อมวันเริ่ม ซึ่งต้องอยู่หลังใบสุดท้ายของโปรแกรมเดิม
+    (3) เลขต่อจากเลขสูงสุดของปีนั้นในโปรแกรมเดิม รูปแบบเดิม เช่น EI0001/26
+    · ช่อง "เดิมออกหลังวันเริ่ม" ต้องเป็น 0 ถ้ามีค่า แปลว่ายังมีคนออกในโปรแกรมเดิม
+    · ย้ายกลับโปรแกรมเดิมได้เมื่อเอกสารที่ระบบนี้ออกถูกยกเลิกหมดแล้ว</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:600px">
+    <div class="mhead"><h3 id="dT">เปลี่ยนผู้ออกเอกสาร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>ผู้ออก</label><select id="dIssuer"><option value="SALES">ระบบนี้</option><option value="CALLAB">โปรแกรมเดิม</option></select></div>
+      <div class="w2"><label>วันเริ่มออกจากระบบนี้</label><input id="dFrom" type="date"></div>
+      <div class="w4"><label>เหตุผล / เลขที่บันทึกอนุมัติ</label><input id="dNote" maxlength="300"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="dSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="issuer.js"></script>
+</body>
+</html>

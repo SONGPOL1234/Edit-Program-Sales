@@ -1,0 +1,59 @@
+# CI : lint + coverage + ทดสอบ API กับฐานทดสอบ (TestKit)
+#
+# ต้องใช้ SELF-HOSTED RUNNER บนเครื่อง Windows ที่มี SQL Server + ฐานที่สร้างจาก TestKit แล้ว
+# (การทดสอบเขียนข้อมูลจริงลง dbo.zz_TestKit แล้วคืนค่าเดิมตอนจบ จึงห้ามชี้ไป CalLAB จริง)
+#
+# วิธีตั้ง runner ครั้งเดียว :
+#   GitHub repo → Settings → Actions → Runners → New self-hosted runner → Windows x64
+#   ติดตั้ง служภ์รัน แล้วเพิ่ม label พิเศษ `sales-ci` ตอนลงทะเบียน (--labels self-hosted,windows,x64,sales-ci)
+#   (ถ้าเครื่องที่รัน API ใช้ Windows Authentication อยู่แล้ว ไม่ต้องตั้ง DB_USER / DB_PASSWORD)
+#
+# Secrets ที่ต้องตั้งใน repo → Settings → Secrets and variables → Actions :
+#   DB_SERVER = เช่น .\SQLEXPRESS หรือ SQLSRV01\INSTANCE
+#   DB_NAME   = ฐาน TestKit เช่น CalLAB_Test
+#   DB_USER / DB_PASSWORD (เฉพาะถ้าใช้ SQL Login แทน Windows Authentication)
+name: CI
+
+on:
+  push:
+    branches: [callab-bridge]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: [self-hosted, windows, sales-ci]
+    defaults:
+      run:
+        working-directory: Sales/Api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: Sales/Api/package-lock.json
+
+      # สร้างโมดูลตาม lock (ถ้า runner ยังไม่เคย approve สคริปต์ native ของ msnodesqlv8
+      # ใช้: npm approve-scripts msnodesqlv8 ก่อน แล้ว npm ci ใหม่)
+      - run: npm ci
+
+      # ตรวจคุณภาพโค้ด (ตัวแปรไม่ประกาศ = error · ตัวแปร/ค่าที่ไม่ใช้ = warning)
+      - run: npm run lint
+
+      # วัด coverage ส่วน logic ล้วน ๆ (ไม่ต้องเปิด server / ต่อฐาน)
+      - run: npm run coverage
+
+      # ทดสอบครบชุด : เปิด server ชั่วคราวที่ PORT แล้วรันทุกเทสต์
+      # ใช้ PORT 3100 แยกจาก server จริงบนเครื่อง runner (ปกติ 3000)
+      - name: ทดสอบ API กับฐานทดสอบ
+        run: npm run test:all
+        env:
+          DB_SERVER: ${{ secrets.DB_SERVER }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          PORT: "3100"

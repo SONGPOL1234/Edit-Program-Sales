@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบวางบิล</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<script src="docview.js"></script>
+<script src="docedit.js"></script>
+</head>
+<body>
+<header>
+  <h1>ใบวางบิล</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="invoice.html">ใบแจ้งหนี้</a> · <a href="receipt.html">ใบกำกับ/ใบเสร็จ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ใบวางบิล (BL) จากหน้าจอ Bill List ของโปรแกรมเดิม (อ่านอย่างเดียว) รวมกับใบเลข BLN ที่ระบบนี้ออก · 1 ใบวางบิลรวมได้หลายใบแจ้งหนี้ ดูแต่ละใบและสถานะการจ่ายในหน้ารายละเอียด</p>
+</main>
+<script>DocEdit.page(document.getElementById("list"), "bl");</script>
+</body>
+</html>

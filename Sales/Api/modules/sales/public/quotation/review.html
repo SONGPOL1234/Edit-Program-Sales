@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ทบทวนสัญญา</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<style>
+.gear td.d{white-space:normal;min-width:160px;max-width:280px}
+.gear-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 6px;font-size:12px}
+.gear-h .sp{flex:1}
+</style>
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ทบทวนสัญญา</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">ใบเสนอราคา</a> · <a href="approve.html">อนุมัติก่อนส่งใบ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="pend">รอทบทวน</button><button data-t="hist">ประวัติการทบทวน</button><button data-t="disc">ไม่ตรงกับสัญญา / PO</button></div>
+  <section id="pend"><div id="pendList"></div></section>
+  <section id="hist" hidden><div id="histList"></div></section>
+  <section id="disc" hidden>
+    <div class="hint">เมื่อ PO หรือสัญญาที่ลูกค้าส่งมาต่างจากใบเสนอราคา (จุดสอบ ขอบข่าย ราคา ระยะเวลา) บันทึกไว้ที่นี่ เรื่องที่ยังเปิดอยู่ทำให้รับงานไม่ได้ ต้องตกลงกับลูกค้าแล้วปิดเรื่องก่อน (ISO/IEC 17025 ข้อ 7.1)</div>
+    <div id="discList"></div>
+  </section>
+  <p class="note">ใบสอบเทียบส่งลูกค้าได้เมื่อครั้งล่าสุดได้ผลผ่าน ทั้งห้าข้อต้องครบ ถ้าข้อใดไม่ผ่าน ผลคือให้แก้แล้วทบทวนใหม่</p>
+  <div class="mback" id="dlgR"><div class="mbox" style="max-width:1100px">
+    <div class="mhead"><h3>ทบทวนสัญญา</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>เลขที่ใบ *</label><input id="no" placeholder="QN00001/26"></div>
+      <div class="w2"><label>หมายเหตุ</label><input id="note"></div>
+      <div class="w4" id="quote"></div>
+      <div class="w4 chk" id="flags"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกการทบทวน</button></div>
+  </div></div>
+  <div class="mback" id="dlgD"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>บันทึกเรื่องไม่ตรงกับสัญญา / PO</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>เลขที่ใบ *</label><input id="dNo" placeholder="QN00001/26"></div>
+      <div class="w2"><label>วันที่พบ</label><input type="date" id="dDate"></div>
+      <div class="w4"><label>ไม่ตรงกันอย่างไร *</label><input id="dDetails" placeholder="เช่น PO ขอ 5 จุด ใบเสนอราคา 3 จุด"></div>
+      <div class="w2"><label>เลข PO / สัญญา</label><input id="dRef"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bDisc">บันทึกเรื่อง</button></div>
+  </div></div>
+  <div class="mback" id="dlgC"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>ปิดเรื่องไม่ตรงกับสัญญา</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>ปิดเรื่อง</label><select id="cSt"><option value="RESOLVED">ตกลงแล้ว</option><option value="CANCELLED">ยกเลิก</option></select></div>
+      <div><label>ช่องทาง</label><select id="cCh"><option value="">-</option><option value="PHONE">โทรศัพท์</option><option value="EMAIL">อีเมล</option><option value="LINE">LINE</option><option value="VISIT">เข้าพบ</option><option value="OTHER">อื่น ๆ</option></select></div>
+      <div><label>วันที่ตกลง</label><input type="date" id="cDate"></div>
+      <div class="w4"><label>คุยกับลูกค้าว่าอะไร</label><input id="cSum"></div>
+      <div class="w4"><label>ข้อตกลง / เหตุผลที่ยกเลิก *</label><input id="cRes"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bClose">ปิดเรื่อง</button></div>
+  </div></div>
+</main>
+<script src="review.js"></script>
+</body>
+</html>

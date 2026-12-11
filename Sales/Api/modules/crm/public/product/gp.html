@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>อนุมัติ GP</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>อนุมัติ GP</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">สต็อก</a> · <a href="purchase.html">จัดซื้อ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <section class="panel" id="gpCat">
+    <h2 style="margin-top:0">เกณฑ์กำไรและภาษีนำเข้า</h2>
+    <div id="cats"></div>
+    <button class="btn primary" id="bCat" type="button">บันทึกเกณฑ์</button>
+    <p class="note">GP จริง 12 เดือน = กำไรขั้นต้น ÷ ยอดขายของหมวด ภาษีนำเข้าเป็นค่าเริ่มต้นตอนรับของ</p>
+  </section>
+  <div id="list"></div>
+  <h2>ขายแล้วกำไรต่ำกว่าเกณฑ์</h2>
+  <div id="lowList"></div>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>ขออนุมัติราคาต่ำกว่าเกณฑ์ GP</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>สินค้า</label><select id="pid"></select></div>
+      <div class="w2"><label>ราคาที่ขอ</label><input id="price" type="number"></div>
+      <div class="w4"><label>เหตุผล *</label><input id="reason"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bAsk">ส่งขออนุมัติ</button></div>
+  </div></div>
+</main>
+<script src="gp.js"></script>
+</body>
+</html>

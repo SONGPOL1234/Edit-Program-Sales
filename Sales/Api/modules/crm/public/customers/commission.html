@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค่าคอมตัวแทน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ค่าคอมตัวแทน</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">ลูกค้า</a> · <a href="requests.html">คำขอ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ผู้รับต้องเป็นนายหน้าหรือฟรีแลนซ์ ลำดับสถานะคือรออนุมัติ แล้วอนุมัติ แล้วจ่าย จ่ายแล้วหรือยกเลิกแล้วแก้ไม่ได้</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>บันทึกค่าคอมตัวแทน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>รหัสตัวแทน *</label><input id="agent" placeholder="นายหน้าหรือฟรีแลนซ์"></div>
+      <div class="w2"><label>รหัสลูกค้าปลายทาง</label><input id="user"></div>
+      <div class="w2"><label>เลขที่เอกสาร *</label><input id="doc" placeholder="ใบแจ้งหนี้หรือ QN"></div>
+      <div class="w2"><label>วันที่</label><input id="date" type="date"></div>
+      <div><label>ฐานคำนวณ</label><input id="base" type="number" min="0" step="0.01"></div>
+      <div><label>เปอร์เซ็นต์</label><input id="pct" type="number" min="0" max="100" step="0.01"></div>
+      <div class="w2"><label>หัก ณ ที่จ่าย</label><input id="wht" type="number" min="0" step="0.01"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="commission.js"></script>
+</body>
+</html>

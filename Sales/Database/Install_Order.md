@@ -1,0 +1,93 @@
+# ลำดับติดตั้ง SQL ระบบขาย (ทั้งหมด)
+
+ทุกไฟล์รันซ้ำได้ (`IF OBJECT_ID ... IS NULL` / `CREATE OR ALTER`) · SQL Server 2016 SP1 ขึ้นไป · รันบนฐานทดสอบก่อนเสมอ
+
+| ลำดับ | ไฟล์ | สร้าง | ต้องมีก่อน |
+|---:|---|---|---|
+| ก่อนเริ่ม | `Database/PreInstall_Check.sql` | **ไม่สร้างอะไร** อ่านฐานจริงอย่างเดียว ตอบคำถามค้าง (เวอร์ชัน, Subject, Cal. ID, เซลล์จริง, AgentNo) | – |
+| 0 | `Database/CalLAB_Create.sql` | ตารางเดิมของ CalLAB (ว่าง) **เฉพาะฐานทดสอบ** ฐานจริงมีอยู่แล้ว ห้ามรัน | – |
+| 1 | `Recall/Recall_System.sql` | `Rc_*` Recall, แจ้งเตือน, `fn_Rc_KPI` | – |
+| 2 | `Quatation List/Quotation_List.sql` | `Qt_*` ใบเสนอราคา, ติดตาม, `Sys_UserRole` | 1 |
+| 3 | `Quotation Calibration/Quotation_Calibration.sql` | Revision, Cost Details (`v_Qt_MarginPct`), Forecast (`v_Qt_Forecast`), `Qt_SaleProfile` | 1, 2 |
+| 4 | `Customer/Customer_Design.sql` | `Cus_*` ลูกค้า, ผู้ดูแล, การโอนลูกค้า | 1 |
+| 5 | `Status/Status_Checking.sql` | `St_*` สถานะงาน | 1 |
+| 6 | `Product/Product_Stock.sql` | `Pd_*` สินค้า, สต็อก, `Pd_SaleLine` | – |
+| 7 | `Training/Training_Management.sql` | `Tr_*` อบรม | – |
+| 8 | `Database/CalLAB_Bridge.sql` | View `v_CL_*` อ่านตาราง CalLAB, `CL_SalesSubject`, sync Recall/QN/Status | 0–5 |
+| 9 | `Database/CalLAB_Bridge_Part2.sql` | sync ลูกค้า/สินค้า/อบรม, `sp_CL_SyncAll` (เรียก `sp_Kpi_Nightly` ถ้ามี) | 4, 6, 7, 8 |
+| 10 | `Sales KPI/Sales_KPI.sql` | KPI เซลล์ 2 กลุ่ม, ทะเบียนเซลล์, Pipeline, งานปิดเดือน, แทน `sp_Tr_TargetProgress` | 1–9 |
+| 11 | `Database/SQL_Agent_Jobs.sql` | Job ทุกคืน / Recall 07:30 / ปิดผล KPI วันที่ 1 | 1–10 |
+| 12 | `Database/CrmAccount_Rules.sql` | กฎ CRM และบัญชีที่หน้าจอ `Sales/Api` ใช้ | 1–10 |
+| 13 | `Database/SalesFlow_Rules.sql` | อนุมัติหลายระดับ ไฟล์ PO ไม่ตรงกับสัญญา ไปป์ไลน์ ส่งใบรับรอง | 12 |
+| 14 | `Database/Auth_Customer.sql` | ผู้ใช้ รหัสผ่าน session บทบาท (`Sys_User`, `Sys_Session`, `Sys_Role`) และทะเบียนลูกค้า (`sp_Cus_SaveParty`, ผู้ติดต่อ ที่อยู่ รวมลูกค้า `sp_Cus_Merge`, คิวตรวจข้อมูลก่อนย้าย `v_Cus_ReviewQueue` / `sp_Cus_ReviewSave`) | 13 |
+| 15 | `Database/Finance_Collect.sql` | ใบแจ้งหนี้ค้างชำระแหล่งเดียว `v_Ac_OpenInvoice` (เกินกำหนด = วันที่ใบ + เครดิตเทอมของลูกค้า ทุกหน้าใช้นิยามนี้ · ใบสินค้า PRD ที่เลขเดียวกับใบใน `St_ItemTrack` นับที่ CAL ไม่นับซ้ำ) และบันทึกการทวงหนี้ `Ac_CollectLog` / `sp_Ac_SaveCollectLog` · ข้อมูลวางบิลอบรม (คอลัมน์ใหม่ใน `Tr_Registration`, `sp_Tr_SetBilling`) ใบอบรมที่วางบิลเข้าวิวเป็น Biz TRN (ต้องติดตั้งระบบอบรมก่อน) | 14 |
+| 16 | `Database/Repair_Workflow.sql` | ขั้นงานซ่อมใหม่ (ตรวจเช็ค รออนุมัติ กำลังซ่อม) และกติกา `sp_Qt_SetRepairStage` · วิว `v_Qt_RepairJob` (ค้างกี่วัน เกินเกณฑ์ เวลาซ่อม ต้นทุนจริง ซ่อมซ้ำ) · `Qt_RepairPart`, `Qt_RepairSetting` · ค่าซ่อมผู้รับเหมา | 3, 15 |
+| 17 | `Database/Procurement_Workflow.sql` | ใบสั่งซื้อ ร่าง → อนุมัติตามวงเงิน (`Pd_PurchaseSetting` 50,000 / 200,000) → ส่ง → รับ / ยกเลิก · รับของตรวจวันที่ เลขเอกสารไม่ซ้ำ รับเกินไม่ได้ (`Pd_PoReceiptLine`) · เจ้าหนี้ผู้ขาย `v_Pd_Payable` · ผลงานผู้ขายรวมผู้รับเหมาซ่อม `v_Pd_SupplierScore` · ลูกค้ารอของ `v_Pd_SalesDemand` · ทะเบียนผู้ขายเต็ม (เครดิต `PaymentDays`) · ทับ `sp_Pd_SyncSalesFromCalLAB` ให้ Invoice สินค้าจาก CalLAB ตัดสต็อกด้วย (เฉพาะใบตั้งแต่ `Pd_PurchaseSetting.StockFrom` = วันที่ติดตั้ง ใบเก่ากว่านั้นบันทึกขายอย่างเดียว) | Product_Stock.sql, CalLAB_Bridge_Part2.sql, 16 |
+| 18 | `Database/Quotation_Guard.sql` | เหตุผลไม่ได้งาน `EXPIRED` (หมดอายุยืนราคา ใช้กับปุ่มปิดใบหมดอายุ) · ทับ `sp_Cus_AssertCredit` ให้หนี้คงค้างมาจาก `v_Ac_OpenInvoice` และบอกว่าทำอะไรไม่ได้ (`@Action`) · รหัสที่เปลี่ยนเป็นนิติบุคคลใหม่แล้วเปิดใบใหม่ไม่ได้ วงเงินรหัสใหม่นับหนี้ที่คงไว้ที่รหัสเดิม | 12, 15 |
+| 19 | `Database/Customer_Change.sql` | ลูกค้าเปลี่ยนชื่อ ที่อยู่ นิติบุคคล : ประวัติ `Cus_PartyHist` (trigger บน `Cus_Party` / `Cus_Address` เก็บชื่อ ชื่อบนใบรับรอง เลขผู้เสียภาษี สาขา ที่อยู่เดิม + เหตุผล ทั้งที่แก้ในระบบขายและที่ sync จาก CalLAB · ใบเสนอราคาร่างเปลี่ยนชื่อตาม) · เปลี่ยนนิติบุคคล `sp_Cus_Succeed` (ย้ายงานที่ยังเปิด ปิดรหัสเดิม หนี้คงไว้ / โอน ตาม `Cus_Succession` ซึ่งสร้างในข้อ 15) | 14, 15, 18 |
+| 20 | `Database/Account_Kpi.sql` | บันทึกใบที่ออกผิด `Ac_DocError` และการยืนยันเดือนของ KPI บัญชี `Ac_KpiClose` | 15 |
+| 21 | `Database/Ops_Monitor.sql` | ผลตรวจโมดูลสำหรับหน้าเฝ้าระบบ | 15 |
+| 22 | `Database/Audit_Log.sql` | `Sys_AuditLog` บันทึกการกระทำ | 14 |
+| 23 | `Database/Notify.sql` | `Sys_Notify` และ `sp_Sys_RefreshNotify` | 13, 15, 18 |
+| 24 | `Database/Backup_Plan.sql` | `Sys_BackupSetting` และ `sp_Sys_BackupDatabase` | – |
+| 25 | `Database/Quote_Send.sql` | `Qt_QuoteMail` บันทึกว่าส่งใบเสนอราคาถึงใคร เมื่อไร | 2 |
+| 26 | `Database/Crm_Activity.sql` | `Crm_Activity` บันทึกการติดต่อลูกค้ากลาง (โทร เยี่ยม อีเมล LINE ประชุม) + วันนัดติดตาม · นับใน KPI ACTIVITY (`sp_Kpi_Actual` อ่านด้วย dynamic SQL เมื่อมีตาราง) | – |
+| 27 | `Database/Finance_Books.sql` | รับเงินจริง `Ac_CashIn` (สินค้า รับบางส่วน หัก ณ ที่จ่าย) · วิวรายได้ `v_Ac_Receipt` · ทับ `v_Ac_OpenInvoice` ให้หักเงินที่รับแล้วและไม่นับใบที่อนุมัติตัดหนี้ · ล็อกเดือนที่ปิด · เพิ่มวงเงินต้องเป็นผู้จัดการ และเก็บ `Cus_CreditHist` | 15, 20 |
+| 28 | `Database/Training_Ops.sql` | แก้ เลื่อน ยกเลิกรุ่นและย้ายผู้เรียน · ล็อกราคา อนุมัติส่วนลด ตรวจวงเงิน · ใบประกาศหลังจบอบรม · เข้าเรียนรายวัน · ลิงก์ประเมินและตรวจใบประกาศ | 7, 15, 26 |
+| 29 | `Database/Repair_Counter.sql` | เดินขั้นซ่อมทีละขั้น วางบิลเมื่อมี Invoice · ใบรับเครื่อง · ซ่อมซ้ำต้องเลือกฟรีหรือคิดเงิน · ล็อกอะไหล่หลังวางบิล · ตัดสต็อก · ใบสั่งผู้รับเหมา · ชั่วโมงช่าง | 16, 17, 26 |
+| 30 | `Database/Procurement_Rules.sql` | ราคาเกินเกณฑ์ค้างรออนุมัติ · จ่ายต้องมีใบแจ้งหนี้และห้ามซ้ำ · ยกเลิกจ่ายต้องมีเหตุผล · ปิดยอดค้างแทนยกเลิกใบที่รับบางส่วน · ยกเลิกใบรับและคืนผู้ขาย · บรรทัดบริการไม่เข้าสต็อก · ราคาหลายผู้ขาย · ใบขอซื้อ · ภาษีและเจ้าหนี้คนละราย · ประวัติอนุมัติ | 17, 29 |
+| 31 | `Database/Kpi_Rules.sql` | เดือนที่ปิดแล้วห้ามเขียนทับ · เปิดใหม่ต้องมีเหตุผลและเก็บผลเดิม · นับกิจกรรมที่ผูกคนหรือใบ · ผู้แนะนำต้องอยู่ในทะเบียน · น้ำหนักรวม 100 · เก็บบุคคลที่แก้เป้า | 10, 20, 26 |
+| 32 | `Database/Account_SalesDocs.sql` | เอกสารบัญชีที่ระบบนี้บันทึกเอง (ตารางเท่านั้น) : ใบแจ้งหนี้ `Ac_Inv`, วางบิล `Ac_Bill`, ใบกำกับ/ใบเสร็จ `Ac_Rv`, ลดหนี้ `Ac_Ct`, ตั้งหนี้ `Ac_Ap`, ใบสำคัญจ่าย `Ac_Pm` เลขชุดใหม่ IVN BLN RVN CTN APN PMN ไม่ชนกับโปรแกรมเดิม (ร่าง D → ออก O → ยกเลิก V) · บันทึกผ่าน `/api/account/book` เมื่อผู้จัดการตั้งให้ระบบนี้ออกชนิดนั้นแล้ว (ข้อ 34) | 27 |
+| 33 | `Database/Account_Bridge.sql` | เอกสารบัญชีของ CalLAB อ่านอย่างเดียว (`v_CL_Invoice` IV, `v_CL_TaxInvoice` RV, `v_CL_Bill`, `v_CL_CreditNote`, `v_CL_Payable` AP, `v_CL_PaymentVoucher` PM, `v_CL_Expense` EI/EE, `v_CL_WHTax`, `v_CL_ExpCode`) · สรุป `v_Ac_VatMonth` (ภ.พ.30), `v_Ac_WhtMonth`, `v_Ac_PayableAll`, `v_Ac_CashOut` · **ทับ** `v_Ac_OpenInvoice` และ `sp_Ac_ArAsOf` ให้ยอดสอบเทียบมาจากหัว IV จริง หักใบลดหนี้ และครบกำหนดจาก Due Date ในใบ · ดู [Account_Mapping.md](Account_Mapping.md) | 27, 30, 32 |
+| 34 | `Database/Account_Issue.sql` | ขั้น D ออกเอกสารบัญชีจากระบบนี้ทีละชนิด : ผู้ออกแต่ละชนิด `Ac_DocSeries` (เริ่ม = โปรแกรมเดิมทุกชนิด ย้ายได้เฉพาะ EI / EE / WH โดยผู้จัดการ ห้ามถ้าโปรแกรมเดิมยังออกหลังวันเริ่ม) · เลขต่อจากเลขสูงสุดของปีในโปรแกรมเดิม `sp_Ac_NextDocNo` · เลข EI / EE บน `Ac_Expense` · 50 ทวิ `Ac_WHCert` + `v_Ac_WHTaxAll` · **ทับ** `v_Ac_WhtMonth` ของข้อ 33 ให้นับทั้งสองแหล่ง · สวิตช์ผู้ออกคุมเอกสารของข้อ 32 ด้วย | 27, 32, 33 |
+| 35 | `Database/Procurement_Bridge.sql` | ใบขอซื้อ / ใบสั่งซื้อของโปรแกรมเดิม อ่านอย่างเดียว (`v_CL_PurchaseRequest`, `v_CL_PurchaseOrder` + บรรทัด) PO ผูกตั้งหนี้ `v_CL_Payable` แสดงที่หน้า procurement/legacy.html | 33 |
+
+**วิธีติดตั้งที่รองรับ** : `Database/Install-Sales.ps1` รันไฟล์ตามลำดับนี้ทุกครั้ง บันทึกลง `Sys_SchemaVersion` แล้วจบด้วย `Verify_Schema.sql`
+
+```powershell
+cd Sales\Database
+.\Install-Sales.ps1 -Database CalLAB_Test
+.\Install-Sales.ps1 -Server .\SQLEXPRESS -Database CalLAB -Production
+```
+
+ฐานทดสอบทั้งชุด (สร้างฐาน + ข้อมูลตัวอย่าง + ลำดับนี้ + sync) ยังใช้ `Database/TestKit/Install_TestDB.ps1` ซึ่งเรียกตัวติดตั้งนี้ให้ ดู [TestKit/README.md](TestKit/README.md)
+
+**ข้อควรระวัง**
+- รันด้วย `sqlcmd` ต้องใส่ `-I` (และ `-f 65001` สำหรับภาษาไทย) เช่น `sqlcmd -S .\SQLEXPRESS -E -d CalLAB_Test -b -I -f 65001 -i Auth_Customer.sql`
+  ถ้าไม่ใส่ `-I` procedure จะถูกสร้างด้วย `QUOTED_IDENTIFIER OFF` แล้วบันทึกลงตารางที่มี filtered index ไม่ได้ (SSMS และ TestKit เปิดให้อยู่แล้ว)
+- อย่ารันไฟล์เดี่ยวแล้วย้อนลำดับ ไฟล์ต้นทางบางไฟล์ทับ procedure ของไฟล์ที่มาทีหลัง ตัวติดตั้งรันครบแล้วตรวจให้:
+  - `sp_Cus_AssertCredit` ต้องรับ `@Action` (ไม่งั้นตรวจวงเงินตอนได้ PO จะ error)
+  - `sp_Pd_SyncSalesFromCalLAB` ต้องอ้าง `StockFrom` (ไม่งั้น Invoice ไม่ตัดสต็อก)
+  - `sp_Qt_SetRepairStage` ต้องรับ `@SetDevice` (ไม่งั้นขั้นงานซ่อมกลับเป็นแบบเก่า)
+  - `sp_Tr_TargetProgress` ต้องอ้าง `v_Kpi_TrainingTarget` (ไม่งั้นเป้าอบรมกลับเป็นของไฟล์อบรม)
+  - `v_Ac_OpenInvoice` ต้องอ้าง `v_CL_Invoice` (ไม่งั้นลูกหนี้กลับไปใช้ผลรวมราคาเครื่อง : รัน `Account_Bridge.sql` หลัง `Finance_Books.sql` / `Finance_Collect.sql` เสมอ)
+  - `v_Ac_WhtMonth` ต้องอ้าง `v_Ac_WHTaxAll` (ไม่งั้น ภ.ง.ด.3 / 53 ไม่นับ 50 ทวิ ที่ระบบนี้ออก : รัน `Account_Issue.sql` หลัง `Account_Bridge.sql` เสมอ)
+- ไฟล์ที่แก้พร้อมข้อ 19 (ฐานที่ติดตั้งไว้แล้วต้องรันซ้ำ) : `CalLAB_Bridge_Part2.sql` (sync ที่อยู่ที่ CalLAB แก้) แล้ว `Procurement_Workflow.sql` ตาม · `Auth_Customer.sql` (รวมลูกค้าย้ายใบขายสินค้า บันทึกการทวงหนี้ เครื่องมือ Recall และประวัติ · ตรวจเลขผู้เสียภาษีเฉพาะที่ใส่ / แก้) · `Finance_Collect.sql` · `Quotation_Guard.sql` · แล้ว `Customer_Change.sql`
+- `Sales_KPI.sql` แก้ `CalLAB_Bridge_Part2.sql` ไม่ได้ ถ้าใช้ `sp_CL_SyncAll` จาก `CalLAB_Bridge.sql` (ส่วนที่ 1) อย่างเดียว ทะเบียนเซลล์จะไม่อัปเดตเอง ให้รันส่วนที่ 2 ด้วย
+
+## หลังติดตั้งครั้งแรก
+
+```sql
+EXEC dbo.sp_CL_SyncAll;                 -- ดึงข้อมูลจาก CalLAB ครั้งแรก (รวมทะเบียนเซลล์)
+-- แก้ sales A / sales B เป็นชื่อจริง และเพิ่ม Kpi_SaleAlias ตามที่ sp_Kpi_DataCheck แจ้ง
+EXEC dbo.sp_Kpi_DataCheck;              -- แก้จนไม่มีรายการ HIGH
+EXEC dbo.sp_Kpi_GenerateSalesTarget @Year = 2027;
+-- เพิ่มบัญชี SQL Agent ใน Sys_UserRole (SALES_MGR) แล้วรัน
+-- Database/SQL_Agent_Jobs.sql
+```
+
+หลังรันลำดับ 14 : สร้างผู้ดูแลระบบคนแรก แล้วเพิ่มผู้ใช้คนอื่นที่หน้า `/admin/users.html`
+
+```powershell
+cd Sales\Api
+node tools/user-add.js admin "ชื่อผู้ดูแล" ADMIN     # พิมพ์รหัสผ่านชั่วคราว ใช้ครั้งแรกแล้วต้องตั้งใหม่
+```
+
+## ตรวจหลังติดตั้ง
+
+```sql
+SELECT TOP 20 * FROM dbo.Kpi_JobLog ORDER BY LogID DESC;
+EXEC dbo.sp_Kpi_Scorecard @From = '2027-01-01', @To = '2027-01-31';
+EXEC dbo.sp_Kpi_Pipeline;
+SELECT * FROM dbo.fn_Rc_KPI(CAST(GETDATE() AS DATE), 90) ORDER BY SaleName, DueMonth;
+```

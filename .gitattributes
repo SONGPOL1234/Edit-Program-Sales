@@ -1,0 +1,12 @@
+# กัน diff เปื้อนจาก LF/CRLF บน Windows
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.xls binary
+*.rar binary

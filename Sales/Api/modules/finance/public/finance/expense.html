@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค่าใช้จ่าย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ค่าใช้จ่าย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="budget.html">งบประมาณ</a> · <a href="collect.html#cash">เงินเข้าออก</a> · <a href="wht.html">หัก ณ ที่จ่าย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>ตามงาน</h2>
+  <div id="jobList"></div>
+  <p class="note">ยอดตั้งแต่ 20,000 บาทต้องให้ผู้จัดการอนุมัติก่อนนับในงบ เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้ ภาษีซื้อไปโผล่ในหน้ารายงานภาษี
+    · เมื่อผู้จัดการตั้งให้ระบบนี้ออกเอกสารค่าใช้จ่าย (หน้า <a href="issuer.html">ผู้ออกเอกสาร</a>) รายจ่ายที่อนุมัติแล้วกด "ออกเลข" ได้ : มีภาษีซื้อ = EI (ต้องมีเลขใบกำกับผู้ขาย) ไม่มี = EE เลขต่อจากโปรแกรมเดิม
+    · เมื่อระบบนี้ออก 50 ทวิ ปุ่ม "50 ทวิ" เปิดฟอร์มหนังสือรับรองพร้อมยอดก่อน VAT ของรายการนั้น</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>บันทึกรายจ่าย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>วันที่จ่าย</label><input id="date" type="date"></div>
+      <div><label>ผู้รับเงิน *</label><input id="payee" placeholder="เช่น ผู้ขายอะไหล่"></div>
+      <div class="w2"><label>รายการ *</label><input id="title" placeholder="เช่น ค่าอะไหล่"></div>
+      <div><label>ยอด *</label><input id="amt" type="number" min="0" value="0"></div>
+      <div><label>หมวด</label><input id="cat" placeholder="เช่น ค่าเช่า"></div>
+      <div><label>ภาษีซื้อ</label><input id="vat" type="number" min="0" value="0"></div>
+      <div><label>ใบเสนอราคา</label><input id="qn" placeholder="ว่างได้"></div>
+      <div><label>รุ่นอบรม</label><input id="cls" placeholder="ว่างได้"></div>
+      <div><label>หมายเหตุ</label><input id="note"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกรายจ่าย</button></div>
+  </div></div>
+  <div class="mback" id="dDoc"><div class="mbox" style="max-width:600px">
+    <div class="mhead"><h3 id="xT">ออกเลขเอกสารค่าใช้จ่าย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><p class="lmeta" id="xInfo"></p><div class="form">
+      <div class="w4"><label>รหัสค่าใช้จ่าย *</label><select id="xCode"></select></div>
+      <div class="w4" id="xInvBox"><label>เลขใบกำกับภาษีของผู้ขาย *</label><input id="xInv" maxlength="30"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="xSave">ออกเลข</button></div>
+  </div></div>
+</main>
+<script src="expense.js"></script>
+</body>
+</html>

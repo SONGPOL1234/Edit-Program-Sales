@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เจ้าหนี้ผู้ขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>เจ้าหนี้ผู้ขาย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="collect.html#cash">เงินเข้าออกรายเดือน</a> · <a href="../product/purchase.html">ใบสั่งซื้อ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ยอดเจ้าหนี้สินค้าเป็นมูลค่าที่รับบวกภาษีมูลค่าเพิ่ม หักภาษีหัก ณ ที่จ่าย และหักใบลดหนี้ที่ยังไม่จ่าย
+    ค่าขนส่ง อากร และพิธีการที่ระบุผู้รับเงินไว้ตอนรับของ เป็นเจ้าหนี้คนละบรรทัด
+    เลขใบแจ้งหนี้ห้ามซ้ำในผู้ขายเดียวกัน คนรับของจ่ายใบที่ตัวเองรับไม่ได้ และลบวันที่จ่ายได้เมื่อใส่เหตุผล
+    · แถว "ตั้งหนี้เดิม" มาจากหน้าจอ Accounts Payable ของโปรแกรมเดิม (อ่านอย่างเดียว) ยอด = ยอดรวมภาษีหักภาษีหัก ณ ที่จ่าย
+    จ่ายแล้วเมื่อมีใบสำคัญจ่าย (PM) ของผู้ขายเดียวกันอ้างเลขใบกำกับหรือ PO · ใบที่ PO อยู่ในจัดซื้อของระบบนี้แล้วไม่แสดงซ้ำ</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3 id="dT">บันทึกการจ่าย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ใบรับของ</label><input id="pInfo" disabled></div>
+      <div class="w2"><label>เลขใบแจ้งหนี้ผู้ขาย</label><input id="pInv" maxlength="30"></div>
+      <div class="w2"><label>ครบกำหนด</label><input id="pDue" type="date"></div>
+      <div class="w2"><label>วันที่จ่าย (ว่าง = ยังไม่จ่าย)</label><input id="pPaid" type="date"></div>
+      <div class="w2"><label>ยอดตามใบแจ้งหนี้ (ว่าง = เท่ากับยอดรับ)</label><input id="pAmt" type="number" min="0" step="0.01"></div>
+      <div class="w2"><label>อ้างอิงการจ่าย</label><input id="pRef" maxlength="60" placeholder="เลขเช็ค / โอน"></div>
+      <div class="w2"><label>จ่ายบางส่วน (ว่าง = จ่ายครบ)</label><input id="pPart" type="number" min="0" step="0.01"></div>
+      <div class="w4"><label>เหตุผล เมื่อลบวันที่จ่าย</label><input id="pWhy" maxlength="300"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="payable.js"></script>
+</body>
+</html>

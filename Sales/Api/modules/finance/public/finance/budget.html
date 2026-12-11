@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งบประมาณ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>งบประมาณ</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="expense.html">ค่าใช้จ่าย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>งบแยกหมวด</h2>
+  <div id="catList"></div>
+  <p class="note">รับจริงมาจากรายรับเดียวกันกับหน้ารายได้ จ่ายจริงนับเฉพาะรายจ่ายที่อนุมัติแล้ว เดือนที่ปิดแล้วแก้งบย้อนหลังไม่ได้</p>
+  <div class="mback" id="dlgCat"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>งบรายหมวด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>เดือน</label><select id="cMonth"></select></div>
+      <div><label>หมวด *</label><input id="cCat" placeholder="เช่น ค่าเช่า"></div>
+      <div><label>งบรายรับ</label><input id="cIn" type="number" min="0" value="0"></div>
+      <div><label>งบรายจ่าย</label><input id="cOut" type="number" min="0" value="0"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCat">บันทึกหมวด</button></div>
+  </div></div>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>งบประมาณรายเดือน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>เดือน</label><select id="month"></select></div>
+      <div><label>งบรายรับ</label><input id="income" type="number" min="0" value="0"></div>
+      <div><label>งบรายจ่าย</label><input id="expense" type="number" min="0" value="0"></div>
+      <div class="w4"><label>หมายเหตุ</label><input id="note"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกงบเดือน</button></div>
+  </div></div>
+</main>
+<script src="budget.js"></script>
+</body>
+</html>

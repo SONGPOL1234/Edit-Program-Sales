@@ -1,0 +1,1100 @@
+openapi: 3.0.3
+info:
+  title: Sales ERP API
+  version: "1.0.0"
+  description: |
+    API ของระบบ ERP 8 โมดูล (sales, crm, finance, training, repair, procurement, kpi, ops)
+    - การเข้าสู่ระบบใช้ cookie `sid` (HttpOnly, SameSite=Strict)
+    - ทุก API ต้องเข้าระบบ ยกเว้น /api/auth/login, /api/health และ eval/cert สาธารณะของอบรม
+    - SQL Server ผ่าน stored procedure (ไม่ใช่ ORM) — body ขอ/ตอบเป็น JSON
+    - สิทธิ์ตามบทบาท: SALE, SALES_MGR, GM, MD, ACCOUNT, STAFF, TECH, ADMIN
+servers:
+  - url: http://localhost:3000
+    description: local
+tags:
+  - name: auth
+    description: เข้าสู่ระบบ สิทธิ์ และผู้ใช้
+  - name: health
+    description: สถานะระบบ
+  - name: sales
+    description: ใบเสนอราคา
+  - name: crm
+    description: ลูกค้า งานของฉัน ไปป์ไลน์ Recall สถานะงาน สินค้า คุณภาพ
+  - name: finance
+    description: การเงิน บัญชี รับเงิน ค่าใช้จ่าย งบประมาณ
+  - name: training
+    description: อบรม หลักสูตร รุ่น ลงทะเบียน ประกาศนียบัตร
+  - name: repair
+    description: ใบซ่อม
+  - name: procurement
+    description: จัดซื้อ ผู้ขาย ใบสั่งซื้อ รับของ
+  - name: kpi
+    description: สกอร์การ์ด แดชบอร์ดขาย ตั้งค่า
+  - name: ops
+    description: เฝ้าผู้จัดการ สรุปผู้บริหาร งานตามเวลา
+security:
+  - cookieAuth: []
+
+paths:
+  # ---------------- auth ----------------
+  /api/auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: เข้าสู่ระบบ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: { type: string, example: songpol }
+                password: { type: string, example: "********" }
+      responses:
+        "200":
+          description: สำเร็จ (ชุด cookie sid)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+        "401":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: พยายามเข้าระบบมากเกินไป (rate limit ต่อ IP)
+  /api/auth/me:
+    get:
+      tags: [auth]
+      summary: ข้อมูลตัวเราและบทบาท
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: ออกจากระบบ
+      responses:
+        "200":
+          $ref: "#/components/responses/Ok"
+  /api/auth/password:
+    post:
+      tags: [auth]
+      summary: เปลี่ยนรหัสผ่านตัวเอง
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, password]
+              properties:
+                current: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Ok"
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/auth/users:
+    get:
+      tags: [auth]
+      summary: รายชื่อผู้ใช้ บทบาท และ log การเข้าระบบ (ADMIN)
+      responses:
+        "200":
+          description: ok
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [auth]
+      summary: สร้าง / แก้ผู้ใช้ (ADMIN) คืนรหัสชั่วคราวเมื่อ reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                login: { type: string }
+                name: { type: string }
+                saleName: { type: string }
+                email: { type: string }
+                roles: { type: array, items: { type: string } }
+                active: { type: boolean }
+                reset: { type: boolean }
+      responses:
+        "200":
+          description: ok
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/auth/users/revoke:
+    post:
+      tags: [auth]
+      summary: ยกเลิก session ทุกอันของผู้ใช้ (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login]
+              properties:
+                login: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Ok"
+
+  # ---------------- health ----------------
+  /api/health:
+    get:
+      tags: [health]
+      security: []
+      summary: ตรวจการเชื่อมต่อฐานข้อมูล
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  Db: { type: string }
+                  Login: { type: string }
+                  Now: { type: string }
+        "503":
+          $ref: "#/components/responses/Error"
+
+  # ---------------- sales (quotation) ----------------
+  /api/quotation:
+    get:
+      tags: [sales]
+      summary: รายการใบเสนอราคา (ตามสิทธิ์ผู้ใช้)
+      responses:
+        "200":
+          description: ok
+  /api/quotation/lookups:
+    get:
+      tags: [sales]
+      summary: ตัวเลือกสำหรับฟอร์มใบเสนอราคา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/data:
+    get:
+      tags: [sales]
+      summary: ข้อมูลใบเดียว
+      parameters:
+        - { in: query, name: no, schema: { type: string }, description: เลขใบเสนอราคา }
+      responses:
+        "200":
+          description: ok
+  /api/quotation/dashboard:
+    get:
+      tags: [sales]
+      summary: แดชบอร์ดใบเสนอราคา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/numbers:
+    get:
+      tags: [sales]
+      summary: เลขใบเสนอราคาที่พร้อมใช้
+      responses:
+        "200":
+          description: ok
+  /api/quotation/hist:
+    get:
+      tags: [sales]
+      summary: ประวัติใบเสนอราคาของลูกค้า
+      responses:
+        "200":
+          description: ok
+  /api/quotation/save:
+    post:
+      tags: [sales]
+      summary: บันทึกใบเสนอราคา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/status:
+    post:
+      tags: [sales]
+      summary: เปลี่ยนสถานะใบเสนอราคา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/followup:
+    post:
+      tags: [sales]
+      summary: บันทึกการติดตาม
+      responses:
+        "200":
+          description: ok
+  /api/quotation/lines:
+    post:
+      tags: [sales]
+      summary: แก้ไขรายการสินค้าในใบ
+      responses:
+        "200":
+          description: ok
+  /api/quotation/approve:
+    post:
+      tags: [sales]
+      summary: อนุมัติใบเสนอราคา (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/quotation/revision:
+    post:
+      tags: [sales]
+      summary: สร้างฉบับแก้ไข (revision)
+      responses:
+        "200":
+          description: ok
+  /api/quotation/copy:
+    post:
+      tags: [sales]
+      summary: คัดลอกใบเสนอราคา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/delete:
+    post:
+      tags: [sales]
+      summary: ลบฉบับร่าง
+      responses:
+        "200":
+          description: ok
+  /api/quotation/review:
+    post:
+      tags: [sales]
+      summary: บันทึก/ทบทวนสัญญา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/discrepancy:
+    post:
+      tags: [sales]
+      summary: บันทึกใบไม่ตรงสัญญา
+      responses:
+        "200":
+          description: ok
+  /api/quotation/send:
+    post:
+      tags: [sales]
+      summary: ส่งใบเสนอราคาให้ลูกค้า
+      responses:
+        "200":
+          description: ok
+  /api/quotation/file:
+    post:
+      tags: [sales]
+      summary: อัปโหลดไฟล์แนบในใบ
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- crm ----------------
+  /api/crm/overview:
+    get:
+      tags: [crm]
+      summary: ภาพรวม CRM
+      responses:
+        "200":
+          description: ok
+  /api/crm/my-work:
+    get:
+      tags: [crm]
+      summary: งานของฉัน
+      responses:
+        "200":
+          description: ok
+  /api/crm/customers:
+    get:
+      tags: [crm]
+      summary: รายชื่อลูกค้า
+      responses:
+        "200":
+          description: ok
+  /api/crm/transfer:
+    post:
+      tags: [crm]
+      summary: โอนลูกค้า / เปลี่ยนผู้ดูแล (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/crm/group-sale:
+    post:
+      tags: [crm]
+      summary: กำหนดผู้ดูแลกลุ่ม (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/crm/customer-status:
+    post:
+      tags: [crm]
+      summary: เปลี่ยนสถานะลูกค้า
+      responses:
+        "200":
+          description: ok
+  /api/crm/activity:
+    get:
+      tags: [crm]
+      summary: กิจกรรมของลูกค้า
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [crm]
+      summary: บันทึกกิจกรรม
+      responses:
+        "200":
+          description: ok
+  /api/crm/board:
+    get:
+      tags: [crm]
+      summary: กระดาน CRM
+      responses:
+        "200":
+          description: ok
+  /api/crm/contracts:
+    get:
+      tags: [crm]
+      summary: รายการสัญญา
+      responses:
+        "200":
+          description: ok
+  /api/crm/quality:
+    get:
+      tags: [crm]
+      summary: CSAT / ข้อร้องเรียน
+      responses:
+        "200":
+          description: ok
+
+  /api/customer/list:
+    get:
+      tags: [crm]
+      summary: รายชื่อลูกค้า (แยกหน้า)
+      responses:
+        "200":
+          description: ok
+  /api/customer/get:
+    get:
+      tags: [crm]
+      summary: ข้อมูลลูกค้า
+      parameters:
+        - { in: query, name: id, schema: { type: string }, description: รหัสลูกค้า }
+      responses:
+        "200":
+          description: ok
+  /api/customer/save:
+    post:
+      tags: [crm]
+      summary: บันทึกลูกค้า
+      responses:
+        "200":
+          description: ok
+  /api/customer/merge:
+    post:
+      tags: [crm]
+      summary: รวมลูกค้า (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/customer/contact:
+    post:
+      tags: [crm]
+      summary: บันทึกผู้ติดต่อ
+      responses:
+        "200":
+          description: ok
+  /api/customer/address:
+    post:
+      tags: [crm]
+      summary: บันทึกที่อยู่
+      responses:
+        "200":
+          description: ok
+
+  /api/pipeline:
+    get:
+      tags: [crm]
+      summary: ไปป์ไลน์ Replenish
+      responses:
+        "200":
+          description: ok
+  /api/pipeline/save:
+    post:
+      tags: [crm]
+      summary: บันทึกโอกาส (opportunity)
+      responses:
+        "200":
+          description: ok
+  /api/pipeline/stage:
+    post:
+      tags: [crm]
+      summary: เปลี่ยน stage ของโอกาส
+      responses:
+        "200":
+          description: ok
+
+  /api/recall/data:
+    get:
+      tags: [crm]
+      summary: รายการ Recall
+      responses:
+        "200":
+          description: ok
+  /api/recall/status:
+    post:
+      tags: [crm]
+      summary: เปลี่ยนสถานะ task Recall
+      responses:
+        "200":
+          description: ok
+  /api/recall/qn:
+    post:
+      tags: [crm]
+      summary: สร้างใบเสนอราคาจาก Recall
+      responses:
+        "200":
+          description: ok
+
+  /api/status/data:
+    get:
+      tags: [crm]
+      summary: สถานะงาน
+      responses:
+        "200":
+          description: ok
+  /api/status/hold:
+    post:
+      tags: [crm]
+      summary: พักงาน + หมายเหตุ
+      responses:
+        "200":
+          description: ok
+
+  /api/product/data:
+    get:
+      tags: [crm]
+      summary: รายการสินค้า
+      responses:
+        "200":
+          description: ok
+  /api/product/product:
+    post:
+      tags: [crm]
+      summary: เพิ่ม/แก้สินค้า (STAFF/MGR)
+      responses:
+        "200":
+          description: ok
+  /api/product/receive:
+    post:
+      tags: [crm]
+      summary: รับเข้าตรง
+      responses:
+        "200":
+          description: ok
+  /api/product/issue:
+    post:
+      tags: [crm]
+      summary: ตัดขาย
+      responses:
+        "200":
+          description: ok
+  /api/product/adjust:
+    post:
+      tags: [crm]
+      summary: ปรับยอด
+      responses:
+        "200":
+          description: ok
+  /api/product/gp-decide:
+    post:
+      tags: [crm]
+      summary: อนุมัติเกณฑ์ GP (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/product/category:
+    post:
+      tags: [crm]
+      summary: ตั้งหมวดสินค้า (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- finance ----------------
+  /api/account/board:
+    get:
+      tags: [finance]
+      summary: กระดานการเงิน
+      responses:
+        "200":
+          description: ok
+  /api/account/data:
+    get:
+      tags: [finance]
+      summary: ข้อมูลลูกหนี้/ภาพรวมบัญชี
+      responses:
+        "200":
+          description: ok
+  /api/account/tax:
+    get:
+      tags: [finance]
+      summary: ภาษี
+      responses:
+        "200":
+          description: ok
+  /api/account/collect:
+    get:
+      tags: [finance]
+      summary: ข้อมูลทวงหนี้
+      responses:
+        "200":
+          description: ok
+  /api/account/writeoff:
+    get:
+      tags: [finance]
+      summary: รายการตัดหนี้
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [finance]
+      summary: เสนอตัดหนี้
+      responses:
+        "200":
+          description: ok
+  /api/account/writeoff-approve:
+    post:
+      tags: [finance]
+      summary: อนุมัติตัดหนี้ (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/account/income:
+    get:
+      tags: [finance]
+      summary: รับเงิน
+      responses:
+        "200":
+          description: ok
+  /api/account/cash:
+    post:
+      tags: [finance]
+      summary: บันทึกการรับเงิน
+      responses:
+        "200":
+          description: ok
+  /api/account/expenses:
+    get:
+      tags: [finance]
+      summary: ค่าใช้จ่าย
+      responses:
+        "200":
+          description: ok
+  /api/account/expense:
+    post:
+      tags: [finance]
+      summary: บันทึกค่าใช้จ่าย
+      responses:
+        "200":
+          description: ok
+  /api/account/expense-approve:
+    post:
+      tags: [finance]
+      summary: อนุมัติค่าใช้จ่าย (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+  /api/account/bank:
+    get:
+      tags: [finance]
+      summary: รายการธนาคาร
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [finance]
+      summary: บันทึก/นำเข้ารายการธนาคาร
+      responses:
+        "200":
+          description: ok
+  /api/account/budget:
+    get:
+      tags: [finance]
+      summary: งบประมาณ
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [finance]
+      summary: บันทึกงบประมาณ
+      responses:
+        "200":
+          description: ok
+  /api/account/payable:
+    get:
+      tags: [finance]
+      summary: เจ้าหนี้ (payable)
+      responses:
+        "200":
+          description: ok
+  /api/account/export:
+    get:
+      tags: [finance]
+      summary: ส่งออกข้อมูลบัญชี
+      responses:
+        "200":
+          description: ok
+
+  /api/collect/log:
+    get:
+      tags: [finance]
+      summary: log การทวงหนี้
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [finance]
+      summary: บันทึกการทวงหนี้
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- training ----------------
+  /api/training/data:
+    get:
+      tags: [training]
+      summary: ข้อมูลหลักสูตร/รุ่น
+      responses:
+        "200":
+          description: ok
+  /api/training/course:
+    post:
+      tags: [training]
+      summary: บันทึกหลักสูตร
+      responses:
+        "200":
+          description: ok
+  /api/training/trainer:
+    post:
+      tags: [training]
+      summary: บันทึกวิทยากร
+      responses:
+        "200":
+          description: ok
+  /api/training/class:
+    post:
+      tags: [training]
+      summary: เปิดรุ่นอบรม
+      responses:
+        "200":
+          description: ok
+  /api/training/register:
+    post:
+      tags: [training]
+      summary: ลงทะเบียนผู้เข้าอบรม
+      responses:
+        "200":
+          description: ok
+  /api/training/result:
+    post:
+      tags: [training]
+      summary: บันทึกผลรายคน
+      responses:
+        "200":
+          description: ok
+  /api/training/results:
+    post:
+      tags: [training]
+      summary: บันทึกผลทั้งรุ่น
+      responses:
+        "200":
+          description: ok
+  /api/training/certificates:
+    post:
+      tags: [training]
+      summary: ออกประกาศนียบัตร
+      responses:
+        "200":
+          description: ok
+  /api/training/evaluation:
+    post:
+      tags: [training]
+      summary: บันทึกแบบประเมิน
+      responses:
+        "200":
+          description: ok
+  /api/training/attendance:
+    get:
+      tags: [training]
+      summary: เช็คชื่อ
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [training]
+      summary: บันทึกเช็คชื่อ
+      responses:
+        "200":
+          description: ok
+  /api/training/pay:
+    post:
+      tags: [training]
+      summary: วางบิล / รับเงินอบรม
+      responses:
+        "200":
+          description: ok
+  /api/training/targets:
+    get:
+      tags: [training]
+      summary: เป้าอบรม
+      responses:
+        "200":
+          description: ok
+  /api/training/eval-public:
+    get:
+      tags: [training]
+      security: []
+      summary: แบบประเมินสาธารณะ (ไม่ต้องเข้า)
+      responses:
+        "200":
+          description: ok
+  /api/training/cert-public:
+    get:
+      tags: [training]
+      security: []
+      summary: ตรวจสอบประกาศนียบัตรสาธารณะ
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- repair ----------------
+  /api/repair/dashboard:
+    get:
+      tags: [repair]
+      summary: แดชบอร์ดใบซ่อม
+      responses:
+        "200":
+          description: ok
+  /api/repair/requests:
+    get:
+      tags: [repair]
+      summary: ใบซ่อม
+      responses:
+        "200":
+          description: ok
+  /api/repair/status:
+    get:
+      tags: [repair]
+      summary: สถานะงานซ่อม
+      responses:
+        "200":
+          description: ok
+  /api/repair/stage:
+    post:
+      tags: [repair]
+      summary: เปลี่ยน stage งานซ่อม
+      responses:
+        "200":
+          description: ok
+  /api/repair/send:
+    post:
+      tags: [repair]
+      summary: ส่งงานซ่อม (ภายนอก/ภายใน)
+      responses:
+        "200":
+          description: ok
+  /api/repair/part:
+    post:
+      tags: [repair]
+      summary: บันทึกอะไหล่
+      responses:
+        "200":
+          description: ok
+  /api/repair/job:
+    get:
+      tags: [repair]
+      summary: ใบงานซ่อม
+      responses:
+        "200":
+          description: ok
+  /api/repair/settings:
+    get:
+      tags: [repair]
+      summary: ตั้งค่างานซ่อม
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- procurement ----------------
+  /api/procurement/dashboard:
+    get:
+      tags: [procurement]
+      summary: แดชบอร์ดจัดซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/today:
+    get:
+      tags: [procurement]
+      summary: งานวันนี้
+      responses:
+        "200":
+          description: ok
+  /api/procurement/suppliers:
+    get:
+      tags: [procurement]
+      summary: รายชื่อผู้ขาย
+      responses:
+        "200":
+          description: ok
+  /api/procurement/suppliers/create:
+    post:
+      tags: [procurement]
+      summary: เพิ่มผู้ขาย
+      responses:
+        "200":
+          description: ok
+  /api/procurement/purchase-orders:
+    get:
+      tags: [procurement]
+      summary: ใบสั่งซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/purchase-orders/create:
+    post:
+      tags: [procurement]
+      summary: สร้างใบสั่งซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/purchase-orders/submit:
+    post:
+      tags: [procurement]
+      summary: ส่งใบสั่งซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/purchase-orders/approve:
+    post:
+      tags: [procurement]
+      summary: อนุมัติใบสั่งซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/receive-goods:
+    get:
+      tags: [procurement]
+      summary: รับของ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/receive-goods/create:
+    post:
+      tags: [procurement]
+      summary: สร้างใบรับของ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/cost-analysis:
+    get:
+      tags: [procurement]
+      summary: วิเคราะห์ต้นทุน
+      responses:
+        "200":
+          description: ok
+  /api/procurement/stock-balances:
+    get:
+      tags: [procurement]
+      summary: ยอดคงเหลือสินค้า
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- kpi ----------------
+  /api/kpi/mine:
+    get:
+      tags: [kpi]
+      summary: สกอร์การ์ดของตัวเอง (Sale)
+      responses:
+        "200":
+          description: ok
+  /api/kpi/scorecard:
+    get:
+      tags: [kpi]
+      summary: สกอร์การ์ดทั้งหมด
+      responses:
+        "200":
+          description: ok
+  /api/kpi/sales-dashboard:
+    get:
+      tags: [kpi]
+      summary: แดชบอร์ดขาย
+      responses:
+        "200":
+          description: ok
+  /api/kpi/account-kpi:
+    get:
+      tags: [kpi]
+      summary: KPI ฝ่ายบัญชี
+      responses:
+        "200":
+          description: ok
+  /api/kpi/pipeline:
+    get:
+      tags: [kpi]
+      summary: ไปป์ไลน์สกอร์การ์ด
+      responses:
+        "200":
+          description: ok
+  /api/kpi/setup:
+    get:
+      tags: [kpi]
+      summary: ตั้งค่า KPI
+      responses:
+        "200":
+          description: ok
+  /api/kpi/setup/weights:
+    post:
+      tags: [kpi]
+      summary: บันทึกน้ำหนักกลุ่ม
+      responses:
+        "200":
+          description: ok
+  /api/kpi/setup/target:
+    post:
+      tags: [kpi]
+      summary: บันทึกเป้าขาย
+      responses:
+        "200":
+          description: ok
+  /api/kpi/month-close:
+    post:
+      tags: [kpi]
+      summary: ปิดเดือนสกอร์การ์ด
+      responses:
+        "200":
+          description: ok
+  /api/kpi/month-reopen:
+    post:
+      tags: [kpi]
+      summary: เปิดเดือนใหม่สกอร์การ์ด
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- ops ----------------
+  /api/ops:
+    get:
+      tags: [ops]
+      summary: สรุปผู้บริหาร
+      responses:
+        "200":
+          description: ok
+  /api/ops/run:
+    post:
+      tags: [ops]
+      summary: รันงานตรวจสอบโมดูล
+      responses:
+        "200":
+          description: ok
+  /api/ops/close-month:
+    post:
+      tags: [ops]
+      summary: ปิดเดือนอัตโนมัติ
+      responses:
+        "200":
+          description: ok
+  /api/ops/history:
+    get:
+      tags: [ops]
+      summary: ประวัติการรัน
+      responses:
+        "200":
+          description: ok
+  /api/ops/weekly:
+    get:
+      tags: [ops]
+      summary: สรุปรายสัปดาห์
+      responses:
+        "200":
+          description: ok
+
+  # ---------------- notify / audit ----------------
+  /api/notify:
+    get:
+      tags: [ops]
+      summary: รายการแจ้งเตือน
+      responses:
+        "200":
+          description: ok
+  /api/notify/read:
+    post:
+      tags: [ops]
+      summary: ทำเครื่องหมายว่าอ่านแล้ว
+      responses:
+        "200":
+          description: ok
+  /api/audit:
+    get:
+      tags: [ops]
+      summary: log การใช้งาน (ผู้จัดการ)
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: ok
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sid
+  schemas:
+    User:
+      type: object
+      properties:
+        login: { type: string }
+        name: { type: string }
+        saleName: { type: string, nullable: true }
+        roles: { type: array, items: { type: string } }
+        mustChange: { type: boolean }
+        canSeeAll: { type: boolean }
+    AuthUser:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+        user:
+          $ref: "#/components/schemas/User"
+  responses:
+    Ok:
+      description: สำเร็จ
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: { type: boolean, example: true }
+    Error:
+      description: ข้อผิดพลาด
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: { type: boolean, example: false }
+              error: { type: string }

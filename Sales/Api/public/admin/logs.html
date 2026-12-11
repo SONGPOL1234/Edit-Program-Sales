@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>บันทึกระบบ (Log)</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>บันทึกระบบ (Log)</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="audit.html">บันทึกการกระทำ</a> · <a href="outbox.html">Outbox</a> · <a href="users.html">ผู้ใช้</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel">
+    <div class="form">
+      <div><label>ระดับ</label><select id="level">
+        <option value="">ทั้งหมด</option><option value="error">error</option><option value="warn">warn</option><option value="info">info</option>
+      </select></div>
+      <div><label>ย้อนหลัง</label><select id="minutes">
+        <option value="15">15 นาที</option><option value="60">1 ชั่วโมง</option><option value="240">4 ชั่วโมง</option>
+        <option value="1440">1 วัน</option><option value="0" selected>ทั้งหมด</option>
+      </select></div>
+      <div class="w4"><label>ค้นหา</label><input id="q" placeholder="ข้อความ requestId path"></div>
+      <div class="w4"><button class="btn primary" id="go">โหลด</button></div>
+    </div>
+    <p class="note">อ่านจาก <code>logs/server.log</code> แบบท้ายไฟล์ (ไม่เกิน 2 MB) แทนการเปิดไฟล์เอง เส้นที่ขึ้นด้วย <code>{</code> คือ structured log ที่ผูกกับ requestId ได้</p>
+  </div>
+  <div id="alertBox"></div>
+  <div id="list"></div>
+</main>
+<script src="logs.js"></script>
+</body>
+</html>

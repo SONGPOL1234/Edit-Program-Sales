@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ภาพรวมขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<header>
+  <h1>ภาพรวมขาย</h1>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="../finance/menu.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">account</a> · <a href="../training/menu.html">training</a> · <a href="../repair/menu.html">repair</a> · <a href="../procurement/menu.html">procurement</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <h2>งานที่ค้าง</h2>
+  <p class="note" style="margin-top:0">ด่วนคือสิ่งที่ควรเคลียร์วันนี้ ต้องดูคือคิวที่ยังไม่เลยกำหนด</p>
+  <div class="kpis" id="urgent"></div>
+  <h2>ต้องดู</h2>
+  <div class="kpis" id="watch"></div>
+
+  <h2>แดชบอร์ด</h2>
+  <p class="note">ตัวเลขรวม รายเดือน และอัตราได้งานอยู่ที่แดชบอร์ดขายของโมดูล KPI ที่เดียว</p>
+  <p><a class="btn primary" href="../kpi/dashboard.html" data-roles="SALES_MGR GM MD ADMIN">เปิดแดชบอร์ดขาย</a></p>
+
+  <h2>เมนู</h2>
+  <div class="cards">
+    <a class="card" href="../quotation/"><b>รายการใบเสนอราคา</b><span>ค้นหา ติดตาม ต่ออายุใบหมดอายุ</span></a>
+    <a class="card" href="../quotation-calibration/"><b>เขียนใบเสนอราคา</b><span>สอบเทียบ ซ่อม สินค้า และอบรม</span></a>
+    <a class="card" href="../quotation/review.html"><b>ทบทวนสัญญา</b><span>ผ่านแล้วถึงส่งใบสอบเทียบ · ใบไม่ตรงกับสัญญา / PO</span></a>
+    <a class="card" href="../quotation/approve.html"><b>อนุมัติก่อนส่งใบ</b><span>หลายระดับตามยอด · กำไรต่ำกว่า 30%</span></a>
+    <a class="card" href="../quotation/jobcard.html"><b>Job Card</b><span>ใบงานสำหรับช่าง ไม่มีราคา</span></a>
+    <a class="card" href="../quotation/#form" data-roles="SALES_MGR GM MD ADMIN"><b>ตั้งค่าแบบฟอร์ม</b><span>หัวกระดาษที่ลูกค้าเห็นตอนพิมพ์</span></a>
+  </div>
+  <p class="note" id="foot"></p>
+</main>
+<script src="dashboard.js"></script>
+</body>
+</html>

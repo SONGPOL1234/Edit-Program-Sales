@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ออกพบลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<style>
+.hit{display:block;padding:10px 12px;border-bottom:1px solid var(--line-soft);text-decoration:none;color:inherit}
+.hit b{display:block}
+.stack{display:flex;flex-direction:column;gap:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ออกพบลูกค้า</h1>
+  <span class="nav"><a href="../home/">เมนู</a> · <a href="../my-work/">งานของฉัน</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main class="stack">
+  <div class="panel">
+    <label>ค้นหาลูกค้า</label>
+    <input id="q" type="search" placeholder="รหัส ชื่อ หรือเบอร์" autocomplete="off">
+    <div id="hits"></div>
+  </div>
+  <section id="one" hidden>
+    <div class="kpis" id="kpis"></div>
+    <div class="panel" id="info"></div>
+    <div class="panel">
+      <h2>บันทึกการติดตาม</h2>
+      <div class="form">
+        <div class="w2"><label>ใบเสนอราคา</label><select id="no"></select></div>
+        <div><label>วันที่</label><input type="date" id="date"></div>
+        <div><label>ช่องทาง</label><select id="ch"><option value="VISIT">เข้าพบ</option><option value="PHONE">โทร</option><option value="LINE">LINE</option><option value="EMAIL">อีเมล</option><option value="OTHER">อื่น</option></select></div>
+        <div class="w2"><label>ผล</label><select id="res"><option value="CONSIDER">กำลังพิจารณา</option><option value="BUDGET_WAIT">รองบ</option><option value="PO_SOON">จะส่ง PO</option><option value="REVISE">ขอแก้ใบ</option><option value="NO_ANSWER">ติดต่อไม่ได้</option><option value="PO_RECEIVED">ได้ PO</option><option value="LOST">ไม่ได้งาน</option></select></div>
+        <div class="w2"><label>วันนัดถัดไป</label><input type="date" id="next"></div>
+        <div class="w4"><label>บันทึก</label><input id="note" placeholder="สรุปสิ่งที่คุย"></div>
+        <div class="w4"><button class="btn primary" id="save">บันทึก</button> <span class="err" id="err"></span></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+var rows = [], current = null;
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
+function money(n) { return Number(n || 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function showHits() {
+  var q = document.getElementById("q").value.trim().toLowerCase();
+  var list = !q ? rows.slice(0, 20) : rows.filter(function (r) {
+    return (r.cid + " " + r.name + " " + (r.phone || "")).toLowerCase().indexOf(q) >= 0;
+  }).slice(0, 30);
+  document.getElementById("hits").innerHTML = list.map(function (r) {
+    return "<a class=\"hit\" href=\"#c=" + encodeURIComponent(r.cid) + "\"><b>" + esc(r.cid) + " " + esc(r.name) + "</b><span class=\"note\">" + esc(r.phone || "") + (r.overAr ? " · เกินกำหนด " + money(r.overAr) : "") + "</span></a>";
+  }).join("") || "<p class=\"note\">ไม่พบลูกค้า</p>";
+}
+function openCid(cid) {
+  fetch("/api/crm/customer?cid=" + encodeURIComponent(cid)).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (x) {
+    if (!x.ok) { document.getElementById("err").textContent = (x.b && x.b.error) || "เปิดลูกค้าไม่ได้"; return; }
+    current = x.b;
+    var c = x.b.customer || {};
+    document.getElementById("one").hidden = false;
+    document.getElementById("kpis").innerHTML = [
+      ["ลูกหนี้ค้าง", money(c.openAr)],
+      ["เกินกำหนด", money(c.overAr)],
+      ["Recall เลยกำหนด", String(c.late || 0)]
+    ].map(function (p) { return "<div class=\"kpi\"><div class=\"l\">" + p[0] + "</div><div class=\"v\">" + esc(p[1]) + "</div></div>"; }).join("");
+    var contacts = (x.b.contacts || []).slice(0, 4).map(function (p) { return esc(p.name) + (p.phone ? " " + esc(p.phone) : ""); }).join("<br>");
+    document.getElementById("info").innerHTML = "<h2>" + esc(c.cid) + " " + esc(c.name) + "</h2><p>" + esc(c.phone || "") + (c.email ? " · " + esc(c.email) : "") + "</p><p class=\"note\">Sale " + esc(c.saleG1 || "-") + "</p>" + (contacts ? "<p>" + contacts + "</p>" : "");
+    var quotes = x.b.quotes || [];
+    document.getElementById("no").innerHTML = quotes.map(function (q) { return "<option value=\"" + esc(q.no) + "\">" + esc(q.no) + " · " + esc(q.st) + "</option>"; }).join("") || "<option value=\"\">ไม่มีใบเสนอราคา</option>";
+    document.getElementById("date").value = new Date().toISOString().slice(0, 10);
+    document.getElementById("err").textContent = "";
+  });
+}
+document.getElementById("q").addEventListener("input", showHits);
+document.getElementById("save").onclick = function () {
+  var no = document.getElementById("no").value;
+  document.getElementById("err").textContent = "";
+  if (!no) { document.getElementById("err").textContent = "ลูกค้ารายนี้ยังไม่มีใบให้ผูกการติดตาม"; return; }
+  fetch("/api/quotation/followup", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      no: no, date: document.getElementById("date").value, ch: document.getElementById("ch").value,
+      res: document.getElementById("res").value, next: document.getElementById("next").value || null,
+      note: document.getElementById("note").value
+    })
+  }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (x) {
+    document.getElementById("err").textContent = x.ok ? "บันทึกแล้ว" : ((x.b && x.b.error) || "บันทึกไม่ได้");
+    if (x.ok) document.getElementById("note").value = "";
+  });
+};
+authReady.then(function () {
+  return fetch("/api/crm/customers").then(function (r) { return r.json(); });
+}).then(function (d) {
+  rows = d.rows || [];
+  document.getElementById("asof").textContent = rows.length + " ลูกค้า";
+  showHits();
+  var cid = new URLSearchParams(location.hash.slice(1)).get("c");
+  if (cid) openCid(cid);
+});
+window.addEventListener("hashchange", function () {
+  var cid = new URLSearchParams(location.hash.slice(1)).get("c");
+  if (cid) openCid(cid);
+});
+</script>
+</body>
+</html>

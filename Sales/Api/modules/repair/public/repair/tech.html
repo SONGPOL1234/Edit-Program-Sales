@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คิวช่าง</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<header>
+  <h1>คิวช่าง</h1>
+  <span class="nav"><a href="./">งานซ่อม</a> · <a href="menu.html">เมนู</a></span>
+</header>
+<main>
+  <div class="panel"><div class="form">
+    <div class="w2"><label>เลขใบซ่อม หรือสแกน QR</label><input id="no" autocomplete="off"></div>
+    <div class="w2"><button class="btn primary" type="button" id="bLoad">เปิดใบ</button> <button class="btn" type="button" id="bScan">สแกน</button></div>
+    <div class="w4"><video id="cam" hidden playsinline style="width:100%;max-height:240px;background:var(--neutral)"></video></div>
+  </div></div>
+  <div class="panel" id="job"><p class="note">เปิดใบจากเลข QN หรือจากลิงก์บนใบงาน</p></div>
+  <p class="err" id="err"></p>
+</main>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id);
+  const U = await window.authReady;
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const params = new URLSearchParams(location.search);
+  if (params.get("no")) $("no").value = params.get("no");
+  async function post(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "บันทึกไม่ได้");
+    return j;
+  }
+  async function openJob() {
+    $("err").textContent = "";
+    const no = $("no").value.trim();
+    if (!no) return;
+    const r = await fetch("/api/repair/job?no=" + encodeURIComponent(no));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $("err").textContent = j.error || "ไม่พบใบ"; return; }
+    const steps = ["RECV", "CHECK", "QUOTE", "FIX", "PART", "DONE", "BACK"];
+    const name = { RECV: "รับเครื่อง", CHECK: "ตรวจเช็ค", QUOTE: "รออนุมัติ", FIX: "กำลังซ่อม", PART: "รออะไหล่", DONE: "ซ่อมเสร็จ", BACK: "ส่งคืน" };
+    $("job").innerHTML = `<p><b>${esc(j.no)}</b> ${esc(j.cust || "")}<br>${esc(j.model || "")} ${j.serial ? "S/N " + esc(j.serial) : ""} ${j.calid ? esc(j.calid) : ""}</p>
+      <p>ตอนนี้ ${esc(name[j.shop] || j.shop || "ยังไม่รับ")} ${j.tech ? "· ช่าง " + esc(j.tech) : ""}</p>
+      <div class="steps">${steps.map(s => `<button class="btn sm" type="button" data-st="${s}">${name[s]}</button>`).join(" ")}</div>
+      <p class="note">เดินทีละขั้น ถอยขั้นต้องมีเหตุผล ซึ่งหน้านี้ไม่ได้ใส่ จึงใช้ปุ่มเดินหน้า</p>`;
+  }
+  $("job").onclick = async e => {
+    const b = e.target.closest("[data-st]");
+    if (!b) return;
+    try {
+      await post("/api/repair/stage", { no: $("no").value.trim(), stage: b.dataset.st, tech: U.name });
+      await openJob();
+    } catch (err) { $("err").textContent = err.message; }
+  };
+  $("bLoad").onclick = () => openJob().catch(e => { $("err").textContent = e.message; });
+  $("bScan").onclick = async () => {
+    if (!("BarcodeDetector" in window)) { $("err").textContent = "เบราว์เซอร์นี้สแกนไม่ได้ ให้พิมพ์เลขใบ"; return; }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const video = $("cam");
+    video.hidden = false; video.srcObject = stream; await video.play();
+    const det = new BarcodeDetector({ formats: ["qr_code"] });
+    const tick = async () => {
+      const codes = await det.detect(video).catch(() => []);
+      const hit = codes[0] && codes[0].rawValue;
+      if (hit) {
+        const m = hit.match(/no=([^&]+)/);
+        $("no").value = m ? decodeURIComponent(m[1]) : hit;
+        stream.getTracks().forEach(t => t.stop());
+        video.hidden = true;
+        openJob();
+        return;
+      }
+      if (!video.hidden) requestAnimationFrame(tick);
+    };
+    tick();
+  };
+  if ($("no").value) openJob().catch(e => { $("err").textContent = e.message; });
+})();
+</script>
+</body>
+</html>

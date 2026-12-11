@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รอบซื้อซ้ำ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>รอบซื้อซ้ำของลูกค้า</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">สต็อก</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ลูกค้าที่ซื้อสินค้าที่มีรอบใช้งาน ระบบคำนวณวันครบรอบจากวันที่ซื้อล่าสุด</p>
+</main>
+<script src="reorder.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แดชบอร์ดแผนกบัญชี</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>แดชบอร์ดแผนกบัญชี</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="income.html">รายงานรายได้</a> · <a href="../account/">ลูกหนี้</a> · <a href="collect.html">รับเงิน</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <h2>งานบัญชีวันนี้</h2>
+  <div class="kpis" id="today"></div>
+  <div class="kpis" id="books"></div>
+  <div id="jobList"></div>
+  <h2>ได้งานตอนได้ PO</h2>
+  <div id="wonList"></div>
+  <p class="note" id="prod"></p>
+  <p class="note">ตารางด้านล่างคือมูลค่าตอนได้ PO ไม่ใช่เงินที่รับแล้ว เงินที่รับแล้วอยู่ที่ <a href="income.html">รายงานรายได้</a> จากวิวเดียวกันทั้งงบประมาณและธนาคาร <a href="tax.html">ภาษี</a> ใช้ยอดในใบกำกับภาษีและเอกสารซื้อจริง <a href="/api/account/export">ส่งออก CSV</a> ให้โปรแกรมบัญชีนำเข้า</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

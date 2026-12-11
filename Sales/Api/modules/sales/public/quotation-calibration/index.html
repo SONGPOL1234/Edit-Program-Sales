@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เขียนใบเสนอราคา</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<style>
+/* หน้าเอกสาร : ชิ้นส่วนหลักอยู่ในธีม (.dochead .steps .docgrid .sect .checks .savebar .selbar .dd) ที่นี่มีเฉพาะการจัดวางของหน้านี้ */
+main{max-width:1700px}
+.it td{white-space:nowrap}
+.it td.wrap{white-space:normal;min-width:240px}
+.it input,.it select{min-height:26px;padding:2px 6px;font-size:var(--fs-sm)}
+.it .num{width:70px;text-align:right}
+.it .num2{width:100px;text-align:right}
+.it .dev{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:4px}
+.it tr.row{cursor:pointer}
+.it .ln-acts{display:flex;gap:4px}
+.addbar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line-soft)}
+.addbar input{flex:1 1 360px;width:auto}
+.catbox{max-height:240px;overflow:auto;border-bottom:1px solid var(--line-soft)}
+.catbox:empty{display:none}
+.kv{display:grid;grid-template-columns:110px 90px 90px 80px 20px 120px;gap:6px 8px;align-items:center;margin-bottom:6px;font-size:var(--fs-sm)}
+.kv label{margin:0}
+.kv .eq{text-align:center;color:var(--muted)}
+.costs{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px}
+.phs{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin-bottom:10px}.phs div{border:1px solid var(--line);border-radius:6px;padding:6px 8px}.phs b{display:block;font-size:17px}.phs span{font-size:11px;color:var(--muted)}
+.phbar{position:relative;height:26px;background:var(--gray-100);border-radius:4px;margin:4px 0 12px}.phbar i{position:absolute;top:3px;bottom:3px;width:3px;border-radius:2px}
+.res-0{color:var(--ok);font-weight:600}.res-1{color:var(--warn)}.res-2{color:var(--over);font-weight:600}
+.side-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.side-h h2{margin:0;font-size:var(--fs-md);flex:1;color:var(--text)}
+.filerow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0}
+.filerow label.btn{margin:0;color:var(--text);font-size:var(--fs-sm)}
+@media print{@page{size:A4;margin:12mm}body>*:not(#printArea){display:none!important}#printArea{display:block!important}.qf thead{display:table-header-group}.qf tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>เขียนใบเสนอราคา</h1>
+  <span class="nav" id="dbName"></span>
+  <span class="nav">ระบบขาย · <a href="../sales/">ภาพรวมขาย</a> · <a href="../home/">เมนู</a> · <a href="../quotation/">รายการใบ</a> · <a href="../status/">สถานะงาน</a> · <a href="../product/">สินค้า</a></span>
+  <span class="sp"></span>
+  <label>เปิดใบ <input type="text" id="openNo" list="qnList" placeholder="เช่น QN12701/26" style="width:150px"></label><datalist id="qnList"></datalist>
+  <button class="btn sm ondark" id="bOpen">เปิด</button>
+  <button class="btn sm ondark" id="bPrev" title="ใบก่อนหน้า" aria-label="ใบก่อนหน้า">‹</button>
+  <button class="btn sm ondark" id="bNext" title="ใบถัดไป" aria-label="ใบถัดไป">›</button>
+  <button class="btn sm ondark" id="bNew">+ ใบใหม่</button>
+</header>
+<section class="dochead" id="head"></section>
+<main>
+  <div class="docgrid">
+    <div class="docmain" id="docMain"></div>
+    <aside class="docside" id="side"></aside>
+  </div>
+  <div class="note">
+    ข้อมูลอ่าน/บันทึกฐานจริงผ่าน Sales API (/api/quotation) · ใบที่มาจากโปรแกรมเดิม (CalLAB) ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน<br>
+    เปิดจาก URL ได้: <code>/quotation-calibration/#qn=QN12701/26</code> · สร้างใบใหม่: <code>#new</code>
+  </div>
+</main>
+<div class="savebar" id="saveBar" hidden></div>
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
+<script src="../shared/listview.js"></script>
+<script src="../shared/activitylog.js"></script>
+<script src="../shared/api.js"></script>
+<script src="../shared/pcal.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

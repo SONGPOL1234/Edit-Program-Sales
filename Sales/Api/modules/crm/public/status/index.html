@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สถานะเครื่อง</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.s-PAID{background:var(--neutral-bg);color:var(--neutral);border-color:var(--neutral-line)}
+.mbox{max-width:1180px}
+.info{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 16px;margin-bottom:12px}
+.info div{font-size:var(--fs-sm)}
+.info b{display:block;font-size:var(--fs-xs);color:var(--muted);font-weight:400}
+.steps{display:grid;grid-template-columns:repeat(7,1fr);gap:0;margin:8px 0 14px}
+.step{text-align:center;position:relative;padding-top:30px;font-size:var(--fs-sm)}
+.step::before{content:"";position:absolute;top:11px;left:-50%;right:50%;height:3px;background:var(--line)}
+.step:first-child::before{display:none}
+.step.done::before{background:var(--ok)}
+.step .dot{position:absolute;top:0;left:50%;transform:translateX(-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:var(--panel);line-height:20px;font-size:var(--fs-xs)}
+.step.done .dot{background:var(--ok);border-color:var(--ok);color:var(--on-dark)}
+.step.cur .dot{background:var(--info);border-color:var(--info);color:var(--on-dark)}
+.step.late .dot{background:var(--over);border-color:var(--over);color:var(--on-dark)}
+.step .t{font-weight:600}
+.step .dt,.step .no{color:var(--muted);font-size:var(--fs-xs)}
+.links{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.dl{display:grid;grid-template-columns:130px 130px 1fr 130px;gap:6px;align-items:end}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  body>*:not(#printArea){display:none!important}
+  #printArea table{border-collapse:collapse;width:100%}
+  #printArea td,#printArea th{border:1px solid var(--print-line);padding:3px 5px}
+}
+@media (max-width:1100px){
+  .info{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>สถานะเครื่อง</h1>
+  <span class="nav">ระบบขาย · <a href="../crm/">crm</a> · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation/">ใบเสนอราคา</a> · <a href="../account/">Account</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ค่าเริ่มต้นแสดงรอบล่าสุดของแต่ละเครื่อง กด "แสดงทุกรอบ" เมื่อต้องเปิดรอบเก่า สถานะคำนวณจากวันที่ในเอกสาร บันทึกได้เฉพาะพักงานและหมายเหตุ ชื่อผู้แก้ไขมาจากผู้ที่เข้าระบบ เปิดตรงได้ด้วย <code>/status/#calid=</code> · <code>#rn=</code> · <code>#qn=</code> · <code>#q=</code> แล้วกด Enter</p>
+</main>
+<div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div class="mcont" id="mBody"></div></div></div>
+<div class="toast" id="toast"></div>
+<div id="printArea"></div>
+<script src="app.js"></script>
+</body>
+</html>

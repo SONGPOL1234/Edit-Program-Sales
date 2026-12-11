@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ไปป์ไลน์การขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.board{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:10px;margin-bottom:12px}
+.col{background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:120px}
+.col h3{margin:0 0 6px;font-size:var(--fs-sm);display:flex;justify-content:space-between}
+.card{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--brand2);border-radius:var(--r);box-shadow:var(--sh-1);padding:7px 8px;margin-bottom:6px;cursor:pointer;font-size:var(--fs-sm)}
+.card.sel{outline:2px solid var(--brand)}
+.card b{display:block}
+.card .m{color:var(--muted);font-size:var(--fs-xs)}
+.card .badge{margin-top:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#form{grid-template-columns:repeat(4,1fr)}
+#move{display:flex;gap:6px;flex-wrap:wrap;align-items:end}
+.two{align-items:start}
+@media (max-width:900px){.board,.two{grid-template-columns:1fr}#form{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ไปป์ไลน์การขาย</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="../customers/">ลูกค้า</a> · <a href="../quotation/">ใบเสนอราคา</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="tBoard">บอร์ดดีล</button><button data-t="tFc">ยอดคาดการณ์</button><button data-t="tClosed">ดีลที่ปิดแล้ว</button></div>
+  <div class="panel lv-f">
+    <div class="filters">
+      <div class="lv-q"><label>ค้นหา</label><input type="search" id="q" placeholder="ชื่อดีล ลูกค้า รหัส QN ผู้ติดต่อ"></div>
+      <div><label>Sale</label><select id="fOwner"><option value="">ทุกคน</option></select></div>
+      <div><label>ดีลที่ปิดแล้ว</label><select id="fAll"><option value="">180 วันล่าสุด</option><option value="1">ทั้งหมด</option></select></div>
+    </div>
+    <div class="lv-quick"><button class="btn" id="qHint">ต้องย้ายขั้น</button><button class="btn" id="qLate">เลยวันคาดปิด</button><button class="btn ghost" id="bClear">ล้างตัวกรอง</button></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <section id="tBoard">
+    <div class="toolbar"><b>ดีลที่เปิดอยู่</b><span class="count" id="cBoard"></span><span class="sp"></span><button class="btn primary" id="bNew">+ โอกาสขายใหม่</button></div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <section id="tFc" hidden>
+    <div class="two">
+      <div><div class="toolbar"><b>ตามเดือนที่คาดว่าจะปิด</b></div>
+        <div class="gridwrap"><table class="grid"><thead><tr><th>เดือน</th><th class="r">ดีล</th><th class="r">มูลค่า</th><th class="r">ถ่วงโอกาส</th></tr></thead><tbody id="byMonth"></tbody></table></div></div>
+      <div><div class="toolbar"><b>ตาม Sale</b></div>
+        <div class="gridwrap"><table class="grid"><thead><tr><th>Sale</th><th class="r">ดีล</th><th class="r">มูลค่า</th><th class="r">ถ่วงโอกาส</th></tr></thead><tbody id="byOwner"></tbody></table></div></div>
+    </div>
+  </section>
+
+  <section id="tClosed" hidden><div id="closedList"></div></section>
+
+  <p class="note">ขั้นออกใบแล้วและต่อรองต้องผูกใบเสนอราคา ได้งานเมื่อใบได้ PO แล้ว ไม่ได้งานต้องมีเหตุผล ดีลที่ปิดแล้วแก้ไม่ได้
+    ยอดถ่วงโอกาส = มูลค่า × โอกาสได้งาน ระบบเตือนเมื่อใบที่ผูกได้ PO หรือไม่ได้งานแล้ว แต่ไม่ย้ายขั้นให้เอง</p>
+
+  <div class="mback" id="dlgE"><div class="mbox" style="max-width:900px">
+    <div class="mhead"><h3 id="eTitle">โอกาสขายใหม่</h3><span id="eBadge"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="form" id="form">
+        <div class="w2"><label>ชื่อโอกาสขาย *</label><input id="fTitle" placeholder="เช่น สอบเทียบเครื่องมือโรงงานใหม่"></div>
+        <div><label>รหัสลูกค้า (ถ้ามี)</label><input id="fCid" list="custList" placeholder="C00001"><datalist id="custList"></datalist></div>
+        <div><label>ชื่อผู้สนใจ (ยังไม่เป็นลูกค้า)</label><input id="fProspect"></div>
+        <div><label>ผู้ติดต่อ</label><input id="fContact"></div>
+        <div><label>โทร</label><input id="fTel"></div>
+        <div><label>แหล่งที่มา</label><select id="fSource"></select></div>
+        <div><label>ประเภทงาน</label><select id="fService"></select></div>
+        <div><label>มูลค่าที่คาด (บาท)</label><input type="number" step="0.01" min="0" id="fValue"></div>
+        <div><label>โอกาสได้งาน %</label><input type="number" min="0" max="100" id="fProb" placeholder="ว่าง = ตามขั้น"></div>
+        <div><label>คาดว่าจะปิด</label><input type="date" id="fClose"></div>
+        <div><label>Sale ผู้ดูแล</label><input id="fOwnerIn" list="saleList"><datalist id="saleList"></datalist></div>
+        <div><label>ใบเสนอราคา (QN)</label><input id="fQn" placeholder="QN00001/26"></div>
+        <div class="w3"><label>หมายเหตุ</label><input id="fNote"></div>
+      </div>
+      <div id="moveBox" hidden>
+        <h3>ย้ายขั้น</h3>
+        <div id="move">
+          <div><label>ไปขั้น</label><select id="mStage"></select></div>
+          <div><label>QN (ออกใบ / ต่อรอง / ได้งาน)</label><input id="mQn"></div>
+          <div><label>เหตุผล (ไม่ได้งาน)</label><select id="mReason"><option value="">-</option></select></div>
+          <div style="flex:1"><label>หมายเหตุ</label><input id="mNote"></div>
+          <div><button class="btn primary" id="bMove">ย้าย</button></div>
+        </div>
+        <h3>ประวัติ</h3>
+        <div id="hist" class="note"></div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="okmsg" id="eOk"></span><span class="sp"></span>
+      <a class="btn" id="bToCus" hidden title="สร้างลูกค้าใหม่จากผู้สนใจนี้ แล้วผูกกับดีล">สร้างเป็นลูกค้า</a>
+      <button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

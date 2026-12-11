@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ทะเบียนลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.sec{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
+.lock{font-size:var(--fs-xs);color:var(--muted);font-weight:400}
+.addr{display:grid;grid-template-columns:150px 1fr 130px 90px auto;gap:6px 8px;align-items:start;margin-bottom:8px}
+.addr textarea{min-height:46px}
+.addr .t{font-size:var(--fs-sm);color:var(--text-2);padding-top:6px}
+#cForm{background:var(--panel-alt);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin-top:8px}
+#dup ul{margin:4px 0 0;padding-left:18px}
+@media(max-width:1000px){.addr{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ทะเบียนลูกค้า</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="./">ลูกค้า 360</a> · <a href="../pipeline/">ไปป์ไลน์</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="tList">ทะเบียนลูกค้า</button><button data-t="tReview">ตรวจข้อมูลก่อนย้าย <span class="badge t-warning" id="nReview" hidden></span></button></div>
+  <section id="tList">
+    <div id="list"></div>
+    <p class="note">ลูกค้าจาก CalLAB แก้ชื่อ ที่อยู่ เบอร์ ในโปรแกรม CalLAB (ระบบดึงมาทุกคืน) ลูกค้าที่สร้างในระบบขายได้รหัสต่อจากรหัสล่าสุด</p>
+  </section>
+  <section id="tReview" hidden>
+    <div class="hint info">ระบบเดิมเก็บ Broker ปนกับลูกค้า : ลูกค้าที่ Type เดิมเป็น Broker หรือ "-" และลูกค้าที่ช่อง Contact เดิมขึ้นต้นด้วย "ลูกค้า…" (มักเป็นชื่อนายหน้าที่พามา)
+      ต้องตรวจทีละราย : เลือกประเภทให้ถูก ผูกนายหน้าที่พามา แล้วกด "ตรวจแล้ว" ประเภทที่แก้แล้ว sync ทุกคืนจะไม่ทับ</div>
+    <div id="review"></div>
+  </section>
+
+  <div class="mback" id="dlgR"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3 id="rTitle">ตรวจข้อมูล</h3><span id="rBadge"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <table class="sub"><tbody id="rInfo"></tbody></table>
+      <div class="form" style="margin-top:12px">
+        <div class="w2"><label>ประเภทที่ถูกต้อง</label><select id="rType"><option value="USER">ลูกค้าปลายทาง (End User)</option><option value="BROKER">Broker (บริษัทตัวกลาง)</option><option value="FREELANCE">Freelance (บุคคล)</option></select></div>
+        <div class="w2" id="rAgentBox"><label>นายหน้าที่พามา (ว่าง = ลูกค้าตรง)</label><select id="rAgent"></select></div>
+        <div class="w4 hint" id="rSuggest" hidden></div>
+        <div class="w4"><label>หมายเหตุการตรวจ</label><input id="rNote" maxlength="300"></div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
+      <button class="btn" id="rUndo" hidden>ยกเลิกสถานะตรวจแล้ว</button><button class="btn" data-close>ปิด</button><button class="btn primary" id="rSave">บันทึก · ตรวจแล้ว</button></div>
+  </div></div>
+
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:1080px">
+    <div class="mhead"><h3 id="eTitle">ลูกค้าใหม่</h3><span id="eBadges"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+        <div class="hint info" id="eLock" style="display:none">ลูกค้านี้มาจากโปรแกรม CalLAB : ชื่อ ที่อยู่ เบอร์ อีเมล แก้ในโปรแกรม CalLAB (ระบบดึงมาทุกคืน และเก็บชื่อ / ที่อยู่เดิมไว้ในประวัติให้อัตโนมัติ)
+          ที่นี่แก้ได้ ประเภท เลขผู้เสียภาษี เครดิตวัน วงเงิน หมายเหตุ ผู้ติดต่อที่เพิ่มเอง และที่อยู่จัดส่ง
+          <br><b>เปลี่ยนเป็นนิติบุคคลใหม่</b> (เลขผู้เสียภาษีใหม่) : สร้างรหัสลูกค้าใหม่ใน CalLAB รอ sync แล้วใช้ "เปลี่ยนนิติบุคคล" ด้านล่าง ส่วนเครื่องมือของลูกค้าให้ย้ายใน CalLAB</div>
+        <div class="hint" id="eSucc" style="display:none"></div>
+        <div class="hint" id="eMerged" style="display:none"></div>
+        <div class="hint" id="eOpp" style="display:none"></div>
+        <div class="form" id="form">
+          <div class="w4"><label>ชื่อออกบิล *</label><input id="f_name" data-k="name" placeholder="บริษัท ... จำกัด"></div>
+          <div class="w2"><label>ชื่อบนใบรับรอง (ว่าง = ชื่อออกบิล)</label><input id="f_certName" data-k="certName"></div>
+          <div class="w2"><label>ชื่อภาษาไทย</label><input id="f_nameTH" data-k="nameTH"></div>
+          <div><label>ประเภท</label><select id="f_type" data-k="type"></select></div>
+          <div><label>รูปแบบ</label><select id="f_legal" data-k="legal"><option value="C">นิติบุคคล</option><option value="P">บุคคลธรรมดา</option></select></div>
+          <div><label>เลขผู้เสียภาษี / บัตรประชาชน</label><input id="f_tax" data-k="tax" inputmode="numeric" maxlength="17" placeholder="13 หลัก"></div>
+          <div><label>สาขา (00000 = สนญ.)</label><input id="f_branch" data-k="branch" inputmode="numeric" maxlength="5"></div>
+          <div><label>โทร</label><input id="f_phone" data-k="phone"></div>
+          <div><label>แฟกซ์</label><input id="f_fax" data-k="fax"></div>
+          <div class="w2"><label>อีเมล (บริษัท)</label><input type="email" id="f_email" data-k="email"></div>
+          <div class="w2"><label>เว็บไซต์</label><input id="f_website" data-k="website"></div>
+          <div class="w2"><label>แผนที่ (ลิงก์)</label><input id="f_map" data-k="map"></div>
+          <div class="w2"><label>Sale ผู้ดูแล</label><select id="f_saleId" data-k="saleId"><option value="">-</option></select></div>
+          <div><label>การชำระ <span class="lock" data-credit></span></label><select id="f_creditTerm" data-k="creditTerm" data-credit></select></div>
+          <div><label>เครดิต (วัน)</label><input type="number" min="0" max="365" id="f_creditDays" data-k="creditDays" data-credit></div>
+          <div><label>วงเงินเครดิต (บาท)</label><input type="number" min="0" step="1000" id="f_creditLimit" data-k="creditLimit" data-credit></div>
+          <div><label>ส่วนลด %</label><input type="number" min="0" max="100" step="0.5" id="f_discount" data-k="discount" data-credit></div>
+          <div class="w4"><label>หมายเหตุ</label><input id="f_note" data-k="note"></div>
+          <div class="w4" id="reasonBox"><label>เหตุผลที่แก้ชื่อ / เลขผู้เสียภาษี / ที่อยู่ (เก็บในประวัติ)</label><input id="f_reason" maxlength="300" placeholder="เช่น จดทะเบียนเปลี่ยนชื่อบริษัท ย้ายสำนักงาน"></div>
+          <div class="w4" id="firstContact"><label>ผู้ติดต่อคนแรก (ไม่บังคับ)</label>
+            <div class="grid"><input id="n_name" placeholder="ชื่อ"><input id="n_position" placeholder="ตำแหน่ง"><input id="n_phone" placeholder="โทร"><input id="n_email" type="email" placeholder="อีเมล"></div></div>
+          <div class="w4" id="activeBox"><label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:var(--fs-sm)"><input type="checkbox" id="f_active" data-k="active" checked> ใช้งานอยู่</label></div>
+          <div class="w4" id="dup" style="display:none"></div>
+        </div>
+
+        <div class="sec" id="secContact" style="display:none">
+          <h3>ผู้ติดต่อ <span class="sp"></span><button class="btn sm" id="bAddContact">+ เพิ่มผู้ติดต่อ</button></h3>
+          <table class="sub"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>โทร / มือถือ</th><th>อีเมล</th><th></th></tr></thead><tbody id="contacts"></tbody></table>
+          <div id="cForm" style="display:none">
+            <div class="form">
+              <div class="w2"><label>ชื่อ *</label><input id="c_name"></div><div class="w2"><label>ตำแหน่ง</label><input id="c_position"></div>
+              <div><label>โทร</label><input id="c_phone"></div><div><label>มือถือ</label><input id="c_mobile"></div><div class="w2"><label>อีเมล</label><input type="email" id="c_email"></div>
+              <div class="w4 chk"><label><input type="checkbox" id="c_isDefault"> ผู้ติดต่อหลัก</label><label><input type="checkbox" id="c_isRecall"> รับอีเมลแจ้ง Recall</label><label><input type="checkbox" id="c_active" checked> ใช้งาน</label>
+                <span class="lock" id="cLock"></span></div>
+              <div class="acts"><span class="err" id="cMsg"></span><button class="btn" id="cCancel">ปิด</button><button class="btn primary" id="cSave">บันทึกผู้ติดต่อ</button></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sec" id="secAddr" style="display:none">
+          <h3>ที่อยู่</h3>
+          <div id="addrs"></div>
+        </div>
+
+        <div class="sec" id="secHist" style="display:none">
+          <h3>ประวัติชื่อ / ที่อยู่ / นิติบุคคล</h3>
+          <table class="sub"><thead><tr><th>วันที่</th><th>เรื่อง</th><th>เดิม</th><th>ใหม่</th><th>เหตุผล</th><th>โดย</th></tr></thead><tbody id="hist"></tbody></table>
+        </div>
+
+        <div class="sec" id="secSucc" style="display:none">
+          <h3>เปลี่ยนนิติบุคคล</h3>
+          <p class="note" style="margin-top:0">ใช้เมื่อลูกค้าจดทะเบียนเป็นนิติบุคคลใหม่ (เลขผู้เสียภาษีใหม่ เช่น หจก. แปลงเป็นบริษัท ควบรวม ขายกิจการ) ต่างจาก "รวมลูกค้า" ที่ใช้กับรหัสซ้ำ :
+            ใบกำกับและประวัติงานเดิมอยู่ที่รหัสนี้ตามกฎหมาย ย้ายเฉพาะงานที่ยังเปิดอยู่ (ใบเสนอราคาร่าง / รอ PO ดีล สัญญาที่ยังมีผล ผู้ติดต่อ เครื่องมือที่ระบบขายดูแล) แล้วปิดรหัสนี้
+            ต้องสร้างรหัสใหม่ก่อน (ลูกค้า CalLAB สร้างใน CalLAB) วงเงินเครดิตของรหัสใหม่ต้องอนุมัติใหม่</p>
+          <div class="form">
+            <div><label>รหัสนิติบุคคลใหม่ *</label><input id="sInto" list="custList" placeholder="เช่น C00260"></div>
+            <div><label>วันที่มีผล *</label><input type="date" id="sEff"></div>
+            <div class="w2"><label>เหตุผล *</label><input id="sReason" maxlength="300" placeholder="เช่น แปลงสภาพจาก หจก. เป็นบริษัทจำกัด"></div>
+            <div class="w4"><label>หนี้ค้างของรหัสนี้ <b id="sAr"></b></label>
+              <div class="chk"><label><input type="radio" name="sDebt" value="KEEP" checked> คงไว้ที่รหัสเดิมตามใบกำกับ (แสดงและนับวงเงินที่รหัสใหม่)</label>
+                <label><input type="radio" name="sDebt" value="TRANSFER"> โอนไปรหัสใหม่ (มีหนังสือรับภาระหนี้)</label></div></div>
+            <div class="acts"><span class="err" id="sMsg"></span><button class="btn danger" id="bSucceed">เปลี่ยนนิติบุคคล</button></div>
+          </div>
+        </div>
+
+        <div class="sec" id="secMerge" style="display:none">
+          <h3>รวมลูกค้า</h3>
+          <p class="note" style="margin-top:0">ใช้เมื่อสร้างลูกค้ารายนี้ซ้ำ หรือ CalLAB สร้างรายเดียวกันแล้ว : ย้ายใบเสนอราคา ดีล ผู้ติดต่อ สัญญา ฯลฯ ไปที่รหัสปลายทาง แล้วปิดรหัสนี้ (ย้อนกลับไม่ได้)</p>
+          <div class="toolbar"><input id="mInto" list="custList" placeholder="รหัสปลายทาง เช่น C00260" style="width:240px"><datalist id="custList"></datalist>
+            <button class="btn danger" id="bMerge">รวมเข้ารหัสนี้</button><span class="err" id="mMsg"></span></div>
+        </div>
+        <p class="note" id="eAudit"></p>
+    </div>
+    <div class="mfoot"><span id="eMsg"></span><span class="sp"></span>
+      <a class="btn" id="l360" style="display:none">ดูลูกค้า 360</a><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="master.js"></script>
+</body>
+</html>

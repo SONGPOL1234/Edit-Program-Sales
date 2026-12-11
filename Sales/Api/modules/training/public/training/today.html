@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานอบรมวันนี้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<header>
+  <h1>งานอบรมวันนี้</h1>
+  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลอบรม</a> · <a href="./">ตารางอบรม</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <div class="panel"><h3>เริ่มใน 7 วันนี้</h3><div class="gridwrap"><table class="grid" id="start"></table></div></div>
+  <div class="split">
+    <div class="panel"><h3>จบแล้วยังไม่เช็คชื่อ</h3><div class="gridwrap"><table class="grid" id="check"></table></div></div>
+    <div class="panel"><h3>ผ่านแล้วแต่ยังไม่ออกใบประกาศ</h3><div class="gridwrap"><table class="grid" id="cert"></table></div></div>
+  </div>
+  <div class="panel"><h3>ที่นั่งยังไม่ถึงจุดคุ้มทุน ใน 7 วันก่อนเริ่ม</h3><div class="gridwrap"><table class="grid" id="fill"></table></div>
+    <p class="note">ปุ่มด้านล่างส่งอีเมลยืนยันและสถานที่ถึงผู้เรียนที่มีอีเมล ของรุ่นที่เริ่มอีก 3 วัน ถ้ายังไม่ได้ตั้งค่าส่งอีเมล ระบบจะไม่ส่ง</p>
+    <button class="btn primary" id="bRemind" type="button">ส่งอีเมลยืนยันรุ่นที่เริ่มอีก 3 วัน</button>
+    <p class="err" id="err"></p>
+  </div>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const grid = (id, heads, rows) => { $(id).innerHTML = `<thead><tr>${heads.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.join("") : `<tr><td class="note" colspan="${heads.length}">ไม่มีรายการ</td></tr>`}</tbody>`; };
+  const link = no => `<a href="./#klass">${esc(no)}</a>`;
+  try {
+    const r = await fetch("/api/training/today");
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("asof").textContent = "ข้อมูล ณ " + (d.asof || "");
+    $("kpis").innerHTML = [
+      ["เริ่มสัปดาห์นี้", d.starting.length, "info"],
+      ["ยังไม่เช็คชื่อ", d.unchecked.length, "warning"],
+      ["ใบประกาศค้าง", d.certs.length, "danger"],
+      ["ยังไม่คุ้มทุน", d.fill.length, "amber"],
+    ].map(([l, v, t]) => `<div class="kpi" style="--k:var(--${t})"><div class="l">${esc(l)}</div><div class="v">${v}</div></div>`).join("");
+    grid("start", ["รุ่น", "หลักสูตร", "วันเริ่ม", "สถานที่", "คน"], d.starting.map(x => `<tr><td>${link(x.no)}</td><td>${esc(x.course)}</td><td>${esc(x.start)}</td><td>${esc(x.venue || "-")}</td><td>${x.pax}/${x.seats}</td></tr>`));
+    grid("check", ["รุ่น", "หลักสูตร", "วันจบ", "ยังไม่บันทึก"], d.unchecked.map(x => `<tr><td>${link(x.no)}</td><td>${esc(x.course)}</td><td>${esc(x.end)}</td><td>${x.pending}</td></tr>`));
+    grid("cert", ["รุ่น", "หลักสูตร", "คนที่ยังไม่ได้ออก"], d.certs.map(x => `<tr><td>${link(x.no)}</td><td>${esc(x.course)}</td><td>${x.missing}</td></tr>`));
+    grid("fill", ["รุ่น", "หลักสูตร", "วันเริ่ม", "ตอนนี้", "คุ้มทุนที่"], d.fill.map(x => `<tr><td>${link(x.no)}</td><td>${esc(x.course)}</td><td>${esc(x.start)}</td><td>${x.pax}</td><td>${x.need}</td></tr>`));
+  } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
+  $("bRemind").onclick = async () => {
+    $("err").textContent = "";
+    try {
+      const r = await fetch("/api/training/remind", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("err").textContent = j.mailed ? "ส่งแล้ว " + j.mailed + " ฉบับ" : "มีผู้เรียนที่มีอีเมล " + j.people + " คน แต่ยังไม่ได้ตั้งค่าส่งออก";
+    } catch (e) { $("err").textContent = e.message; }
+  };
+})();
+</script>
+</body>
+</html>
