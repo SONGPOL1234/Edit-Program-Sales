@@ -112,6 +112,7 @@ module.exports = function mount(router) {
   }));
   router.post('/supplier-price', PURCHASE, wrap(async (req, res) => { await D.savePrice(req); res.json({ ok: true }); }));
   router.post('/pr', ASK, wrap(async (req, res) => { res.json({ ok: true, id: await D.savePr(req) }); }));
+  router.post('/pr/cancel', ASK, wrap(async (req, res) => { res.json({ ok: true, id: await D.cancelPr(req) }); }));
   router.post('/pr/take', PURCHASE, wrap(async (req, res) => { res.json({ ok: true, no: await D.takePr(req) }); }));
 
   router.get('/api/chain-verify', old, wrap(async (req, res) => {

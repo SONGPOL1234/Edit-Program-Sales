@@ -26,11 +26,21 @@
       <div><label>รหัสสินค้า (ว่างได้ ถ้าเป็นค่าบริการ)</label><input id="pId" type="number" min="1" step="1"></div>
       <div><label>เลขใบเสนอราคา</label><input id="pQn" maxlength="30"></div>
       <div><label>ต้องการภายใน</label><input id="pNeed" type="date"></div>
-      <div><label>&nbsp;</label><button class="btn primary" id="bPr">ส่งใบขอซื้อ</button></div>
+      <div><label>&nbsp;</label><div class="inline"><button class="btn primary" id="bPr">ส่งใบขอซื้อ</button><button class="btn" id="bPrNew" hidden>เลิกแก้</button></div></div>
     </div>
     <p class="err" id="pErr"></p>
   </div>
 </main>
+<div class="mback" id="prDlg">
+  <div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3>ยกเลิกใบขอซื้อ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <p id="cWhat" class="note"></p>
+      <div class="form"><div class="w4"><label>เหตุผลที่ยกเลิก *</label><input id="cReason" maxlength="200"></div></div>
+    </div>
+    <div class="mfoot"><span class="err" id="cErr"></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn danger" id="bPrCancel">ยกเลิกใบขอซื้อ</button></div>
+  </div>
+</div>
 <script src="today.js"></script>
 </body>
 </html>

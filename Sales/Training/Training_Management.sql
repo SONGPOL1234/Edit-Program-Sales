@@ -209,6 +209,9 @@ CREATE OR ALTER PROCEDURE dbo.sp_Tr_OpenClass
 AS
 BEGIN
   SET XACT_ABORT ON;
+  DECLARE @act BIT = (SELECT Active FROM dbo.Tr_Course WHERE CourseId = @CourseId);
+  IF @act IS NULL THROW 50136, N'ไม่พบหลักสูตร', 1;
+  IF @act = 0 THROW 50136, N'หลักสูตรนี้เลิกใช้แล้ว เปิดรุ่นใหม่ไม่ได้', 1;
   DECLARE @yy CHAR(2)=RIGHT(CAST(YEAR(@StartDate) AS VARCHAR),2);
   BEGIN TRAN;
     SELECT @ClassNo='TR'+@yy+'-'+RIGHT('000'+CAST(ISNULL(MAX(CAST(SUBSTRING(ClassNo,6,3) AS INT)),0)+1 AS VARCHAR),3)
@@ -401,10 +404,14 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_Tr_SaveCourse
   @CourseCode VARCHAR(20), @CourseName NVARCHAR(250), @Hours DECIMAL(5,1), @PublicPrice DECIMAL(12,2), @InhousePrice DECIMAL(12,2),
   @Seats SMALLINT = 25, @Category TINYINT = NULL, @ValidYears TINYINT = NULL,
-  @NextCourseId INT = NULL, @SetNext BIT = 0
+  @NextCourseId INT = NULL, @SetNext BIT = 0, @Active BIT = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
+  /* @Active NULL = คงค่าเดิม (ใบใหม่ = ใช้งาน)  0 = เลิกใช้ : ซ่อนจากการเปิดรุ่นใหม่ ข้อมูลรุ่นเดิมยังอยู่  ห้ามถ้ายังมีรุ่นเปิดที่ยังไม่ถึงวันจบ */
+  IF @Active = 0 AND EXISTS (SELECT 1 FROM dbo.Tr_Class k JOIN dbo.Tr_Course c ON c.CourseId = k.CourseId
+                             WHERE c.CourseCode = @CourseCode AND k.Status = 'OPEN' AND k.EndDate >= CAST(GETDATE() AS DATE))
+    THROW 50135, N'ยังมีรุ่นที่เปิดอยู่ของหลักสูตรนี้ ปิดหรือยกเลิกรุ่นก่อนจึงเลิกใช้หลักสูตรได้', 1;
   IF NULLIF(LTRIM(RTRIM(@CourseCode)), '') IS NULL OR NULLIF(LTRIM(RTRIM(@CourseName)), '') IS NULL
     THROW 50110, N'ต้องมีรหัสและชื่อหลักสูตร', 1;
   IF @Hours IS NULL OR @Hours <= 0 OR @PublicPrice < 0 OR @InhousePrice < 0 THROW 50111, N'ชั่วโมงและราคาไม่ถูกต้อง', 1;
@@ -415,11 +422,11 @@ BEGIN
     UPDATE dbo.Tr_Course
        SET CourseName = @CourseName, Hours = @Hours, PublicPrice = @PublicPrice, InhousePrice = @InhousePrice,
            DefaultSeats = ISNULL(@Seats, DefaultSeats), InstCategory = COALESCE(@Category, InstCategory),
-           CertValidYears = COALESCE(@ValidYears, CertValidYears)
+           CertValidYears = COALESCE(@ValidYears, CertValidYears), Active = ISNULL(@Active, Active)
      WHERE CourseCode = @CourseCode;
   ELSE
-    INSERT dbo.Tr_Course (CourseCode, CourseName, InstCategory, Hours, PublicPrice, InhousePrice, DefaultSeats, CertValidYears)
-    VALUES (@CourseCode, @CourseName, COALESCE(@Category, 5), @Hours, @PublicPrice, @InhousePrice, ISNULL(@Seats, 25), COALESCE(@ValidYears, 3));
+    INSERT dbo.Tr_Course (CourseCode, CourseName, InstCategory, Hours, PublicPrice, InhousePrice, DefaultSeats, CertValidYears, Active)
+    VALUES (@CourseCode, @CourseName, COALESCE(@Category, 5), @Hours, @PublicPrice, @InhousePrice, ISNULL(@Seats, 25), COALESCE(@ValidYears, 3), ISNULL(@Active, 1));
   IF @SetNext = 1 AND @NextCourseId = (SELECT CourseId FROM dbo.Tr_Course WHERE CourseCode = @CourseCode)
     THROW 50123, N'ต่อยอดเป็นหลักสูตรเดียวกันไม่ได้', 1;
   IF @SetNext = 1 UPDATE dbo.Tr_Course SET NextCourseId = @NextCourseId WHERE CourseCode = @CourseCode;

@@ -284,6 +284,7 @@ router.post('/course', EDIT, wrap(async (req, res) => {
     .input('ValidYears', sql.TinyInt, num(b.validYears, 'อายุใบประกาศ', 1, 20))
     .input('NextCourseId', sql.Int, setNext ? num(b.nextId, 'หลักสูตรต่อยอด', 1) : null)
     .input('SetNext', sql.Bit, setNext ? 1 : 0)
+    .input('Active', sql.Bit, typeof b.active === 'boolean' ? (b.active ? 1 : 0) : null)   /* ไม่ส่ง = คงเดิม */
     .execute('dbo.sp_Tr_SaveCourse');
   const row = r.recordset && r.recordset[0];
   res.json({ ok: true, id: row && row.CourseId, code: row && row.CourseCode });

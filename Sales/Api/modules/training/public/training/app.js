@@ -93,11 +93,13 @@ function peopleOf(no) { return D.attendees.filter(a => a.classNo === no); }
 
 const courses = ListView($("courseList"), {
   search: { ph: "รหัส ชื่อหลักสูตร", keys: ["code", "name", "categoryName"] },
-  kpis: [{ l: "หลักสูตร", tone: "brand" }, { l: "รุ่นที่เปิด", tone: "info", v: () => D.classes.filter(c => c.st === "OPEN").length }, { l: "วิทยากร", tone: "violet", v: () => D.trainers.filter(t => t.active).length }],
+  chips: { k: "st", tones: ACT },
+  kpis: [{ l: "หลักสูตร", tone: "brand", v: () => D.courses.filter(c => c.active).length }, { l: "รุ่นที่เปิด", tone: "info", v: () => D.classes.filter(c => c.st === "OPEN").length }, { l: "วิทยากร", tone: "violet", v: () => D.trainers.filter(t => t.active).length }],
   cols: [{ k: "code", t: "รหัส", type: "key" }, { k: "name", t: "หลักสูตร", wrap: true }, { k: "categoryName", t: "เกี่ยวกับเครื่องมือ" },
     { k: "hours", t: "ชม.", type: "num" }, { k: "publicPrice", t: "ราคา/คน", type: "money" }, { k: "inhousePrice", t: "in-house/รุ่น", type: "money" },
     { k: "seats", t: "ที่นั่ง", type: "num" }, { k: "validYears", t: "อายุใบประกาศ (ปี)", type: "num" }, { k: "nextCode", t: "ต่อจาก" },
-    { k: "runs12", t: "รอบ 12 ด.", type: "num" }, { k: "pax12", t: "ผู้เรียน 12 ด.", type: "num" }, { k: "revenue12", t: "รายได้ 12 ด.", type: "money" }],
+    { k: "runs12", t: "รอบ 12 ด.", type: "num" }, { k: "pax12", t: "ผู้เรียน 12 ด.", type: "num" }, { k: "revenue12", t: "รายได้ 12 ด.", type: "money" },
+    { k: "st", t: "สถานะ", type: "badge", tones: ACT }],
   title: "หลักสูตร", unit: "หลักสูตร", csvName: "Courses", empty: "ยังไม่มีหลักสูตร", sort: { k: "code" },
   actions: P.edit ? [{ t: "+ วิทยากร", on: () => openTrainer(null) }, { t: "+ หลักสูตร", cls: "primary", on: () => openCourse(null) }] : [],
   onRow: openCourse,
@@ -436,6 +438,10 @@ function classWarn() {
 function openNewClass() {
   $("kNo").value = "";
   $("kStart").value = ""; $("kVenue").value = $("kCust").value = ""; $("kDays").value = "1"; $("kPrice").value = ""; $("kWarn").textContent = "";
+  if (!(D.courses.find(x => x.id === +$("kCourse").value) || {}).active) {
+    const first = D.courses.find(x => x.active);
+    $("kCourse").value = first ? String(first.id) : "";
+  }
   const c = D.courses.find(x => x.id === +$("kCourse").value);
   if (c) { $("kSeats").value = c.seats; $("kPrice").value = $("kType").value === "I" ? c.inhousePrice : c.publicPrice; }
   classWarn();
@@ -485,7 +491,8 @@ function openCourse(c) {
   $("cSeats").value = c ? c.seats : 25;
   $("cValid").value = c ? c.validYears : 3;
   $("cCat").value = String(c ? c.category : 5);
-  $("cNext").innerHTML = `<option value="">ไม่มี</option>` + D.courses.filter(x => !c || x.id !== c.id).map(x => `<option value="${x.id}">${esc(x.code)} ${esc(x.name)}</option>`).join("");
+  $("cActive").checked = c ? c.active : true;
+  $("cNext").innerHTML = `<option value="">ไม่มี</option>` + D.courses.filter(x => (!c || x.id !== c.id) && (x.active || (c && x.id === c.nextId))).map(x => `<option value="${x.id}">${esc(x.code)} ${esc(x.name)}</option>`).join("");
   $("cNext").value = c && c.nextId ? String(c.nextId) : "";
   dCourse.err("");
   dCourse.open();
@@ -560,7 +567,7 @@ function qualRow(q) {
 function renderQuals(list) { $("qRows").replaceChildren(...(list.length ? list : [{}]).map(qualRow)); }
 function renderCourses(ids) {
   const have = new Set(ids);
-  $("cChecks").innerHTML = D.courses.length ? D.courses.map(c => `<label><input type="checkbox" value="${c.id}"${have.has(c.id) ? " checked" : ""}> ${esc(c.code)} ${esc(c.name)}</label>`).join("") : `<span class="note">ยังไม่มีหลักสูตร</span>`;
+  $("cChecks").innerHTML = D.courses.length ? D.courses.filter(c => c.active || have.has(c.id)).map(c => `<label><input type="checkbox" value="${c.id}"${have.has(c.id) ? " checked" : ""}> ${esc(c.code)} ${esc(c.name)}</label>`).join("") : `<span class="note">ยังไม่มีหลักสูตร</span>`;
 }
 async function reload() {
   D = await api("data");
@@ -575,7 +582,9 @@ async function reload() {
   D.regs.forEach(g => { g.pay = g.pay || "DUE"; g.sourceName = SRC[g.source] || g.source || ""; });
   D.unpaid.forEach(g => { g.pay = g.pay || "DUE"; });
   D.leads.forEach(l => { l.st = l.follow || "NEW"; l.courseText = [l.code, l.course].filter(Boolean).join(" ") || "ยังไม่มีหลักสูตรในหมวดนี้"; });
-  $("kCourse").innerHTML = D.courses.map(c => `<option value="${c.id}">${esc(c.code)} ${esc(c.name)}</option>`).join("");
+  D.courses.forEach(c => { c.st = c.active ? "ON" : "OFF"; });
+  /* หลักสูตรที่เลิกใช้ : เลือกเปิดรุ่นใหม่ไม่ได้ แต่ยังแสดงในรุ่นเดิม */
+  $("kCourse").innerHTML = D.courses.map(c => `<option value="${c.id}"${c.active ? "" : " disabled"}>${esc(c.code)} ${esc(c.name)}${c.active ? "" : " (เลิกใช้)"}</option>`).join("");
   $("kTrainer").innerHTML = `<option value="">ไม่ระบุ</option>` + D.trainers.filter(t => t.active).map(t => `<option value="${t.id}">${esc(t.name)} (${t.type === "E" ? "ภายนอก" : "ภายใน"})</option>`).join("");
   $("rClass").innerHTML = D.classes.filter(c => c.st === "OPEN").map(c => `<option value="${esc(c.no)}">${esc(c.no)} ${esc(c.name)}</option>`).join("");
   courses.set(D.courses); trainers.set(D.trainers); classes.set(D.classes); regs.set(D.regs);
@@ -627,6 +636,7 @@ $("bPay").onclick = async () => {
 $("bCourse").onclick = () => run(dCourse, () => api("course", {
   code: $("cCode").value, name: $("cName").value, hours: +$("cHours").value, publicPrice: +$("cPub").value, inhousePrice: +$("cIn").value,
   seats: +$("cSeats").value, category: +$("cCat").value, validYears: +$("cValid").value, nextId: $("cNext").value ? +$("cNext").value : null,
+  active: $("cActive").checked,
 }));
 $("bQual").onclick = () => $("qRows").append(qualRow({}));
 $("bTrainer").onclick = () => run(dTrainer, () => api("trainer", {

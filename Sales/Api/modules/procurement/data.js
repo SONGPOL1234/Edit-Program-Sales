@@ -2,7 +2,7 @@
    ตาราง / view / procedure ดู Database/Procurement_Workflow.sql */
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, num, date } = require('../../routes/util');
-const { has } = require('../../routes/auth');
+const { has, MANAGERS } = require('../../routes/auth');
 const { scopeOf, saleKey } = require('../crm/scope');
 
 const t = v => v == null ? null : String(v).trim() || null;
@@ -349,7 +349,8 @@ async function today(req) {
     }),
     due: q.recordsets[3].map(r => ({ id: r.ReceiptId, no: r.VendorPONo, supplier: t(r.SupplierCode), supplierName: t(r.SupplierName), amount: r2(r.Amount), due: t(r.Due), daysOver: n(r.DaysOver), kind: t(r.Kind) })),
     holds: q.recordsets[4].map(r => ({ id: r.ReceiptId, no: r.VendorPONo, doc: t(r.DocNo), supplier: t(r.SupplierCode) })),
-    requests: q.recordsets[5].map(r => ({ id: r.PrId, desc: t(r.Description), qty: n(r.Qty), qn: t(r.QNNo), need: t(r.Need), by: t(r.RequestedBy), product: r.ProductId })),
+    requests: q.recordsets[5].map(r => ({ id: r.PrId, desc: t(r.Description), qty: n(r.Qty), qn: t(r.QNNo), need: t(r.Need), by: t(r.RequestedBy), product: r.ProductId,
+      canEdit: prAll(req) || t(r.RequestedBy) === user50(req) })),
   };
 }
 
@@ -563,8 +564,12 @@ async function savePrice(req) {
     .execute('dbo.sp_Pd_SaveSupplierPrice');
 }
 
+/* ใบขอซื้อ : เจ้าหน้าที่จัดซื้อและผู้จัดการแก้ / ยกเลิกได้ทุกใบ ผู้ขอคนอื่นได้เฉพาะใบของตัวเอง (ตรวจใน proc) */
+const prAll = req => has(req.user, 'ADMIN', 'STAFF', ...MANAGERS);
+
 async function savePr(req) {
   const b = req.body || {};
+  const id = num(b.prId, 'ใบขอซื้อ', 1);
   const r = await (await pool()).request()
     .input('Description', sql.NVarChar(200), str(b.desc, 200))
     .input('Qty', sql.Decimal(12, 2), num(b.qty, 'จำนวน', 0))
@@ -572,9 +577,23 @@ async function savePr(req) {
     .input('NeedBy', sql.Date, date(b.need, 'วันที่ต้องการ'))
     .input('QNNo', sql.NVarChar(30), str(b.qn, 30))
     .input('User', sql.NVarChar(50), user50(req))
-    .output('PrId', sql.Int)
+    .input('CanAll', sql.Bit, prAll(req) ? 1 : 0)
+    .output('PrId', sql.Int, id)
     .execute('dbo.sp_Pd_SavePR');
   return r.output.PrId;
+}
+
+async function cancelPr(req) {
+  const b = req.body || {};
+  const id = num(b.id, 'ใบขอซื้อ', 1);
+  if (!id) bad('ต้องระบุใบขอซื้อ');
+  await (await pool()).request()
+    .input('PrId', sql.Int, id)
+    .input('Reason', sql.NVarChar(200), str(b.reason, 200))
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('CanAll', sql.Bit, prAll(req) ? 1 : 0)
+    .execute('dbo.sp_Pd_CancelPR');
+  return id;
 }
 
 async function takePr(req) {
@@ -611,5 +630,5 @@ module.exports = {
   snapshot, stock, demand, scores, payables, printData, present, saleOnly,
   loadOrders, loadReceipts, settingRow, counts, suggestRows, suppliers, quotes, today,
   saveSupplier, createPo, savePo, submitPo, approvePo, sendPo, cancelPo, receivePo, payReceipt, saveSetting,
-  postHold, voidReceipt, returnVendor, addExpense, savePrice, savePr, takePr, orderDemand,
+  postHold, voidReceipt, returnVendor, addExpense, savePrice, savePr, cancelPr, takePr, orderDemand,
 };

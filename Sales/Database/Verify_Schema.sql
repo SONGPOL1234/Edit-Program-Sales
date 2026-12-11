@@ -60,5 +60,13 @@ IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_SyncFromCalLAB')) NOT LIKE N'%Quotati
 IF OBJECT_ID(N'dbo.v_CL_PurchaseOrder') IS NULL OR OBJECT_ID(N'dbo.v_CL_PurchaseRequest') IS NULL
     THROW 50917, N'ยังไม่มีวิวใบขอซื้อ / ใบสั่งซื้อของโปรแกรมเดิม : รัน Procurement_Bridge.sql', 1;
 
+IF OBJECT_ID(N'dbo.sp_Pd_CancelPR') IS NULL
+   OR NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.sp_Pd_SavePR') AND name = N'@CanAll')
+    THROW 50918, N'ใบขอซื้อยังแก้ / ยกเลิกไม่ได้ : รัน Procurement_Rules.sql', 1;
+
+IF NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.sp_Tr_SaveCourse') AND name = N'@Active')
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Tr_OpenClass')) NOT LIKE N'%50136%'
+    THROW 50919, N'หลักสูตรยังเลิกใช้ไม่ได้ : รัน Training/Training_Management.sql', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

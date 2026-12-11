@@ -137,6 +137,11 @@ CREATE TABLE dbo.Pd_PurchaseRequest(
   RequestedBy  NVARCHAR(50)  NULL,
   CreatedAt    DATETIME2(0)  NOT NULL CONSTRAINT DF_Pd_PR_At DEFAULT SYSDATETIME());
 GO
+/* แก้ / ยกเลิกใบขอซื้อ (เฉพาะใบที่ยัง OPEN) : เก็บผู้แก้ล่าสุดและเหตุผลที่ยกเลิก */
+IF COL_LENGTH('dbo.Pd_PurchaseRequest', 'UpdatedBy') IS NULL
+  ALTER TABLE dbo.Pd_PurchaseRequest ADD UpdatedBy NVARCHAR(50) NULL, UpdatedAt DATETIME2(0) NULL,
+    CancelReason NVARCHAR(200) NULL, CancelledBy NVARCHAR(50) NULL, CancelledAt DATETIME2(0) NULL;
+GO
 
 /* ---------- วิว ---------- */
 CREATE OR ALTER VIEW dbo.v_Pd_POStatus AS
@@ -670,17 +675,51 @@ BEGIN
 END
 GO
 
+/* ส่ง @PrId = แก้ใบเดิม (ต้องยัง OPEN และ @CanAll = 0 แก้ได้เฉพาะใบที่ตัวเองขอ)  ไม่ส่ง = ใบใหม่ */
 CREATE OR ALTER PROCEDURE dbo.sp_Pd_SavePR
   @Description NVARCHAR(200), @Qty DECIMAL(12,2), @ProductId INT = NULL, @NeedBy DATE = NULL,
-  @QNNo NVARCHAR(30) = NULL, @User NVARCHAR(50) = NULL, @PrId INT = NULL OUTPUT
+  @QNNo NVARCHAR(30) = NULL, @User NVARCHAR(50) = NULL, @PrId INT = NULL OUTPUT, @CanAll BIT = 1
 AS
 BEGIN
   SET NOCOUNT ON;
   IF NULLIF(LTRIM(RTRIM(@Description)), N'') IS NULL OR ISNULL(@Qty, 0) <= 0
     THROW 50754, N'ใบขอซื้อต้องมีรายการและจำนวน', 1;
-  INSERT dbo.Pd_PurchaseRequest (NeedBy, ProductId, Description, Qty, QNNo, RequestedBy)
-  VALUES (@NeedBy, @ProductId, @Description, @Qty, NULLIF(LTRIM(RTRIM(@QNNo)), N''), @User);
-  SET @PrId = SCOPE_IDENTITY();
+  IF @ProductId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Pd_Product WHERE ProductId = @ProductId)
+    THROW 50754, N'ไม่พบสินค้ารหัสนี้', 1;
+  IF @PrId IS NULL
+  BEGIN
+    INSERT dbo.Pd_PurchaseRequest (NeedBy, ProductId, Description, Qty, QNNo, RequestedBy)
+    VALUES (@NeedBy, @ProductId, @Description, @Qty, NULLIF(LTRIM(RTRIM(@QNNo)), N''), @User);
+    SET @PrId = SCOPE_IDENTITY();
+    RETURN;
+  END
+  DECLARE @st VARCHAR(10), @by NVARCHAR(50);
+  SELECT @st = Status, @by = RequestedBy FROM dbo.Pd_PurchaseRequest WITH (UPDLOCK) WHERE PrId = @PrId;
+  IF @st IS NULL THROW 50754, N'ไม่พบใบขอซื้อ', 1;
+  IF @st <> 'OPEN' THROW 50754, N'แก้ได้เฉพาะใบขอซื้อที่ยังไม่เปิดใบสั่งและยังไม่ยกเลิก', 1;
+  IF ISNULL(@CanAll, 0) = 0 AND ISNULL(@by, N'') <> ISNULL(@User, N'') THROW 50754, N'แก้ได้เฉพาะใบขอซื้อที่ตัวเองขอ', 1;
+  UPDATE dbo.Pd_PurchaseRequest
+  SET NeedBy = @NeedBy, ProductId = @ProductId, Description = @Description, Qty = @Qty, QNNo = NULLIF(LTRIM(RTRIM(@QNNo)), N''),
+      UpdatedBy = @User, UpdatedAt = SYSDATETIME()
+  WHERE PrId = @PrId;
+END
+GO
+
+/* ยกเลิกใบขอซื้อ : ต้องยัง OPEN ต้องมีเหตุผล  @CanAll = 0 ยกเลิกได้เฉพาะใบที่ตัวเองขอ  ไม่ลบแถว */
+CREATE OR ALTER PROCEDURE dbo.sp_Pd_CancelPR
+  @PrId INT, @Reason NVARCHAR(200), @User NVARCHAR(50) = NULL, @CanAll BIT = 1
+AS
+BEGIN
+  SET NOCOUNT ON;
+  IF NULLIF(LTRIM(RTRIM(@Reason)), N'') IS NULL THROW 50754, N'ยกเลิกใบขอซื้อต้องระบุเหตุผล', 1;
+  DECLARE @st VARCHAR(10), @by NVARCHAR(50);
+  SELECT @st = Status, @by = RequestedBy FROM dbo.Pd_PurchaseRequest WITH (UPDLOCK) WHERE PrId = @PrId;
+  IF @st IS NULL THROW 50754, N'ไม่พบใบขอซื้อ', 1;
+  IF @st <> 'OPEN' THROW 50754, N'ยกเลิกได้เฉพาะใบขอซื้อที่ยังไม่เปิดใบสั่ง', 1;
+  IF ISNULL(@CanAll, 0) = 0 AND ISNULL(@by, N'') <> ISNULL(@User, N'') THROW 50754, N'ยกเลิกได้เฉพาะใบขอซื้อที่ตัวเองขอ', 1;
+  UPDATE dbo.Pd_PurchaseRequest
+  SET Status = 'CANCEL', CancelReason = LTRIM(RTRIM(@Reason)), CancelledBy = @User, CancelledAt = SYSDATETIME()
+  WHERE PrId = @PrId;
 END
 GO
 
@@ -692,6 +731,7 @@ BEGIN
   DECLARE @st VARCHAR(10), @pid INT, @qty DECIMAL(12,2), @qn NVARCHAR(30), @sup VARCHAR(10), @cost DECIMAL(14,4), @lines NVARCHAR(MAX), @no VARCHAR(20);
   SELECT @st = Status, @pid = ProductId, @qty = Qty, @qn = QNNo FROM dbo.Pd_PurchaseRequest WHERE PrId = @PrId;
   IF @st IS NULL THROW 50754, N'ไม่พบใบขอซื้อ', 1;
+  IF @st = 'CANCEL' THROW 50754, N'ใบขอซื้อนี้ถูกยกเลิกแล้ว', 1;
   IF @st <> 'OPEN' THROW 50754, N'ใบขอซื้อนี้ถูกนำไปเปิดใบสั่งแล้ว', 1;
   IF @pid IS NULL THROW 50753, N'คำขอค่าบริการ ให้เปิดใบสั่งร่างแล้วเพิ่มบรรทัดบริการ', 1;
   SELECT @sup = SupplierCode, @cost = AvgCost FROM dbo.Pd_Product WHERE ProductId = @pid;
