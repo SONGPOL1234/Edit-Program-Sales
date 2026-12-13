@@ -6,6 +6,7 @@ const express = require('express');
 const { num, wrap } = require('./util');
 
 const router = express.Router();
+const STARTED = new Date().toISOString();
 const LOGFILE = path.join(__dirname, '..', 'logs', 'server.log');
 const MAX_BYTES = 2 * 1024 * 1024;
 const WINDOW_MIN = Math.max(1, +process.env.LOG_ALERT_WINDOW_MIN || 15);
@@ -46,6 +47,12 @@ function parseLine(raw) {
   const level = /error|ข้อผิดพลาด|Error/i.test(t) ? 'error' : 'info';
   return { at, level, ref: '', requestId: '', method: '', path: '', error: '', msg: t, raw: t };
 }
+
+/* เส้นทางเก่า (Deprecation / Sunset) ที่ถูกเรียกตั้งแต่เปิดเซิร์ฟเวอร์ */
+router.get('/deprecated', wrap(async (req, res) => {
+  const { usage, SUNSET } = require('./deprecate');
+  res.json({ ok: true, sunset: SUNSET, since: STARTED, rows: usage() });
+}));
 
 router.get('/stats', wrap(async (req, res) => {
   const windowMin = Math.max(1, num(req.query.window, 'ช่วงเวลา', 1, 1440) || WINDOW_MIN);
