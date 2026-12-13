@@ -4,7 +4,8 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
-const { scopeOf, SK, Forbidden } = require('./scope');
+const { scopeOf, SK, Forbidden } = require('../../routes/scope');
+const { has, MANAGERS } = require('../../routes/auth');
 
 const router = express.Router();
 const SOURCES = ['REFERRAL', 'WEB', 'PHONE', 'EMAIL', 'EXHIBITION', 'RECALL', 'EXISTING', 'AGENT', 'OTHER'];
@@ -112,6 +113,26 @@ router.post('/stage', wrap(async (req, res) => {
     .input('Note', sql.NVarChar(500), str(b.note, 500))
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Crm_SetOppStage');
+  res.json({ ok: true });
+}));
+
+/* POST /api/pipeline/reopen   { id, reason }   เปิดดีลที่ปิดแล้ว (ได้งาน / ไม่ได้งาน) กลับไปขั้นก่อนปิด : ผู้จัดการ (server.js) + เหตุผล */
+router.post('/reopen', wrap(async (req, res) => {
+  const b = req.body || {}, id = num(b.id, 'โอกาสขาย', 1) || bad('ไม่ได้ระบุโอกาสขาย');
+  await assertOwner(req, id);
+  const r = await (await pool()).request().input('OppID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('UserName', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, has(req.user, ...MANAGERS) ? 1 : 0)
+    .execute('dbo.sp_Crm_ReopenOpp');
+  res.json({ ok: true, stage: r.recordset[0].Stage });
+}));
+
+/* POST /api/pipeline/void   { id, reason }   ยกเลิกดีลที่สร้างผิด (ไม่นับเป็นไม่ได้งาน) : เจ้าของดีลที่ยังเปิด หรือผู้จัดการ  ย้ายไป Crm_OppVoid */
+router.post('/void', wrap(async (req, res) => {
+  const b = req.body || {}, id = num(b.id, 'โอกาสขาย', 1) || bad('ไม่ได้ระบุโอกาสขาย');
+  await assertOwner(req, id);
+  await (await pool()).request().input('OppID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('UserName', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, has(req.user, ...MANAGERS) ? 1 : 0)
+    .execute('dbo.sp_Crm_VoidOpp');
   res.json({ ok: true });
 }));
 

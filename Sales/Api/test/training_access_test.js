@@ -47,7 +47,7 @@ const TEST_NO = 'TTRN-' + Date.now().toString(36).toUpperCase();
     ok(all.classes.some(c => c.cost != null) && sale.classes.every(c => c.cost == null && c.profit == null && c.costTrainer == null && c.breakEven == null), 'ต้นทุน กำไร ค่าวิทยากรของรุ่นไม่ส่งให้ Sale');
     ok(sale.trainers.every(t => t.fee == null), 'ค่าตอบแทนวิทยากรไม่ส่งให้ Sale');
     const me = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
-    const { MY_CUST } = require('../modules/crm/scope');
+    const { MY_CUST } = require('../routes/scope');
     const key = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     const mine = new Set((await p.request().input('Me', sql.NVarChar(100), key(me)).query(`SELECT CustomerNo FROM ${MY_CUST} x`)).recordset.map(x => String(x.CustomerNo).trim()));
     ok(sale.regs.every(g => mine.has(g.cid) || key(g.refer) === key(me)), 'การลงทะเบียนเป็นของลูกค้าตัวเองหรือตัวเองส่งต่อ', sale.regs.map(g => g.cid));
@@ -103,10 +103,15 @@ const TEST_NO = 'TTRN-' + Date.now().toString(36).toUpperCase();
     const paid = (r.body.rows || []).map(x => Object.fromEntries(F.map((f, i) => [f, x[i]]))).find(x => x.InvoiceNo === TEST_NO);
     ok(paid && paid.Status === 'PAID' && paid.TaxInvoiceNo === 'RTEST-1', 'หน้าบัญชี : ใบอบรมเป็นรับชำระแล้ว', paid);
     r = await post('training/pay', { id: reg.RegId, status: '' }, 'ACCOUNT');
+    ok(r.status === 400, 'ล้างใบที่รับเงินแล้วต้องมีเหตุผล', r);
+    r = await post('training/pay', { id: reg.RegId, status: '', reason: 'ทดสอบล้าง' }, 'ACCOUNT');
+    ok(r.status === 400, 'ถอยจากรับเงินแล้วต้องเป็นผู้จัดการ', r);
+    r = await post('training/pay', { id: reg.RegId, status: '', reason: 'ทดสอบล้าง' }, 'SALES_MGR');
     const z = (await p.request().input('Id', sql.Int, reg.RegId).query(`SELECT PayStatus, InvoiceNo, PaidDate FROM dbo.Tr_Registration WHERE RegId = @Id`)).recordset[0];
     ok(r.status === 200 && !z.PayStatus && z.InvoiceNo == null && z.PaidDate == null, 'ยังไม่วางบิล = ล้างข้อมูลบิล', z);
   } catch (e) { fail++; console.log('ERROR', e); }
   finally {
+    if (reg) await p.request().input('Id', sql.NVarChar(30), String(reg.RegId)).query(`DELETE dbo.Tr_EditHist WHERE Tbl = 'BILL' AND RowId = @Id AND ChangedBy LIKE N'ทดสอบอบรม%'`).catch(e => console.log('ลบประวัติไม่ได้', e.message));
     await p.request().query(`DELETE dbo.Ac_CollectLog WHERE CreatedBy LIKE N'ทดสอบอบรม%'`).catch(e => console.log('ลบบันทึกการทวงไม่ได้', e.message));
     if (reg) await p.request().input('Id', sql.Int, reg.RegId).input('St', sql.VarChar(10), reg.PayStatus).input('No', sql.VarChar(30), reg.InvoiceNo)
       .input('IvD', sql.Date, reg.InvoiceDate).input('PD', sql.Date, reg.PaidDate).input('Rc', sql.NVarChar(30), reg.ReceiptNo).input('By', sql.NVarChar(100), reg.BilledBy)

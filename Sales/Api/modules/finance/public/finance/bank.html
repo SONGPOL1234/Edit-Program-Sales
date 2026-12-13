@@ -5,12 +5,13 @@
 <title>กระทบยอดธนาคาร</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>กระทบยอดธนาคาร</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">แดชบอร์ด</a> · <a href="expense.html">ค่าใช้จ่าย</a> · <a href="collect.html#cash">เงินเข้าออก</a></span>
+  <span class="nav"><a href="./">แดชบอร์ด</a> · <a href="expense.html">ค่าใช้จ่าย</a> · <a href="collect.html#cash">เงินเข้าออก</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -19,15 +20,16 @@
   </div></div>
   <div class="kpis" id="tiles"></div>
   <div id="list"></div>
-  <p class="note">เงินเข้าของระบบมาจากรายรับทุกธุรกิจ นำเข้า CSV เป็น วันที่,ยอด,รายการ,เลขอ้างอิง แล้วจับคู่ทีละแถวกับ RV รายจ่าย เจ้าหนี้ หรือรับเงิน เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้</p>
+  <p class="note">เงินเข้าของระบบมาจากรายรับทุกธุรกิจ นำเข้า CSV เป็น วันที่,ยอด,รายการ,เลขอ้างอิง แล้วจับคู่ทีละแถวกับ RV รายจ่าย เจ้าหนี้ หรือรับเงิน แถวที่นำเข้าไปแล้วจะไม่ซ้ำ (เทียบวันที่ ยอด รายการ เลขอ้างอิง) เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
-    <div class="mhead"><h3>บันทึกรายการเดินบัญชี</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mhead"><h3 id="bTitle">บันทึกรายการเดินบัญชี</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
       <div><label>วันที่ *</label><input id="date" type="date"></div>
       <div><label>ยอด *</label><input id="amt" type="number" step="0.01" placeholder="เข้าเป็นบวก ออกเป็นลบ"></div>
       <div class="w2"><label>รายการ *</label><input id="detail" placeholder="เช่น เงินโอนเข้า"></div>
       <div><label>เลขอ้างอิง</label><input id="ref" placeholder="ว่างได้"></div>
       <div><label>หมายเหตุ</label><input id="note"></div>
+      <div class="w4" id="whyBox" hidden><label>เหตุผลที่แก้ *</label><input id="why" maxlength="300"></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกรายการ</button></div>
   </div></div>

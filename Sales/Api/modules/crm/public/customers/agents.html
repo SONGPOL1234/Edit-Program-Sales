@@ -5,19 +5,20 @@
 <title>นายหน้าของลูกค้า</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>นายหน้าของลูกค้า</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">ลูกค้า</a> · <a href="commission.html">ค่าคอม</a></span>
+  <span class="nav"><a href="./">ลูกค้า</a> · <a href="commission.html">ค่าคอม</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
   <div id="list"></div>
   <p class="note">ใบแจ้ง Recall ใช้ความสัมพันธ์ที่ยังไม่สิ้นสุด ผู้ใช้ทั่วไปผูกเป็นนายหน้าไม่ได้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
-    <div class="mhead"><h3>ผูกนายหน้ากับลูกค้าปลายทาง</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mhead"><h3 id="dTitle">ผูกนายหน้ากับลูกค้าปลายทาง</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
       <div class="w2"><label>รหัสนายหน้า *</label><input id="agent" placeholder="นายหน้าหรือฟรีแลนซ์"></div>
       <div class="w2"><label>รหัสลูกค้าปลายทาง *</label><input id="user"></div>

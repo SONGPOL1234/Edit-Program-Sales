@@ -134,7 +134,7 @@ const FROM = day(-700), TO = day(30), RANGE = `from=${FROM}&to=${TO}`;
     const e2 = await addExp(tomorrow, 0);
     ok((await post('account/expense-doc', { id: e2, expCode: code })).status === 400, 'EE ยังออกในโปรแกรมเดิม = ห้าม');
     ok((await sw('EI', 'CALLAB')).status === 400, 'ย้าย EI กลับไม่ได้เมื่อยังมีเอกสารใช้งาน');
-    await post('account/expense-void', { id: e1 });
+    await post('account/expense-void', { id: e1, reason: 'ทดสอบย้ายกลับ' }, 'SALES_MGR');   // ออกเลขแล้ว ยกเลิกได้เฉพาะผู้จัดการ
     ok((await sw('EI', 'CALLAB')).status === 200, 'ยกเลิกรายจ่ายแล้วย้าย EI กลับได้');
 
     console.log('50 ทวิ ออกจากระบบนี้');
@@ -176,6 +176,7 @@ const FROM = day(-700), TO = day(30), RANGE = `from=${FROM}&to=${TO}`;
     await p.request().query(`
       UPDATE dbo.Ac_DocSeries SET Issuer = 'CALLAB', OnFrom = NULL WHERE Issuer = 'SALES';
       DELETE dbo.Ac_WHCert WHERE WHCertId IN (${ids(made.wh)});
+      DELETE dbo.Ac_EditHist WHERE Tbl = 'EXPENSE' AND RowId IN (${ids(made.exp)});
       DELETE dbo.Ac_Expense WHERE ExpenseId IN (${ids(made.exp)});
       DELETE dbo.Ac_DocSeriesHist WHERE Note = N'ทดสอบย้ายผู้ออก';`);
   }

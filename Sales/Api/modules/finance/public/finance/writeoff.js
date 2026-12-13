@@ -30,7 +30,8 @@ const lv = ListView($("list"), {
       const mine = window.AUTH && x.by && AUTH.name === x.by;
       return x.status === "P"
         ? `${mgr && !mine ? `<button class="btn sm primary" data-act="ok" data-id="${x.id}">อนุมัติ</button> ` : ""}<button class="btn sm danger" data-act="x" data-id="${x.id}">ยกเลิก</button>`
-        : x.status === "A" ? `<button class="btn sm danger" data-act="x" data-id="${x.id}">ถอนการอนุมัติ</button>` : "";
+        : x.status === "A" && mgr ? `<button class="btn sm danger" data-act="x" data-id="${x.id}">ถอนการอนุมัติ</button>`
+        : x.status === "X" && x.cancelReason ? `<span class="note">${esc(x.cancelledBy || "")} : ${esc(x.cancelReason)}</span>` : "";
     } }],
   title: "คำขอตัดหนี้สูญ", unit: "คำขอ", sum: "amount", csvName: "Write_Off", empty: "ยังไม่มีคำขอ", sort: { k: "date", desc: true },
   actions: [{ t: "+ เสนอตัดหนี้", cls: "primary", on: () => { $("reason").value = ""; dlg.open(); } }],
@@ -51,9 +52,11 @@ $("list").addEventListener("click", async e => {
   const b = e.target.closest("button[data-id]");
   if (!b) return;
   const approve = b.dataset.act === "ok";
-  if (!confirm(approve ? "อนุมัติคำขอนี้? ยอดจะถูกนับใน KPI account" : "ยกเลิกคำขอนี้?")) return;
+  let reason = "";
+  if (approve) { if (!confirm("อนุมัติคำขอนี้? ยอดจะถูกนับใน KPI account")) return; }
+  else { reason = prompt("ยกเลิก / ถอนคำขอนี้\nเหตุผล (จำเป็น)", ""); if (reason === null) return; }
   try {
-    await api(approve ? "/api/account/writeoff-approve" : "/api/account/writeoff-cancel", { id: +b.dataset.id });
+    await api(approve ? "/api/account/writeoff-approve" : "/api/account/writeoff-cancel", { id: +b.dataset.id, reason: reason.trim() });
     await load();
   } catch (err) { alert(err.message); }
 });

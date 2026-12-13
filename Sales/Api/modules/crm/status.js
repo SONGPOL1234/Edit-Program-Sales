@@ -4,7 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK } = require('./scope');
+const { scopeOf, MY_CUST, SK } = require('../../routes/scope');
 
 const router = express.Router();
 

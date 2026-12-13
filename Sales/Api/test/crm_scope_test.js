@@ -90,7 +90,7 @@ const key = s =>String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     const rc = (await p.request().input('Me', K).query(`
       SET NOCOUNT ON;
       SELECT t.RecallID, t.RecallStatus, e.CustomerID, e.SaleName,
-             Mine = CASE WHEN EXISTS (SELECT 1 FROM ${require('../modules/crm/scope').MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
+             Mine = CASE WHEN EXISTS (SELECT 1 FROM ${require('../routes/scope').MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
                            OR REPLACE(REPLACE(LOWER(e.SaleName), N' ', N''), N'.', N'') = @Me THEN 1 ELSE 0 END
       FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
       WHERE t.RecallStatus NOT IN ('RECEIVED', 'CANCELLED')`)).recordset;

@@ -29,6 +29,7 @@ async function cleanup(p) {
     WHERE c.name = 'ClassNo' AND o.type = 'U' AND o.name <> 'Tr_Class'`)).recordset.map(r => r.t);
   for (const no of cls) {
     for (const tb of tabs) await p.request().input('N', sql.VarChar(20), no).query(`DELETE ${tb} WHERE ClassNo = @N`);
+    await p.request().input('N', sql.VarChar(20), no).query("IF OBJECT_ID('dbo.Tr_EditHist') IS NOT NULL DELETE dbo.Tr_EditHist WHERE Tbl IN ('CLASS', 'COST') AND RowId = @N");
     await p.request().input('N', sql.VarChar(20), no).query('DELETE dbo.Tr_Class WHERE ClassNo = @N');
   }
   await p.request().input('C', sql.VarChar(20), CODE).query(`

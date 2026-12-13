@@ -2,42 +2,64 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ออกพบลูกค้า</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <style>
 .hit{display:block;padding:10px 12px;border-bottom:1px solid var(--line-soft);text-decoration:none;color:inherit}
 .hit b{display:block}
 .stack{display:flex;flex-direction:column;gap:10px}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);font-size:var(--fs-sm);text-decoration:none;color:inherit}
+.chip:hover{background:var(--hover)}
+.fu{padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:var(--fs-sm)}
+.fu:last-child{border-bottom:0}
+@media (max-width:640px){
+  header{position:sticky;top:0;z-index:5;background:var(--bg)}
+  .form .w2,.form .w4{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
 <header>
   <h1>ออกพบลูกค้า</h1>
-  <span class="nav"><a href="../home/">เมนู</a> · <a href="../my-work/">งานของฉัน</a></span>
+  <span class="nav"><a href="../my-work/">งานของฉัน</a> · <a href="../insights/">ช่วยตัดสินใจ</a></span>
   <span class="asof" id="asof"></span>
 </header>
 <main class="stack">
   <div class="panel">
-    <label>ค้นหาลูกค้า</label>
-    <input id="q" type="search" placeholder="รหัส ชื่อ หรือเบอร์" autocomplete="off">
+    <label for="q">ค้นหาลูกค้า</label>
+    <input id="q" type="search" placeholder="รหัส ชื่อ หรือเบอร์" autocomplete="off" enterkeyhint="search">
     <div id="hits"></div>
   </div>
   <section id="one" hidden>
     <div class="kpis" id="kpis"></div>
     <div class="panel" id="info"></div>
     <div class="panel">
+      <h2>ทางลัด</h2>
+      <div class="quick" id="quick"></div>
+    </div>
+    <div class="panel">
+      <h2>ใบเปิด</h2>
+      <div id="qlist" class="note">—</div>
+    </div>
+    <div class="panel">
       <h2>บันทึกการติดตาม</h2>
       <div class="form">
-        <div class="w2"><label>ใบเสนอราคา</label><select id="no"></select></div>
-        <div><label>วันที่</label><input type="date" id="date"></div>
-        <div><label>ช่องทาง</label><select id="ch"><option value="VISIT">เข้าพบ</option><option value="PHONE">โทร</option><option value="LINE">LINE</option><option value="EMAIL">อีเมล</option><option value="OTHER">อื่น</option></select></div>
-        <div class="w2"><label>ผล</label><select id="res"><option value="CONSIDER">กำลังพิจารณา</option><option value="BUDGET_WAIT">รองบ</option><option value="PO_SOON">จะส่ง PO</option><option value="REVISE">ขอแก้ใบ</option><option value="NO_ANSWER">ติดต่อไม่ได้</option><option value="PO_RECEIVED">ได้ PO</option><option value="LOST">ไม่ได้งาน</option></select></div>
-        <div class="w2"><label>วันนัดถัดไป</label><input type="date" id="next"></div>
-        <div class="w4"><label>บันทึก</label><input id="note" placeholder="สรุปสิ่งที่คุย"></div>
-        <div class="w4"><button class="btn primary" id="save">บันทึก</button> <span class="err" id="err"></span></div>
+        <div class="w2"><label for="no">ใบเสนอราคา</label><select id="no"></select></div>
+        <div><label for="date">วันที่</label><input type="date" id="date"></div>
+        <div><label for="ch">ช่องทาง</label><select id="ch"><option value="VISIT">เข้าพบ</option><option value="PHONE">โทร</option><option value="LINE">LINE</option><option value="EMAIL">อีเมล</option><option value="OTHER">อื่น</option></select></div>
+        <div class="w2"><label for="res">ผล</label><select id="res"><option value="CONSIDER">กำลังพิจารณา</option><option value="BUDGET_WAIT">รองบ</option><option value="PO_SOON">จะส่ง PO</option><option value="REVISE">ขอแก้ใบ</option><option value="NO_ANSWER">ติดต่อไม่ได้</option><option value="PO_RECEIVED">ได้ PO</option><option value="LOST">ไม่ได้งาน</option></select></div>
+        <div class="w2"><label for="next">วันนัดถัดไป</label><input type="date" id="next"></div>
+        <div class="w4"><label for="note">บันทึก</label><input id="note" placeholder="สรุปสิ่งที่คุย"></div>
+        <div class="w4"><button class="btn primary" id="save" type="button">บันทึก</button> <span class="err" id="err"></span></div>
       </div>
+    </div>
+    <div class="panel">
+      <h2>ติดตามล่าสุด</h2>
+      <div id="fulog"></div>
     </div>
   </section>
 </main>
@@ -65,12 +87,57 @@ function openCid(cid) {
       ["เกินกำหนด", money(c.overAr)],
       ["Recall เลยกำหนด", String(c.late || 0)]
     ].map(function (p) { return "<div class=\"kpi\"><div class=\"l\">" + p[0] + "</div><div class=\"v\">" + esc(p[1]) + "</div></div>"; }).join("");
-    var contacts = (x.b.contacts || []).slice(0, 4).map(function (p) { return esc(p.name) + (p.phone ? " " + esc(p.phone) : ""); }).join("<br>");
-    document.getElementById("info").innerHTML = "<h2>" + esc(c.cid) + " " + esc(c.name) + "</h2><p>" + esc(c.phone || "") + (c.email ? " · " + esc(c.email) : "") + "</p><p class=\"note\">Sale " + esc(c.saleG1 || "-") + "</p>" + (contacts ? "<p>" + contacts + "</p>" : "");
+    var contacts = (x.b.contacts || []).slice(0, 4).map(function (p) {
+      var line = esc(p.name) + (p.phone ? " " + esc(p.phone) : "");
+      if (p.phone) line += " <a class=\"chip\" href=\"tel:" + esc(p.phone) + "\">โทร</a>";
+      return line;
+    }).join("<br>");
+    document.getElementById("info").innerHTML = "<h2>" + esc(c.cid) + " " + esc(c.name) + "</h2>"
+      + "<p>" + (c.phone ? "<a href=\"tel:" + esc(c.phone) + "\">" + esc(c.phone) + "</a>" : "")
+      + (c.email ? " · <a href=\"mailto:" + esc(c.email) + "\">" + esc(c.email) + "</a>" : "") + "</p>"
+      + "<p class=\"note\">Sale " + esc(c.saleG1 || "-") + "</p>" + (contacts ? "<p>" + contacts + "</p>" : "");
     var quotes = x.b.quotes || [];
-    document.getElementById("no").innerHTML = quotes.map(function (q) { return "<option value=\"" + esc(q.no) + "\">" + esc(q.no) + " · " + esc(q.st) + "</option>"; }).join("") || "<option value=\"\">ไม่มีใบเสนอราคา</option>";
+    document.getElementById("no").innerHTML = quotes.map(function (q) {
+      return "<option value=\"" + esc(q.no) + "\">" + esc(q.no) + " · " + esc(q.st) + (q.amount != null ? " · " + money(q.amount) : "") + "</option>";
+    }).join("") || "<option value=\"\">ไม่มีใบเสนอราคา</option>";
+    document.getElementById("qlist").innerHTML = quotes.length
+      ? quotes.slice(0, 8).map(function (q) {
+          return "<div class=\"fu\"><a href=\"../quotation-calibration/#qn=" + encodeURIComponent(q.no) + "\"><b>" + esc(q.no) + "</b></a>"
+            + " · " + esc(q.st) + (q.amount != null ? " · " + money(q.amount) : "") + "</div>";
+        }).join("")
+      : "ไม่มีใบเปิด";
+    document.getElementById("quick").innerHTML = [
+      "<a class=\"chip\" href=\"../quotation-calibration/#new\">เขียนใบใหม่</a>",
+      "<a class=\"chip\" href=\"../customers/#cid=" + encodeURIComponent(c.cid) + "\">โปรไฟล์ลูกค้า</a>",
+      "<a class=\"chip\" href=\"../insights/\">ช่วยตัดสินใจ</a>",
+      c.phone ? "<a class=\"chip\" href=\"tel:" + esc(c.phone) + "\">โทรหาลูกค้า</a>" : "",
+      c.email ? "<a class=\"chip\" href=\"mailto:" + esc(c.email) + "\">อีเมล</a>" : "",
+      "<button type=\"button\" class=\"chip\" id=\"bPortal\">สร้างลิงก์พอร์ทัล</button>"
+    ].filter(Boolean).join("");
+    var bp = document.getElementById("bPortal");
+    if (bp) bp.onclick = function () {
+      var no = document.getElementById("no").value;
+      if (!no) { document.getElementById("err").textContent = "เลือกใบก่อนสร้างลิงก์"; return; }
+      fetch("/api/crm/portal-link", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qn: no, purpose: "QUOTE", days: 14, notify: true })
+      }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (y) {
+        document.getElementById("err").textContent = y.ok ? ("ลิงก์: " + (y.b.href || "")) : ((y.b && y.b.error) || "สร้างไม่ได้");
+        if (y.ok && y.b.href && navigator.clipboard) {
+          var abs = y.b.href.indexOf("http") === 0 ? y.b.href : location.origin + y.b.href;
+          navigator.clipboard.writeText(abs).catch(function () {});
+        }
+      });
+    };
     document.getElementById("date").value = new Date().toISOString().slice(0, 10);
     document.getElementById("err").textContent = "";
+    var fus = (x.b.followups || x.b.follow || []).slice(0, 8);
+    document.getElementById("fulog").innerHTML = fus.length
+      ? fus.map(function (f) {
+          return "<div class=\"fu\"><b>" + esc(f.date || f.at || "") + "</b> · " + esc(f.ch || f.channel || "")
+            + " · " + esc(f.res || f.result || "") + "<div class=\"note\">" + esc(f.note || "") + "</div></div>";
+        }).join("")
+      : "<p class=\"note\">ยังไม่มีบันทึกติดตามในโปรไฟล์นี้</p>";
   });
 }
 document.getElementById("q").addEventListener("input", showHits);
@@ -87,7 +154,11 @@ document.getElementById("save").onclick = function () {
     })
   }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (x) {
     document.getElementById("err").textContent = x.ok ? "บันทึกแล้ว" : ((x.b && x.b.error) || "บันทึกไม่ได้");
-    if (x.ok) document.getElementById("note").value = "";
+    if (x.ok) {
+      document.getElementById("note").value = "";
+      var cid = new URLSearchParams(location.hash.slice(1)).get("c");
+      if (cid) openCid(cid);
+    }
   });
 };
 authReady.then(function () {

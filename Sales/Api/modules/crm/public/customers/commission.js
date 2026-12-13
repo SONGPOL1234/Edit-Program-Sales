@@ -9,12 +9,22 @@ async function api(path, body) {
   return j;
 }
 function actions(x) {
-  if (x.status === "PENDING") return `<button class="btn sm ok" data-id="${x.id}" data-s="APPROVED">อนุมัติ</button> <button class="btn sm danger" data-id="${x.id}" data-s="CANCELLED">ยกเลิก</button>`;
+  if (x.status === "PENDING") return `<button class="btn sm" data-edit="${x.id}">แก้</button> <button class="btn sm ok" data-id="${x.id}" data-s="APPROVED">อนุมัติ</button> <button class="btn sm danger" data-id="${x.id}" data-s="CANCELLED">ยกเลิก</button>`;
   if (x.status === "APPROVED") return `<button class="btn sm" data-id="${x.id}" data-s="PAID">จ่ายแล้ว</button>`;
   return "";
 }
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 const dlg = ListView.dialog("dlg");
+let ROWS = [], editId = null;
+/* x = แก้รายการที่ยังรออนุมัติ (เปลี่ยนตัวแทน / ลูกค้าไม่ได้ ให้ยกเลิกแล้วบันทึกใหม่) */
+function openDlg(x) {
+  editId = x ? x.id : null;
+  $("dTitle").textContent = x ? "แก้ค่าคอม (รออนุมัติ)" : "บันทึกค่าคอมตัวแทน";
+  const v = x ? { agent: x.agentNo, user: x.userNo, doc: x.doc, date: x.date, base: x.base, pct: x.pct, wht: x.wht == null ? "" : x.wht } : {};
+  ["agent", "user", "doc", "date", "base", "pct", "wht"].forEach(k => { $(k).value = v[k] == null ? "" : v[k]; });
+  $("agent").disabled = $("user").disabled = !!x;
+  dlg.open();
+}
 const lv = ListView($("list"), {
   search: { ph: "ตัวแทน ลูกค้า เลขเอกสาร", keys: ["agent", "agentNo", "user", "userNo", "doc"] },
   selects: [{ k: "agent", label: "ตัวแทน", all: "ทุกคน" }, { k: "agentType", label: "ประเภท", all: "ทุกประเภท" }],
@@ -35,20 +45,22 @@ const lv = ListView($("list"), {
     { t: "", csv: false, sort: false, html: actions },
   ],
   title: "ค่าคอมตัวแทน", unit: "รายการ", sum: "amount", csvName: "Commission", empty: "ยังไม่มีค่าคอม", sort: { k: "date", desc: true },
-  actions: [{ t: "+ บันทึกค่าคอม", cls: "primary", on: () => { ["agent", "user", "doc", "date", "base", "pct", "wht"].forEach(k => { $(k).value = ""; }); dlg.open(); } }],
+  actions: [{ t: "+ บันทึกค่าคอม", cls: "primary", on: () => openDlg(null) }],
 });
 async function load() {
   const d = await api("commission");
   $("asof").textContent = d.rows.filter(x => x.status === "PENDING").length + " รายการรออนุมัติ";
-  lv.set(d.rows);
+  ROWS = d.rows; lv.set(d.rows);
 }
 $("bSave").onclick = async () => {
   try {
-    await api("commission", { agentNo: $("agent").value.trim(), userNo: $("user").value.trim(), doc: $("doc").value.trim(), date: $("date").value, base: $("base").value, pct: $("pct").value, wht: $("wht").value });
+    await api("commission", { id: editId, agentNo: $("agent").value.trim(), userNo: $("user").value.trim(), doc: $("doc").value.trim(), date: $("date").value, base: $("base").value, pct: $("pct").value, wht: $("wht").value });
     dlg.close(); await load();
   } catch (e) { dlg.err(e.message); }
 };
 $("list").addEventListener("click", async e => {
+  const ed = e.target.closest("button[data-edit]");
+  if (ed) { const x = ROWS.find(r => r.id === +ed.dataset.edit); if (x) openDlg(x); return; }
   const b = e.target.closest("button[data-s]");
   if (!b) return;
   try { await api("commission-status", { id: +b.dataset.id, status: b.dataset.s }); await load(); } catch (err) { alert(err.message); }

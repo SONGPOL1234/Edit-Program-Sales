@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
+const { inTran } = require('../../routes/util');
+const { lockVersion, versionOf } = require('./quoteEditor');
 
 const FILES_DIR = path.resolve(process.env.FILES_DIR || path.join(__dirname, '..', '..', 'storage'));
 const FILE_KINDS = ['PO', 'CN'];
@@ -17,7 +19,7 @@ function sniff(buf) {
 const cleanName = v => String(v || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '').trim().slice(0, 200);
 
 function mount(router, ctx) {
-  const { wrap, sql, pool, userOf, bad, qn, num, assertQuote, d10, DB2UI } = ctx;
+  const { wrap, sql, pool, userOf, bad, qn, num, str, assertQuote, d10, DB2UI, isMgr } = ctx;
 
   router.post('/file', express.raw({ type: () => true, limit: MAX_FILE }), wrap(async (req, res) => {
     const no = qn(req.query.no);
@@ -34,12 +36,16 @@ function mount(router, ctx) {
     await fs.promises.mkdir(path.dirname(abs), { recursive: true });
     await fs.promises.writeFile(abs, buf, { flag: 'wx' });
     try {
-      const r = await (await pool()).request()
-        .input('QNNo', sql.NVarChar(30), no).input('Kind', sql.VarChar(4), kind).input('FileName', sql.NVarChar(200), name)
-        .input('StoredPath', sql.NVarChar(400), rel).input('ContentType', sql.VarChar(50), t[0]).input('SizeBytes', sql.Int, buf.length)
-        .input('UserName', sql.NVarChar(100), userOf(req))
-        .execute('dbo.sp_Qt_AddFile');
-      res.json({ ok: true, id: r.recordset[0].FileID, name, size: buf.length, type: t[0] });
+      const result = await inTran(async tx => {
+        if (req.query.version) await lockVersion(tx, no, req.query.version);
+        const r = await tx.request()
+          .input('QNNo', sql.NVarChar(30), no).input('Kind', sql.VarChar(4), kind).input('FileName', sql.NVarChar(200), name)
+          .input('StoredPath', sql.NVarChar(400), rel).input('ContentType', sql.VarChar(50), t[0]).input('SizeBytes', sql.Int, buf.length)
+          .input('UserName', sql.NVarChar(100), userOf(req))
+          .execute('dbo.sp_Qt_AddFile');
+        return { id: r.recordset[0].FileID, version: await versionOf(tx, no) };
+      });
+      res.json({ ok: true, ...result, name, size: buf.length, type: t[0] });
     } catch (e) {
       await fs.promises.unlink(abs).catch(() => {});
       throw e;
@@ -51,7 +57,23 @@ function mount(router, ctx) {
     const r = await (await pool()).request().input('No', sql.NVarChar(30), qn(req.query.no)).query(`
       SELECT FileID, Kind, FileName, ContentType, SizeBytes, UploadedBy, At = CONVERT(CHAR(16), UploadedAt, 120)
       FROM dbo.Qt_QuotationFile WHERE QNNo = @No ORDER BY FileID DESC`);
-    res.json(r.recordset.map(f => ({ id: f.FileID, kind: f.Kind, name: f.FileName, type: f.ContentType, size: f.SizeBytes, by: f.UploadedBy || '', at: f.At })));
+    const me = userOf(req), mgr = isMgr(req);
+    res.json(r.recordset.map(f => ({ id: f.FileID, kind: f.Kind, name: f.FileName, type: f.ContentType, size: f.SizeBytes, by: f.UploadedBy || '', at: f.At,
+      canRemove: mgr || (f.UploadedBy || '') === me })));
+  }));
+
+  /* POST /api/quotation/file-remove   { id, reason }   เอาไฟล์ที่แนบผิดออก : ย้ายไป Qt_QuotationFileRemoved (ไฟล์บนเครื่อง server ยังเก็บไว้)
+     ผู้แนบหรือผู้จัดการ  ใบที่ได้ PO แล้วต้องเหลือไฟล์ PO อย่างน้อยหนึ่งไฟล์ */
+  router.post('/file-remove', wrap(async (req, res) => {
+    const b = req.body || {}, id = Number(b.id);
+    if (!Number.isInteger(id) || id <= 0) bad('ไม่พบไฟล์');
+    const f = (await (await pool()).request().input('Id', sql.Int, id).query('SELECT QNNo FROM dbo.Qt_QuotationFile WHERE FileID = @Id')).recordset[0];
+    if (!f) bad('ไม่พบไฟล์ (อาจถูกเอาออกไปแล้ว)');
+    await assertQuote(req, f.QNNo);
+    const r = await (await pool()).request().input('FileID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+      .input('User', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, isMgr(req) ? 1 : 0)
+      .execute('dbo.sp_Qt_RemoveFile');
+    res.json({ ok: true, no: r.recordset[0].QNNo, kind: r.recordset[0].Kind });
   }));
 
   router.get('/file', wrap(async (req, res) => {

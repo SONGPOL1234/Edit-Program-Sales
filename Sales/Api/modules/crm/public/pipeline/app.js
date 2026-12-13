@@ -9,6 +9,7 @@ const fmtD = s => window.fmtDate(s);
 const SRC = { REFERRAL: "แนะนำต่อ", WEB: "เว็บไซต์", PHONE: "โทรเข้า", EMAIL: "อีเมล", EXHIBITION: "งานแสดงสินค้า", RECALL: "Recall", EXISTING: "ลูกค้าเดิม", AGENT: "นายหน้า", OTHER: "อื่น ๆ" };
 const HINT = { WON: "ใบได้ PO แล้ว ย้ายเป็นได้งาน", LOST: "ใบไม่ได้งานแล้ว", OVERDUE: "เลยวันที่คาดว่าจะปิด" };
 const me = await window.authReady;
+const MGR = window.AUTH.can("SALES_MGR", "GM", "MD");
 const LV = window.ListView, dlg = LV.dialog("dlgE");
 let quick = "";
 async function api(path, body) {
@@ -94,6 +95,8 @@ function edit(r) {
   if (!D.seeAll) { $("fOwnerIn").value = r ? r.owner : D.me; $("fOwnerIn").disabled = true; }
   $("bSave").disabled = !!locked;
   $("moveBox").hidden = !(r && !r.closed);
+  $("bReopen").hidden = !(r && r.closed && MGR);
+  $("bVoid").hidden = !(r && r.stage !== "WON" && (!r.closed || MGR));
   const toCus = r && !r.closed && !r.cid && r.prospect;
   $("bToCus").hidden = !toCus;
   if (toCus) $("bToCus").href = "../customers/master.html#new&opp=" + r.id + "&name=" + encodeURIComponent(r.prospect)
@@ -128,6 +131,16 @@ $("bMove").onclick = async () => {
     await load();
     edit(D.rows.find(x => x.id === id) || null);
   } catch (e) { dlg.err(e.message); }
+};
+$("bReopen").onclick = async () => {
+  const why = prompt("เปิดดีล \"" + sel.title + "\" ใหม่\nเหตุผล (จำเป็น)", ""); if (why === null) return;
+  try { const id = sel.id; await api("reopen", { id, reason: why.trim() }); await load(); edit(D.rows.find(x => x.id === id) || null); }
+  catch (e) { dlg.err(e.message); }
+};
+$("bVoid").onclick = async () => {
+  const why = prompt("ยกเลิกดีล \"" + sel.title + "\" (สร้างผิด ไม่นับเป็นไม่ได้งาน)\nเหตุผล (จำเป็น)", ""); if (why === null) return;
+  try { await api("void", { id: sel.id, reason: why.trim() }); sel = null; dlg.close(); await load(); }
+  catch (e) { dlg.err(e.message); }
 };
 $("q").addEventListener("input", draw);
 $("fOwner").onchange = draw;

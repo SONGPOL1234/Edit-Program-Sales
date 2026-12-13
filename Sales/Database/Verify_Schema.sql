@@ -68,5 +68,44 @@ IF NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.sp
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Tr_OpenClass')) NOT LIKE N'%50136%'
     THROW 50919, N'หลักสูตรยังเลิกใช้ไม่ได้ : รัน Training/Training_Management.sql', 1;
 
+IF OBJECT_ID(N'dbo.sp_Qt_AssertEdit') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_AssertTransition') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_VoidFollowUp') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Qt_RemoveFile') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_WithdrawQuoteApproval') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_AssertLineTransition') IS NULL
+    THROW 50920, N'ยังไม่มีกติกาแก้ใบเสนอราคา : รัน Quotation_Lock.sql', 1;
+IF OBJECT_ID(N'dbo.sp_Crm_EditActivity') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_VoidCsat') IS NULL OR OBJECT_ID(N'dbo.sp_Crm_VoidOpp') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Cus_UpdateContract') IS NULL OR OBJECT_ID(N'dbo.sp_Rc_VoidContactLog') IS NULL
+    THROW 50921, N'ยังไม่มีการแก้ / ยกเลิกข้อมูล CRM : รัน Crm_Edit.sql', 1;
+IF OBJECT_ID(N'dbo.Ac_EditHist') IS NULL OR OBJECT_ID(N'dbo.sp_Ac_EditCashIn') IS NULL OR OBJECT_ID(N'dbo.sp_Ac_EditExpense') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Ac_EditBankLine') IS NULL OR OBJECT_ID(N'dbo.sp_Ac_VoidCollectLog') IS NULL OR COL_LENGTH('dbo.St_WriteOff', 'CancelReason') IS NULL
+    THROW 50922, N'ยังไม่มีการแก้ / ยกเลิกรายการบัญชี : รัน Account_Edit.sql', 1;
+
+IF OBJECT_ID(N'dbo.Tr_EditHist') IS NULL OR OBJECT_ID(N'dbo.sp_Tr_EditReg') IS NULL OR OBJECT_ID(N'dbo.sp_Tr_RejectDiscount') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Tr_AssertTrainerFree') IS NULL OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Tr_SetBilling')) NOT LIKE N'%51503%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_Receipt')) NOT LIKE N'%fn_Tr_InvKey%'
+    THROW 50923, N'ยังไม่มีการแก้ / ยกเลิกงานอบรม หรือ Finance_Books.sql ทับ v_Ac_Receipt : รัน Training_Edit.sql', 1;
+
+IF OBJECT_ID(N'dbo.Qt_RepairEditHist') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_CancelRepairSend') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_SaveRepairSetting') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Qt_SetRepairPhoto') IS NULL OR COL_LENGTH('dbo.Qt_RepairStage', 'StorageCharge') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Qt_DeleteDraft')) NOT LIKE N'%51601%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Qt_RepairJob')) NOT LIKE N'%StorageCharge%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Pd_SupplierScore')) NOT LIKE N'%s.Status <> ''CANCEL''%'
+    THROW 50924, N'ยังไม่มีการแก้ / ยกเลิกงานซ่อม หรือไฟล์ก่อนหน้าทับ (Quotation_Calibration / Repair_Counter / Procurement_Rules) : รัน Repair_Edit.sql', 1;
+
+IF OBJECT_ID(N'dbo.Pd_EditHist') IS NULL OR COL_LENGTH('dbo.Pd_PoPayLog', 'CashAmt') IS NULL OR OBJECT_ID(N'dbo.fn_Pd_ReceiptNet') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Pd_EditReceipt') IS NULL OR OBJECT_ID(N'dbo.sp_Pd_RecallPO') IS NULL OR OBJECT_ID(N'dbo.sp_Pd_ReopenPO') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Pd_DeleteDraftPO') IS NULL OR OBJECT_ID(N'dbo.sp_Pd_DeleteExpenseLine') IS NULL OR OBJECT_ID(N'dbo.sp_Pd_DeleteSupplierPrice') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Pd_PayReceipt')) NOT LIKE N'%CashAmt%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Pd_ReceivePO')) NOT LIKE N'%sp_Ac_AssertOpen%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Pd_SaveSupplier')) NOT LIKE N'%51720%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_CashOut')) NOT LIKE N'%Pd_PoPayLog%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Ac_VatMonth')) NOT LIKE N'%POCN%'
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.v_Pd_Payable')) NOT LIKE N'%PaidAmt = CAST%'
+    THROW 50925, N'ยังไม่มีการแก้ / ยกเลิกงานจัดซื้อ หรือไฟล์ก่อนหน้าทับ (Procurement_Workflow / Procurement_Rules / Account_Bridge) : รัน Procurement_Edit.sql', 1;
+
+IF OBJECT_ID(N'dbo.Kpi_OnSiteJob') IS NULL OR OBJECT_ID(N'dbo.Kpi_HrMonth') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_SaveHrMonth') IS NULL OR OBJECT_ID(N'dbo.Kpi_RoadMap') IS NULL OR OBJECT_ID(N'dbo.Kpi_SalesCalHist') IS NULL
+   OR OBJECT_ID(N'dbo.sp_Kpi_SalesCal') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_SalesCalActual') IS NULL
+   OR COL_LENGTH(N'dbo.St_CertDelivery', N'SalesCaused') IS NULL OR COL_LENGTH(N'dbo.Kpi_Complaint', N'JobValue') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Actual')) NOT LIKE N'%sp_Kpi_SalesCalActual%'
+    THROW 50926, N'ยังไม่มี KPI เซลล์สอบเทียบ หรือ Sales_KPI.sql / Kpi_Rules.sql ทับจุดต่อ : รัน Kpi_SalesCal.sql', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

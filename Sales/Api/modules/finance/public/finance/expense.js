@@ -16,7 +16,18 @@ const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 const thisMonth = new Date().toISOString().slice(0, 7);
 const dlg = ListView.dialog("dlg"), dDoc = ListView.dialog("dDoc");
 /* ขั้น D : ผู้ออก EI / EE / WH (หน้า ผู้ออกเอกสาร)  ออกเลขได้เมื่อชนิดนั้นตั้งให้ระบบนี้ออก */
-let issuer = {}, codes = null, docRow = null;
+let issuer = {}, codes = null, docRow = null, editRow = null;
+/* x = รายการเดิม (แก้) ว่าง = บันทึกใหม่ */
+function openForm(x) {
+  editRow = x || null;
+  $("eTitle").textContent = x ? "แก้รายจ่าย" : "บันทึกรายจ่าย";
+  $("bSave").textContent = x ? "บันทึกการแก้ไข" : "บันทึกรายจ่าย";
+  $("whyBox").hidden = $("eHint").hidden = !x; $("why").value = "";
+  $("date").value = x ? x.date : new Date().toISOString().slice(0, 10);
+  [["payee", "payee"], ["title", "title"], ["qn", "qn"], ["cls", "classNo"], ["note", "note"], ["cat", "category"]].forEach(([k, f]) => { $(k).value = x ? x[f] || "" : ""; });
+  $("amt").value = x ? x.amount : 0; $("vat").value = x ? x.vat : 0;
+  dlg.open();
+}
 const docKind = x => (+x.vat || 0) > 0 ? "EI" : "EE";
 const canDoc = x => x.src === "BOOK" && x.status === "A" && !x.no && issuer[docKind(x)] === "SALES";
 const lv = ListView($("list"), {
@@ -43,10 +54,11 @@ const lv = ListView($("list"), {
       const ap = x.status === "P" && mgr ? `<button class="btn sm" data-ap="${x.id}">อนุมัติ</button> ` : "";
       const doc = canDoc(x) ? `<button class="btn sm" data-doc="${x.id}">ออกเลข ${docKind(x)}</button> ` : "";
       const wh = issuer.WH === "SALES" && x.status === "A" ? `<a class="btn sm" href="wht.html?${new URLSearchParams({ new: 1, srcKind: "EXP", srcRef: x.id, payee: x.payee || "", base: Math.round(((+x.amount || 0) - (+x.vat || 0)) * 100) / 100, date: x.date || "" })}">50 ทวิ</a> ` : "";
-      return ap + doc + wh + `<button class="btn sm danger" data-id="${x.id}">ยกเลิก</button>`;
+      const ed = x.canEdit ? `<button class="btn sm" data-edit="${x.id}">แก้</button> ` : "";
+      return ap + doc + wh + ed + (x.canVoid ? `<button class="btn sm danger" data-id="${x.id}">ยกเลิก</button>` : "");
     } }],
   title: "รายจ่าย", unit: "รายการ", sum: "amount", csvName: "Expenses", empty: "ยังไม่มีรายจ่าย", sort: { k: "date", desc: true },
-  actions: [{ t: "+ บันทึกรายจ่าย", cls: "primary", on: () => { $("date").value = new Date().toISOString().slice(0, 10); ["payee", "title", "qn", "cls", "note", "cat"].forEach(k => { $(k).value = ""; }); $("amt").value = 0; $("vat").value = 0; dlg.open(); } }],
+  actions: [{ t: "+ บันทึกรายจ่าย", cls: "primary", on: () => openForm(null) }],
 });
 const jobs = ListView($("jobList"), {
   cols: [{ k: "job", t: "งาน", type: "key" }, { k: "n", t: "จำนวนรายการ", type: "num" }, { k: "amount", t: "ยอด", type: "money" }],
@@ -61,7 +73,8 @@ async function load() {
   lv.set(d.rows); jobs.set(d.jobs);
 }
 $("bSave").onclick = async () => {
-  try { await api("/api/account/expense", { date: $("date").value, payee: $("payee").value, title: $("title").value, amount: +$("amt").value || 0, vat: +$("vat").value || 0, category: $("cat").value, qn: $("qn").value, classNo: $("cls").value, note: $("note").value }); dlg.close(); await load(); }
+  if (editRow && !$("why").value.trim()) { dlg.err("กรุณาใส่เหตุผลที่แก้"); return; }
+  try { await api("/api/account/expense", { id: editRow ? editRow.id : undefined, reason: $("why").value, date: $("date").value, payee: $("payee").value, title: $("title").value, amount: +$("amt").value || 0, vat: +$("vat").value || 0, category: $("cat").value, qn: $("qn").value, classNo: $("cls").value, note: $("note").value }); dlg.close(); await load(); }
   catch (e) { dlg.err(e.message); }
 };
 $("xSave").onclick = async () => {
@@ -89,9 +102,12 @@ $("list").addEventListener("click", async e => {
     catch (err) { alert(err.message); }
     return;
   }
+  const ed = e.target.closest("button[data-edit]");
+  if (ed) { openForm(lv.shown().find(r => r.src === "BOOK" && r.id === +ed.dataset.edit)); return; }
   const b = e.target.closest("button[data-id]");
-  if (!b || !confirm("ยกเลิกรายจ่ายนี้?")) return;
-  try { await api("/api/account/expense-void", { id: +b.dataset.id }); await load(); } catch (err) { alert(err.message); }
+  if (!b) return;
+  const why = prompt("ยกเลิกรายจ่ายนี้\nเหตุผล (จำเป็น)", ""); if (why === null) return;
+  try { await api("/api/account/expense-void", { id: +b.dataset.id, reason: why.trim() }); await load(); } catch (err) { alert(err.message); }
 });
 if (window.authReady) await authReady;
 load().catch(e => { $("asof").textContent = "โหลดไม่ได้: " + e.message; });

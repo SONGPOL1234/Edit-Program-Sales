@@ -1,4 +1,4 @@
-/* Sales API : แปดโมดูล sales, crm, finance, training, repair, procurement, kpi, ops
+/* Sales API : เก้าโมดูล sales, crm, finance, training, repair, procurement, product, kpi, ops
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const crypto = require('crypto');
@@ -10,10 +10,11 @@ const finance = require('./modules/finance');
 const training = require('./modules/training');
 const repair = require('./modules/repair');
 const procurement = require('./modules/procurement');
+const product = require('./modules/product');
 const ops = require('./modules/ops');
 const kpi = require('./modules/kpi');
 const { BadRequest, wrap } = require('./routes/util');
-const { Forbidden } = require('./modules/crm/scope');
+const { Forbidden, onlyAll } = require('./routes/scope');
 const auth = require('./routes/auth');
 const { homeDesk } = require('./public/home/desk');
 const log = require('./routes/log');
@@ -54,11 +55,13 @@ app.get('/api/health', async (req, res) => {
   }
 });
 app.use('/api/auth', auth.router);
+/* พอร์ทัลลูกค้า (magic-link) : ไม่ต้องเข้าระบบ ตรวจ token ใน modules/crm/portal.js */
+app.use('/api/portal', crm.portal);
 /* สิทธิ์ตามบทบาท (ดูตารางใน README) : อ่านได้ทุกคนที่เข้าระบบ ส่วนการบันทึกบางอย่างจำกัดบทบาท */
 app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
 /* ใบเสนอราคา : บันทึกได้เฉพาะ Sale และผู้จัดการ (ใบของลูกค้าคนอื่นตรวจใน quotation.js)  ทบทวนสัญญา / ใบไม่ตรงสัญญา ให้เจ้าหน้าที่ด้วย  ตัดสินอนุมัติ = ผู้จัดการ */
 app.post(['/api/quotation/save', '/api/quotation/status', '/api/quotation/followup', '/api/quotation/from-recall', '/api/quotation/import-recall-drafts',
-  '/api/quotation/doc', '/api/quotation/lines', '/api/quotation/revision', '/api/quotation/copy', '/api/quotation/delete', '/api/quotation/file',
+  '/api/quotation/doc', '/api/quotation/cost', '/api/quotation/lines', '/api/quotation/revision', '/api/quotation/copy', '/api/quotation/delete', '/api/quotation/file',
   '/api/quotation/approve-request', '/api/quotation/expire', '/api/quotation/send', '/api/quotation/renew'], auth.need('SALE', ...auth.MANAGERS));
 app.post(['/api/quotation/review', '/api/quotation/discrepancy', '/api/quotation/discrepancy-close'], auth.need('SALE', 'STAFF', ...auth.MANAGERS));
 app.post('/api/quotation/approve', auth.need(...auth.MANAGERS));
@@ -66,9 +69,14 @@ app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGER
 app.use(['/api/crm/commission', '/api/crm/commission-status'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post('/api/product/gp-decide', auth.needStrict(...auth.MANAGERS));
 /* สต็อก : เพิ่ม / แก้สินค้า รับเข้าตรง ตัดขาย ปรับยอด = เจ้าหน้าที่และผู้จัดการ (รับของตามใบสั่งใช้สิทธิ์ของจัดซื้อ)  เกณฑ์ GP และภาษีของหมวด = ผู้จัดการ */
-app.post(['/api/product/product', '/api/product/receive', '/api/product/issue', '/api/product/adjust'], auth.need('STAFF', ...auth.MANAGERS));
+app.post(['/api/product/product', '/api/product/receive', '/api/product/issue', '/api/product/adjust', '/api/product/ship', '/api/product/alias', '/api/product/alias/delete'], auth.need('STAFF', ...auth.MANAGERS));
 app.post('/api/product/category', auth.need(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
+/* ทะเบียนลูกค้า : บันทึกได้เฉพาะ Sale (ลูกค้าของตัวเอง / ยังไม่มีผู้ดูแล ตรวจใน customer.js) บัญชี และผู้จัดการ  คิวตรวจข้อมูลก่อนย้าย = บัญชีและผู้จัดการ */
+app.post(['/api/customer/save', '/api/customer/contact', '/api/customer/address'], auth.need('SALE', 'ACCOUNT', ...auth.MANAGERS));
+app.post('/api/customer/review', auth.need('ACCOUNT', ...auth.MANAGERS));
+/* เปิดดีลที่ปิดแล้ว = ผู้จัดการ */
+app.post('/api/pipeline/reopen', auth.need(...auth.MANAGERS));
 /* เปลี่ยนนิติบุคคล (รวมถึงโอนหนี้ค้างไปรหัสใหม่) : บัญชีและผู้จัดการ */
 app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 /* การเงินทั้งชุด (อ่านและบันทึก) : บัญชี ผู้จัดการ และผู้ดูแลระบบ  Sale เห็นหนี้ของลูกค้าตัวเองผ่าน crm งานของฉัน และ /api/collect */
@@ -80,13 +88,15 @@ app.use('/api/quotation', sales.api);
 /* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */
 /* /api/sales และชื่อเดิมไม่มีหน้าจอเรียก เลิกใช้ 30 มิ.ย. 2027 คู่กับเส้นทางเดิมอื่น */
 app.use(['/api/sales', '/api/sales-quotation'], deprecate('/quotation/'));
-app.use(['/api/sales', '/api/sales-quotation'], require('./modules/crm/scope').onlyAll, sales.paths);
+app.use(['/api/sales', '/api/sales-quotation'], onlyAll, sales.paths);
 app.use('/api/recall', crm.recall);
 app.use('/api/status', crm.status);
 app.use('/api/product', procurement.legacy);
-app.use('/api/product', crm.product);
+app.use('/api/product', product.api);
 app.use('/api/procurement', procurement.api);
 app.use('/api/crm', repair.legacy);
+/* หน้ากรอกข้อมูล KPI เซลล์สอบเทียบ (salescal onsite roadmap cert-cause hr) เป็นของโมดูล kpi  ที่อยู่ /api/crm คงเดิมเพราะ Sale ต้องบันทึกได้ */
+app.use('/api/crm', kpi.input);
 app.use('/api/crm', crm.api);
 app.use('/api/training', training.api);
 app.use('/api/repair', repair.api);
@@ -111,6 +121,21 @@ app.get('/ops/dashboard.html', deprecate('/kpi/dashboard.html'), (req, res) => {
   res.redirect(302, '/kpi/dashboard.html' + q);
 });
 app.get('/ops/events.html', deprecate('/kpi/events.html'), (req, res) => res.redirect(302, '/kpi/events.html'));
+/* หน้าของ crm ที่เคยอยู่ใต้ /kpi/ ย้ายไปอยู่กับ crm  ที่อยู่เดิมส่งต่อไปหน้าใหม่ */
+const moved = to => [deprecate(to), (req, res) => {
+  const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  res.redirect(302, to + q);
+}];
+app.get(['/kpi/', '/kpi/index.html'], ...moved('/pipeline/waitpo.html'));
+app.get('/kpi/quality.html', ...moved('/customers/quality.html'));
+/* หน้าสั่งซื้อที่ย้ายจาก /product/ มาอยู่กับ procurement */
+app.get('/product/purchase.html', ...moved('/procurement/purchase.html'));
+app.get('/product/po-print.html', ...moved('/procurement/po-print.html'));
+/* เส้นทางเก่าที่หน้าจอเลิกใช้แล้ว — ส่งต่อไปหน้าใหม่ */
+app.get('/sales/quotation.html', ...moved('/quotation-calibration/#new'));
+app.get('/crm/insights.html', ...moved('/insights/'));
+app.get('/finance/profit-estimate.html', ...moved('/finance/profit.html'));
+app.get('/portal/index.html', ...moved('/portal/home.html'));
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales', 'public')));
@@ -119,9 +144,10 @@ app.use(express.static(path.join(__dirname, 'modules', 'finance', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'training', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'repair', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'procurement', 'public')));
+app.use(express.static(path.join(__dirname, 'modules', 'product', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'ops', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'kpi', 'public')));
-/* เปิดเว็บ : ส่งไปคิวของบทบาท  เมนูทั้งแปดอยู่ที่ /home/ */
+/* เปิดเว็บ : ส่งไปคิวของบทบาท  เมนูทั้งเก้าอยู่ที่ /home/ */
 app.get('/', (req, res) => {
   const go = homeDesk(req.user && req.user.roles).go;
   res.redirect(go || '/home/');
@@ -143,7 +169,7 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, HOST, () => {
   const base = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
-  console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html  ${base}/kpi/menu.html  ${base}/ops/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
+  console.log(`Sales API  ${base}/home/  ${base}/sales/  ${base}/crm/  ${base}/finance/menu.html  ${base}/training/menu.html  ${base}/repair/menu.html  ${base}/procurement/menu.html  ${base}/product/menu.html  ${base}/kpi/menu.html  ${base}/ops/   ฐาน ${DB_NAME} @ ${DB_SERVER}`);
   if (HOST === '0.0.0.0' && !app.get('trust proxy')) {
     log.line('เริ่มที่ 0.0.0.0 โดยยังไม่ตั้ง TRUST_PROXY  ถ้าไม่มี TLS อยู่หน้า server รหัสผ่านวิ่งเป็นข้อความธรรมดา');
   }

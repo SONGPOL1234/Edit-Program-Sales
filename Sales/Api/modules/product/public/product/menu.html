@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>product</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>product</h1>
+  <span class="nav"></span>
+</header>
+<main>
+  <h2>สต็อกและขาย</h2>
+  <div class="cards">
+    <a class="card" href="today.html"><b>งานวันนี้</b><span>ใกล้ ROP ค้างขอ GP ของเข้าพอส่ง และยอดผิดปกติ</span></a>
+    <a class="card" href="./"><b>สต็อกสินค้า</b><span>ยอดคงเหลือหลังรับเข้า ความเคลื่อนไหว และตัดขาย</span></a>
+    <a class="card" href="ship.html"><b>ส่งของตัดสต็อก</b><span>ใบที่ได้ PO แล้วของพอ → ตัดสต็อกและใส่เลข Invoice</span></a>
+    <a class="card" href="reserves.html"><b>จองสต็อกจาก PO</b><span>ยอดจองตามใบที่ได้ PO แล้ว ซิงก์เข้าสต็อก และดูของไม่พอ</span></a>
+    <a class="card" href="alias.html"><b>จับคู่ชื่อสินค้า</b><span>ผูกชื่อในใบเสนอราคากับ SKU เพื่อนับลูกค้ารอของ</span></a>
+    <a class="card" href="gp.html"><b>อนุมัติ GP</b><span>ราคาขายที่ต่ำกว่าเกณฑ์ของหมวด</span></a>
+    <a class="card" href="reorder.html"><b>รอบซื้อซ้ำ</b><span>ลูกค้าที่ซื้อสินค้าซ้ำตามรอบ</span></a>
+  </div>
+  <h2>จัดซื้อที่เกี่ยวข้อง</h2>
+  <div class="cards">
+    <a class="card" href="../procurement/purchase.html#sg"><b>ควรสั่งซื้อ</b><span>จุดสั่งซื้อ จำนวนที่จะสั่ง และเปิดใบสั่ง</span></a>
+    <a class="card" href="../procurement/purchase.html#po"><b>ใบสั่งซื้อและรับของ</b><span>ร่าง อนุมัติตามวงเงิน ส่งผู้ขาย พิมพ์ รับเข้า</span></a>
+    <a class="card" href="../procurement/purchase.html#dm"><b>ลูกค้ารอของ</b><span>ใบเสนอราคาที่ได้ PO แล้ว ของพอส่งหรือยัง</span></a>
+    <a class="card" href="../procurement/menu.html"><b>เมนูจัดซื้อ</b><span>ผู้ขาย ต้นทุนนำเข้า ผลงานผู้ขาย และเจ้าหนี้</span></a>
+  </div>
+  <p class="note">โมดูลนี้ดูแลของที่เข้าสต็อกเพื่อขาย ใบสั่ง ผู้ขาย และการรับของอยู่ที่ procurement · งานส่งซ่อมผู้รับเหมาเปิดใบสั่งร่างจากหน้า repair</p>
+</main>
+</body>
+</html>

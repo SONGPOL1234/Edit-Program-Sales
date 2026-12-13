@@ -6,6 +6,7 @@
 <title>สรุปผู้บริหาร</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 <style>
 main{max-width:1400px}
@@ -30,6 +31,15 @@ main{max-width:1400px}
 #customRange.show{display:flex}
 #cmInfo{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;background:var(--bg);border-radius:var(--r);padding:10px 12px;font-size:var(--fs-sm);margin:10px 0}
 #cmInfo span:nth-child(odd){color:var(--muted)}
+.mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:16px;margin-bottom:16px}
+.mods .panel{margin:0}
+.mods .sec-h a{font-size:var(--fs-sm);font-weight:600;text-decoration:none}
+.mods .links{margin:10px 2px 0}
+.sck-t{margin-bottom:12px}
+.sck-t th.r,.sck-t td.r{text-align:right;white-space:nowrap}
+.sck-t tr.calc td{color:var(--muted)}
+.sck-h{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:6px 0 10px}
+.sck-h h2{margin:0;font-size:var(--fs-lg);color:var(--brand)}
 /* โหมดนำเสนอ : จอห้องประชุม */
 body.present #tabs,body.present .status .load,body.present #teamSec,body.present .links,body.present .inbox .ihead .pills,body.present .inbox .ibar,body.present #inboxN,body.present [data-level="warn"]{display:none}
 body.present main{max-width:none;padding:24px 32px}
@@ -46,7 +56,7 @@ body.present .inbox .item .n{font-size:calc(var(--fs-xl) * 1.5)}
 <body>
 <header>
   <h1>สรุปผู้บริหาร</h1>
-  <span class="nav"><a href="../home/">เมนู</a> · <a href="../admin/audit.html">บันทึกการกระทำ</a></span>
+  <span class="nav"><a href="../admin/audit.html">บันทึกการกระทำ</a></span>
   <div class="seg noprint" id="period" role="group" aria-label="ช่วงเวลา">
     <button type="button" data-p="month">เดือนนี้</button>
     <button type="button" data-p="year">ปีนี้</button>
@@ -63,6 +73,8 @@ body.present .inbox .item .n{font-size:calc(var(--fs-xl) * 1.5)}
 <main>
   <nav class="utabs" id="tabs" aria-label="แท็บ">
     <button type="button" data-t="ov">ภาพรวม</button>
+    <button type="button" data-t="mod">รายงานแต่ละโมดูล</button>
+    <button type="button" data-t="sck">KPI เซลล์สอบเทียบ</button>
     <button type="button" data-t="health">สุขภาพระบบ <span class="badge t-danger" id="healthN" hidden></span></button>
     <button type="button" data-t="week">สรุปรายสัปดาห์</button>
     <button type="button" data-t="hist">ประวัติการตรวจ</button>
@@ -89,7 +101,9 @@ body.present .inbox .item .n{font-size:calc(var(--fs-xl) * 1.5)}
           <a href="../kpi/dashboard.html">แดชบอร์ดขาย</a>
           <a href="../kpi/dashboard.html?v=kpi">KPI sales</a>
           <a href="../kpi/dashboard.html?v=acc">KPI account</a>
+          <a href="../kpi/analytics.html">รายงานบริหาร</a>
           <a href="../kpi/events.html">บันทึกเหตุการณ์ KPI</a>
+          <a href="#sck">KPI เซลล์สอบเทียบ</a>
           <a href="../finance/menu.html">account</a>
           <a href="../repair/">repair</a>
           <a href="../procurement/">procurement</a>
@@ -107,6 +121,24 @@ body.present .inbox .item .n{font-size:calc(var(--fs-xl) * 1.5)}
         </div>
       </aside>
     </div>
+  </section>
+
+  <section id="mod" hidden>
+    <div class="toolbar"><b>รายงานแต่ละโมดูล</b><span class="count" id="modAsof"></span><span class="sp"></span><button type="button" class="btn noprint" id="modPrint">พิมพ์ / PDF</button></div>
+    <div class="mods" id="mods"><p class="empty">กำลังโหลด…</p></div>
+    <div id="editList"></div>
+    <p class="note">ตัวเลขตามช่วงเวลาที่เลือกด้านบน ตัวที่เขียนว่า «ณ วันนี้» เป็นยอดค้างปัจจุบัน · การแก้ / ยกเลิกมาจากตารางประวัติของแต่ละโมดูล (ค่าเดิมดูได้ที่หน้าของโมดูลนั้น)</p>
+  </section>
+
+  <section id="sck" hidden>
+    <div class="toolbar"><b>KPI เซลล์สอบเทียบ ตามแบบประเมิน</b><span class="count" id="sckAsof"></span><span class="sp"></span>
+      <label class="noprint">ปี <select id="sckYear"></select></label>
+      <a class="btn noprint" href="../kpi/salescal.html">กรอก On-site / Road Map / Cert ผิด</a>
+      <button type="button" class="btn noprint" id="sckCsv">Export รายเดือนทุกคน</button>
+      <button type="button" class="btn noprint" id="sckPrint">พิมพ์ / PDF</button></div>
+    <div id="sckList"></div>
+    <div id="sckDetail"></div>
+    <p class="note">ระบบดึงข้อมูลเองทุกช่องของชีตรายเดือน : รายได้ = ใบแจ้งหนี้สอบเทียบหักใบลดหนี้ ก่อน VAT ให้ผู้ดูแลลูกค้า · ฐาน = เดือนเดียวกันของปีก่อนของลูกค้าในพอร์ต · ข้อ 1.1 เทียบเฉพาะเดือนที่จบแล้ว · ลูกค้าเก่าที่สูญเสีย = มีงานปีก่อน ปีนี้ยังไม่มีงานและเลยรอบ 12 เดือน + 30 วัน · Cert ผิด On-site และ Road Map มาจากหน้ากรอกข้อมูล · คะแนน = ระดับ × น้ำหนัก ÷ เต็มของหัวข้อที่มีผล × 70 · Part D/E (หยุดงาน วินัย เต็ม 30) ผู้จัดการกรอกที่หน้าข้อมูล KPI แท็บหยุดงาน / วินัย · รวม 100 = KPI 70 + Part D/E 30 (มีผลเมื่อมีทั้งสองส่วน)</p>
   </section>
 
   <section id="health" hidden>

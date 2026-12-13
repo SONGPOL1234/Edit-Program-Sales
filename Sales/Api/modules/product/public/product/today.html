@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานสินค้าวันนี้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+</head>
+<body>
+<header>
+  <h1>งานสินค้าวันนี้</h1>
+  <span class="nav"><a href="./">สต็อก</a> · <a href="ship.html">ส่งของ</a> · <a href="alias.html">จับคู่ชื่อ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel"><h3>ใกล้จุดสั่งซื้อ / ของหมด</h3><div id="rop"></div>
+    <p class="note">สั่งซื้อต่อที่ <a href="../procurement/purchase.html#sg">ควรสั่งซื้อ</a></p>
+  </div>
+  <div class="panel"><h3>ค้างขออนุมัติ GP</h3><div id="gp"></div>
+    <p class="note">ตัดสินที่ <a href="gp.html">อนุมัติ GP</a></p>
+  </div>
+  <div class="panel"><h3>ชื่อในใบที่ยังไม่จับคู่ SKU</h3><div id="unmap"></div>
+    <p class="note">ไม่จับคู่แล้วลูกค้ารอของ / ส่งของจะไม่ขึ้น — <a href="alias.html">ไปจับคู่ชื่อ</a></p>
+  </div>
+  <div class="panel"><h3>ของเข้าแล้ว พอส่งลูกค้า</h3><div id="ready"></div>
+    <p class="note">ตัดสต็อกและใส่เลข Invoice ที่ <a href="ship.html">ส่งของ</a></p>
+  </div>
+  <div class="panel"><h3>ยอดผิดปกติ</h3><div id="odd"></div></div>
+  <div class="panel"><h3>ปรับยอด 14 วันล่าสุด</h3><div id="adj"></div></div>
+</main>
+<script src="today.js"></script>
+</body>
+</html>

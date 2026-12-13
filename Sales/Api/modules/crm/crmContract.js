@@ -27,6 +27,20 @@ function mount(router, ctx) {
     const cid = str(b.cid, 20) || bad('กรุณาระบุรหัสลูกค้า');
     const title = str(b.title, 200) || bad('กรุณาใส่ชื่อสัญญา');
     await assertMine(req, cid);
+    /* id = แก้สัญญาที่ยังใช้งาน (ค่าเดิมเก็บใน Cus_ServiceContractHist) */
+    if (b.id != null && b.id !== '') {
+      const id = num(b.id, 'สัญญา', 1);
+      const own = (await (await pool()).request().input('Id', sql.Int, id).query('SELECT CustomerNo FROM dbo.Cus_ServiceContract WHERE ContractId = @Id')).recordset[0];
+      if (!own) bad('ไม่พบสัญญา');
+      if (String(own.CustomerNo).trim() !== cid) bad('สัญญานี้ไม่ใช่ของลูกค้ารายนี้');
+      await (await pool()).request()
+        .input('ContractId', sql.Int, id).input('Title', sql.NVarChar(200), title)
+        .input('StartDate', sql.Date, date(b.start, 'วันเริ่ม')).input('EndDate', sql.Date, date(b.end, 'วันสิ้นสุด'))
+        .input('Amount', sql.Decimal(18, 2), num(b.amount, 'มูลค่า', 0)).input('NextQuote', sql.Date, date(b.next, 'รอบใบเสนอราคา'))
+        .input('Note', sql.NVarChar(400), str(b.note, 400)).input('UserName', sql.NVarChar(100), userOf(req))
+        .execute('dbo.sp_Cus_UpdateContract');
+      return res.json({ ok: true, id });
+    }
     const r = await (await pool()).request()
       .input('CustomerNo', sql.VarChar(20), cid)
       .input('Title', sql.NVarChar(200), title)
@@ -106,6 +120,19 @@ function mount(router, ctx) {
 
   router.post('/commission', wrap(async (req, res) => {
     const b = req.body || {};
+    /* id = แก้รายการที่ยังรออนุมัติ (เลขเอกสาร / วันที่ / ฐาน / % / หัก ณ ที่จ่าย) */
+    if (b.id != null && b.id !== '') {
+      await (await pool()).request()
+        .input('CommID', sql.Int, num(b.id, 'รายการ', 1))
+        .input('DocNo', sql.NVarChar(30), str(b.doc, 30) || bad('กรุณาระบุเลขที่เอกสาร'))
+        .input('DocDate', sql.Date, date(b.date, 'วันที่') || bad('กรุณาใส่วันที่'))
+        .input('BaseAmount', sql.Decimal(14, 2), num(b.base, 'ฐานคำนวณ', 0))
+        .input('CommPct', sql.Decimal(5, 2), num(b.pct, 'เปอร์เซ็นต์', 0, 100))
+        .input('WHTAmount', sql.Decimal(14, 2), b.wht === '' || b.wht == null ? null : num(b.wht, 'หัก ณ ที่จ่าย', 0))
+        .input('UserName', sql.NVarChar(100), userOf(req))
+        .execute('dbo.sp_Cus_UpdateCommission');
+      return res.json({ ok: true });
+    }
     await (await pool()).request()
       .input('AgentNo', sql.VarChar(20), str(b.agentNo, 20) || bad('กรุณาระบุตัวแทน'))
       .input('EndUserNo', sql.VarChar(20), str(b.userNo, 20) || bad('กรุณาระบุลูกค้าปลายทาง'))

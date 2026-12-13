@@ -5,19 +5,20 @@
 <title>ค่าคอมตัวแทน</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>ค่าคอมตัวแทน</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="./">ลูกค้า</a> · <a href="requests.html">คำขอ</a></span>
+  <span class="nav"><a href="./">ลูกค้า</a> · <a href="requests.html">คำขอ</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
   <div id="list"></div>
   <p class="note">ผู้รับต้องเป็นนายหน้าหรือฟรีแลนซ์ ลำดับสถานะคือรออนุมัติ แล้วอนุมัติ แล้วจ่าย จ่ายแล้วหรือยกเลิกแล้วแก้ไม่ได้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
-    <div class="mhead"><h3>บันทึกค่าคอมตัวแทน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mhead"><h3 id="dTitle">บันทึกค่าคอมตัวแทน</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
       <div class="w2"><label>รหัสตัวแทน *</label><input id="agent" placeholder="นายหน้าหรือฟรีแลนซ์"></div>
       <div class="w2"><label>รหัสลูกค้าปลายทาง</label><input id="user"></div>

@@ -275,7 +275,7 @@ BEGIN
     INSERT dbo.Qt_QuotationRevision (QNNo, Revision, QuoPrice, HeaderJson, LinesJson, CreatedBy)
     SELECT q.QNNo, q.Revision, q.QuoPrice,
            (SELECT q2.* FROM dbo.Qt_Quotation q2 WHERE q2.QNNo = q.QNNo FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
-           (SELECT i.* FROM dbo.Qt_QuotationItem i WHERE i.QNNo = q.QNNo ORDER BY i.LineNum FOR JSON PATH),
+           ISNULL((SELECT i.* FROM dbo.Qt_QuotationItem i WHERE i.QNNo = q.QNNo ORDER BY i.LineNum FOR JSON PATH), N'[]'),   /* ใบที่ยังไม่มีรายการ */
            @UserName
     FROM dbo.Qt_Quotation q WITH (UPDLOCK) WHERE q.QNNo = @QNNo;
     UPDATE dbo.Qt_Quotation SET Revision = Revision + 1, UpdatedBy = @UserName, UpdatedAt = SYSDATETIME() WHERE QNNo = @QNNo;

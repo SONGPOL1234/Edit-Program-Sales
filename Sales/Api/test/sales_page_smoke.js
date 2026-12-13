@@ -34,7 +34,7 @@ function dump(exe, url) {
   ok(list.status === 200 && list.body.includes('รายการใบเสนอราคา'), 'หน้ารายการเป็นภาษาไทย');
   ok(list.body.includes('ตัวกรองเพิ่ม') && list.body.includes('id="fFind"'), 'เหลือช่องค้นหาเดียว และพับตัวกรองที่เหลือ');
   ok(!list.body.includes('id="uSel"'), 'ไม่มีช่องผู้ใช้งานที่ซ่อนไว้');
-  ok(list.body.includes('ภาพรวมขาย'), 'มีทางกลับหน้าภาพรวมขาย');
+  ok(list.body.includes('src="../shared/nav.js"') && !list.body.includes('ระบบขาย ·'), 'ทางกลับเมนู sales มาจากแถบนำทางกลาง (nav.js)');
 
   const edit = await get('/quotation-calibration/');
   ok(edit.status === 200 && edit.body.includes('เขียนใบเสนอราคา'), 'หน้าเขียนใบใช้ชื่อใหม่');

@@ -118,6 +118,7 @@ function mount(router, ctx) {
       ORDER BY st.ApprovalId, st.LevelNo;`);
     const [levels, rows, steps] = r.recordsets;
     const role = Object.fromEntries(levels.map(l => [l.LevelNo, l.RoleName]));
+    const me = userOf(req), mgr = ctx.isMgr(req);
     const byId = new Map();
     for (const st of steps) {
       if (!byId.has(st.ApprovalId)) byId.set(st.ApprovalId, []);
@@ -131,6 +132,7 @@ function mount(router, ctx) {
         reason: x.Reason || '', by: x.RequestedBy || '', decided: x.DecidedBy || '', date: String(x.Created).slice(0, 10),
         required: x.RequiredLevel, current: x.CurrentLevel, waitRole: x.Status === 'PENDING' ? role[x.CurrentLevel] || '' : '',
         amount: money(x.QuoPrice), nowAmount: money(x.CurrentPrice), steps: byId.get(x.ApprovalId) || [],
+        canWithdraw: x.Status === 'PENDING' && (mgr || x.RequestedBy === me),
       })),
     });
   }));
@@ -145,6 +147,17 @@ function mount(router, ctx) {
       .execute('dbo.sp_Qt_RequestQuoteApproval');
     const row = r.recordset[0] || {};
     res.json({ ok: true, id: row.ApprovalId, required: row.RequiredLevel });
+  }));
+
+  /* POST /api/quotation/approve-withdraw   { no, reason }   ถอนคำขออนุมัติที่ยังรออยู่ (ผู้ขอหรือผู้จัดการ) เช่น จะแก้ราคาก่อน */
+  router.post('/approve-withdraw', wrap(async (req, res) => {
+    const b = req.body || {}, no = qn(b.no);
+    await assertQuote(req, no);
+    const r = await (await pool()).request().input('QNNo', sql.NVarChar(30), no)
+      .input('User', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, ctx.isMgr(req) ? 1 : 0)
+      .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+      .execute('dbo.sp_Qt_WithdrawQuoteApproval');
+    res.json({ ok: true, id: (r.recordset[0] || {}).ApprovalId });
   }));
 
   router.post('/approve', wrap(async (req, res) => {

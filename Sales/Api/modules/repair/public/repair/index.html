@@ -18,12 +18,13 @@
 @media(max-width:900px){.board,.split{grid-template-columns:1fr}}
 </style>
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>งานซ่อม</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลซ่อม</a> · <a href="../quotation/jobcard.html">Job Card</a> · <a href="../status/">Status</a></span>
+  <span class="nav"><a href="../quotation/jobcard.html">Job Card</a> · <a href="../status/">Status</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -55,7 +56,7 @@
   <section id="st" hidden>
     <div class="board" id="board"></div>
   </section>
-  <section id="late" hidden><div id="lateList"></div><p class="note">งานเปิดที่อยู่ในขั้นปัจจุบันนานกว่าเกณฑ์ : รับเครื่อง ตรวจเช็ค รออนุมัติ กำลังซ่อม รออะไหล่ ซ่อมเสร็จ และส่งคืนแล้วยังไม่วางบิล เกณฑ์วันแก้ได้ที่ตาราง Qt_RepairSetting</p></section>
+  <section id="late" hidden><div id="lateList"></div><p class="note">งานเปิดที่อยู่ในขั้นปัจจุบันนานกว่าเกณฑ์ : รับเครื่อง ตรวจเช็ค รออนุมัติ กำลังซ่อม รออะไหล่ ซ่อมเสร็จ และส่งคืนแล้วยังไม่วางบิล เกณฑ์วันแก้ได้ที่ปุ่ม "ตั้งค่างานซ่อม" (ผู้จัดการ)</p></section>
   <section id="rep" hidden>
     <div id="repK"></div><p class="err" id="repErr"></p>
     <div class="split">
@@ -74,7 +75,7 @@
   <section id="part" hidden><div id="partList"></div></section>
   <section id="recv" hidden><div id="recvList"></div><p class="note">รับเครื่องแล้ว ตรวจเช็ค หรือรอลูกค้าอนุมัติราคา (ยังไม่เริ่มซ่อม)</p></section>
   <section id="queue" hidden><div id="queueList"></div><p class="note">คิวคืองานที่ช่างถืออยู่ : รับเครื่อง ตรวจเช็ค กำลังซ่อม รออะไหล่ และซ่อมเสร็จที่ยังไม่ส่งคืน</p></section>
-  <section id="send" hidden><div id="sendList"></div><p class="note">ผู้รับเหมาคือผู้ขายในทะเบียนสินค้า ส่งได้เมื่อลูกค้าอนุมัติแล้วและงานอยู่ขั้นกำลังซ่อมหรือรออะไหล่ ใบหนึ่งมีงานส่งที่ยังไม่รับคืนได้ครั้งละหนึ่งราย ส่งแล้วขั้นงานเป็นรออะไหล่ / ผู้รับเหมา ค่าซ่อมใส่ภายหลังได้</p></section>
+  <section id="send" hidden><div id="sendList"></div><p class="note">ผู้รับเหมาคือผู้ขายในทะเบียนสินค้า ส่งได้เมื่อลูกค้าอนุมัติแล้วและงานอยู่ขั้นกำลังซ่อมหรือรออะไหล่ ใบหนึ่งมีงานส่งที่ยังไม่รับคืนได้ครั้งละหนึ่งราย ส่งแล้วขั้นงานเป็นรออะไหล่ / ผู้รับเหมา ค่าซ่อมใส่ภายหลังได้ · ส่งผิดหรือไม่ได้ส่งจริงกด "ยกเลิกงานส่ง" (ต้องใส่เหตุผล ใบสั่งร่างที่ระบบเปิดให้ถูกยกเลิกด้วย ถ้าส่งใบสั่งให้ผู้ขายแล้วต้องยกเลิกที่จัดซื้อก่อน) · วางบิลแล้วแก้ค่าซ่อมไม่ได้</p></section>
   <section id="back" hidden><div id="backList"></div><p class="note">กดรับคืนเมื่อเครื่องกลับมาแล้ว ขั้นงานกลับเป็นกำลังซ่อมเพื่อให้ช่างตรวจต่อ สถานะนี้แก้ย้อนไม่ได้ (แก้ได้เฉพาะค่าซ่อม)</p></section>
 
   <div class="mback" id="dlgN"><div class="mbox" style="max-width:760px">
@@ -138,7 +139,7 @@
       <div class="w2"><label>ประเภท</label><select id="aKind"><option value="REPAIR">ซ่อม (ค่าแรง + อะไหล่ที่บันทึกแล้ว)</option><option value="CHECK">ไม่ซ่อม คิดค่าตรวจเช็ค</option><option value="RETURN">ไม่ซ่อม คิดค่าคืนเครื่อง</option></select></div>
       <div><label>ค่าแรง</label><input id="aLabor" type="number" min="0" step="0.01" value="0"></div>
       <div><label>ค่าตรวจ / ค่าคืน</label><input id="aFee" type="number" min="0" step="0.01" value="0"></div>
-      <div class="w4"><p class="note">ใช้ตอนอยู่ขั้นตรวจเช็ค บันทึกแล้วราคาในใบเสนอราคาเปลี่ยนและขั้นงานเป็นรอลูกค้าอนุมัติ ซ่อมฟรีในประกันราคาเป็น 0</p></div>
+      <div class="w4"><p class="note">ใช้ตอนอยู่ขั้นตรวจเช็ค บันทึกแล้วราคาในใบเสนอราคาเปลี่ยนและขั้นงานเป็นรอลูกค้าอนุมัติ ซ่อมฟรีในประกันราคาเป็น 0 · ใบที่ส่งลูกค้าแล้วต้องออก Revision ที่หน้าใบเสนอราคาก่อน ราคาเดิมเก็บในประวัติ</p></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bAssess">บันทึกและส่งราคา</button></div>
   </div></div>
@@ -153,9 +154,27 @@
         <div><label>ชั่วโมงช่าง</label><input id="pHours" type="number" min="0" step="0.25"></div>
         <div class="w4"><button class="btn" type="button" id="bPart">+ เพิ่มรายการ</button> <button class="btn" type="button" id="bHours">บันทึกชั่วโมง</button></div>
       </div>
-      <p class="note">ต้นทุนจริง = ค่าผู้รับเหมา + อะไหล่ + ชั่วโมง × อัตราใน Qt_RepairSetting วางบิลแล้วแก้ไม่ได้ ยกเลิกรายการต้องใส่เหตุผลและเก็บชื่อผู้ทำ</p>
+      <p class="note">ต้นทุนจริง = ค่าผู้รับเหมา (ไม่นับงานที่ยกเลิก) + อะไหล่ + ชั่วโมง × ค่าแรงต่อชั่วโมง · กำไรจริงรวมค่าฝากเครื่องที่ต้องเรียกเก็บ · วางบิลแล้วแก้ไม่ได้ · แก้อะไหล่ = ยกเลิกรายการ (ใส่เหตุผล คืนสต็อก) แล้วเพิ่มใหม่ · ค่าเดิมเก็บในประวัติการแก้</p>
     </div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button></div>
+  </div></div>
+  <div class="mback" id="dlgSet"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3>ตั้งค่างานซ่อม</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รับเครื่อง (วัน)</label><input id="gRECV" type="number" min="0" step="1"></div>
+      <div><label>ตรวจเช็ค (วัน)</label><input id="gCHECK" type="number" min="0" step="1"></div>
+      <div><label>รอลูกค้าอนุมัติ (วัน)</label><input id="gQUOTE" type="number" min="0" step="1"></div>
+      <div><label>กำลังซ่อม (วัน)</label><input id="gFIX" type="number" min="0" step="1"></div>
+      <div><label>รออะไหล่ (วัน)</label><input id="gPART" type="number" min="0" step="1"></div>
+      <div><label>ซ่อมเสร็จรอส่งคืน (วัน)</label><input id="gDONE" type="number" min="0" step="1"></div>
+      <div><label>ส่งคืนรอวางบิล (วัน)</label><input id="gBACK" type="number" min="0" step="1"></div>
+      <div><label>ประกันซ่อมซ้ำ (วัน)</label><input id="gwarranty" type="number" min="0" step="1"></div>
+      <div class="w2"><label>ค่าแรงช่างต่อชั่วโมง (บาท)</label><input id="glaborRate" type="number" min="0" step="0.01"></div>
+      <div class="w2"><label>ค่าฝากเครื่องต่อ 30 วัน (บาท)</label><input id="gstorageFee" type="number" min="0" step="0.01"></div>
+      <div class="w4"><label>เหตุผลที่แก้</label><input id="gWhy" maxlength="400"></div>
+      <div class="w4"><p class="note">เกณฑ์วันใช้เตือนงานค้างแต่ละขั้น · ค่าแรงใช้คิดต้นทุนจริง · ค่าฝากใช้กับเครื่องที่ซ่อมเสร็จแล้วลูกค้าไม่มารับเกิน 30 วัน ค่าเดิมเก็บในประวัติ</p></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSet">บันทึก</button></div>
   </div></div>
 </main>
 <script src="app.js"></script>

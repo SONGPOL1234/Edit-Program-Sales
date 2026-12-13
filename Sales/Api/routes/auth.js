@@ -91,7 +91,8 @@ const has = (user, ...roles) => !!user && user.roles.some(r => roles.includes(r)
 
 /* ---------- middleware ---------- */
 const PUBLIC_API = new Set(['/api/auth/login', '/api/health', '/api/training/eval-public', '/api/training/cert-public']);
-const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert)\.html|shared\/(sales\.css|auth\.js|listview\.js)|favicon\.ico)$/;
+const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert)\.html|portal\/(quote|track|csat|print|home)\.html|shared\/(sales\.css|auth\.js|listview\.js|pcal\.js|quote-money\.js)|favicon\.ico)$/;
+const isPublicApi = p => PUBLIC_API.has(p) || p.startsWith('/api/portal/');
 
 async function authenticate(req, res, next) {
   try {
@@ -99,7 +100,7 @@ async function authenticate(req, res, next) {
     req.user = token ? await loadSession(token) : null;
     const p = req.path;
     if (p.startsWith('/api/')) {
-      if (PUBLIC_API.has(p)) return next();
+      if (isPublicApi(p)) return next();
       /* กันคำขอข้ามเว็บ : POST ต้องมาจากหน้าเว็บนี้เอง */
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         const origin = req.get('Origin');

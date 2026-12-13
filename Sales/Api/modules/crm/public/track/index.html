@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ติดตามงาน 360°</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.track-search{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:14px}
+.track-search input{flex:1 1 280px;min-width:200px}
+.job{margin-bottom:16px}
+.job .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0;margin:10px 0 14px}
+.job .step{text-align:center;position:relative;padding-top:28px;font-size:var(--fs-sm)}
+.job .step::before{content:"";position:absolute;top:10px;left:-50%;right:50%;height:3px;background:var(--line)}
+.job .step:first-child::before{display:none}
+.job .step.done::before{background:var(--success)}
+.job .step .dot{position:absolute;top:0;left:50%;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;border:2px solid var(--line);background:var(--panel)}
+.job .step.done .dot{background:var(--success);border-color:var(--success)}
+.job .step.cur .dot{background:var(--info);border-color:var(--info)}
+.job .tl{margin:0;padding-left:18px}
+.job .tl li{margin-bottom:6px}
+@media (max-width:800px){.job .steps{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ติดตามงาน 360°</h1>
+  <span class="nav"><a href="../my-work/">งานของฉัน</a> · <a href="../status/">สถานะเครื่อง</a> · <a href="../quotation/">ใบเสนอราคา</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <section class="panel">
+    <h2>ค้นหาเลขงาน</h2>
+    <p class="note">ใส่ QN, PO, RN, CalID, SN หรือเลข Invoice แล้วดูขั้นงานในหน้าเดียว</p>
+    <form class="track-search" id="f">
+      <div style="flex:1 1 280px"><label for="q">เลขที่</label><input type="search" id="q" placeholder="เช่น QN12701/26 · CalID · SN · Invoice" autocomplete="off"></div>
+      <button class="btn primary" type="submit">ค้นหา</button>
+    </form>
+  </section>
+  <div id="out"></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

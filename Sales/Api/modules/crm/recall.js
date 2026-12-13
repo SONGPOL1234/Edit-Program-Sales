@@ -4,7 +4,8 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { BadRequest, bad, userOf, str, date, inTran, wrap } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK, assertMine, Forbidden } = require('./scope');
+const { scopeOf, MY_CUST, SK, assertMine, Forbidden } = require('../../routes/scope');
+const { has, MANAGERS } = require('../../routes/auth');
 
 const router = express.Router();
 
@@ -145,7 +146,8 @@ router.get('/data', wrap(async (req, res) => {
     fields: ROW_FIELDS,
     rows: rows.map(x => ROW_FIELDS.map(f => (f === 'IsWeakKey' ? (x[f] ? 1 : 0) : x[f]))),
     hist: hist.map(h => [String(h.RecallID), h.D, h.ToStatus]),
-    logs: [...lg.values()],
+    logs: [...lg.values()].map(L => Object.assign(L, {
+      canEdit: has(req.user, ...MANAGERS) || [userOf(req), req.user && req.user.saleName].filter(Boolean).includes(L.by) })),
     quotes: quotes.map(Q => ({ no: Q.NewQNNo, mode: Q.SplitMode.toLowerCase(), cust: Q.EndUserName, sale: Q.SaleName || '',
       amount: Number(Q.EstAmount), created: Q.Created, keys: qk.get(Q.NewQNNo) || [] })),
     contacts: ct,
@@ -284,6 +286,50 @@ router.post('/logs', wrap(async (req, res) => {
    POST /api/recall/quotes          { ids, mode: qn|rn|item }   ออกใบเสนอราคาร่าง
    POST /api/recall/quotes/cancel   { no }                       ยกเลิกใบร่าง
    --------------------------------------------------------------------- */
+/* บันทึกติดตาม 1 ครั้ง = หลายแถว (1 แถวต่อเครื่อง) : หาแถวทั้งชุดจากแถวแรก แล้วตรวจว่าทุกเครื่องอยู่ในความดูแล */
+async function logGroup(req, id) {
+  if (!Number.isInteger(id) || id <= 0) bad('ไม่พบบันทึกติดต่อ');
+  const r = (await (await pool()).request().input('Id', sql.Int, id).query(`
+    SELECT g.LogID, g.RecallID FROM dbo.Rc_ContactLog b
+    JOIN dbo.Rc_ContactLog g ON g.CreatedAt = b.CreatedAt AND g.ContactDate = b.ContactDate AND g.Result = b.Result AND g.Channel = b.Channel
+     AND ISNULL(g.ContactBy, N'') = ISNULL(b.ContactBy, N'') AND ISNULL(g.ContactPerson, N'') = ISNULL(b.ContactPerson, N'')
+     AND ISNULL(g.Note, N'') = ISNULL(b.Note, N'') AND ISNULL(g.NextFollowUp, '19000101') = ISNULL(b.NextFollowUp, '19000101')
+    WHERE b.LogID = @Id`)).recordset;
+  if (!r.length) bad('ไม่พบบันทึกติดต่อ (อาจถูกยกเลิกไปแล้ว)');
+  await assertRecalls(req, r.map(x => x.RecallID));
+  return r.map(x => x.LogID);
+}
+const logWho = req => ({ user: userOf(req), sale: (req.user && req.user.saleName) || null, mgr: has(req.user, ...MANAGERS) ? 1 : 0 });
+
+/* POST /api/recall/logs-edit   { id, person, ch, next, note, reason }   แก้บันทึกติดตาม (ผลการคุยแก้ไม่ได้ ถ้าผิดให้บันทึกครั้งใหม่) */
+router.post('/logs-edit', wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!CHANNELS.includes(b.ch)) bad('ช่องทางไม่ถูกต้อง');
+  const ids = await logGroup(req, Number(b.id)), w = logWho(req);
+  await inTran(async tx => {
+    for (const id of ids)
+      await new sql.Request(tx).input('LogID', sql.Int, id).input('ContactPerson', sql.NVarChar(150), str(b.person, 150))
+        .input('Channel', sql.VarChar(10), b.ch).input('NextFollowUp', sql.Date, date(b.next, 'นัดครั้งถัดไป'))
+        .input('Note', sql.NVarChar(1000), str(b.note, 1000)).input('User', sql.NVarChar(100), w.user).input('Sale', sql.NVarChar(100), w.sale)
+        .input('IsMgr', sql.Bit, w.mgr).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+        .execute('dbo.sp_Rc_EditContactLog');
+  });
+  res.json({ ok: true, n: ids.length });
+}));
+
+/* POST /api/recall/logs-void   { id, reason }   ยกเลิกบันทึกที่ลงผิด (ยกเว้นผล "ยกเลิกงาน") : ย้ายไปประวัติ */
+router.post('/logs-void', wrap(async (req, res) => {
+  const b = req.body || {};
+  const ids = await logGroup(req, Number(b.id)), w = logWho(req);
+  await inTran(async tx => {
+    for (const id of ids)
+      await new sql.Request(tx).input('LogID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+        .input('User', sql.NVarChar(100), w.user).input('Sale', sql.NVarChar(100), w.sale).input('IsMgr', sql.Bit, w.mgr)
+        .execute('dbo.sp_Rc_VoidContactLog');
+  });
+  res.json({ ok: true, n: ids.length });
+}));
+
 router.post('/quotes', wrap(async (req, res) => {
   const list = ids(req.body.ids), mode = MODES[req.body.mode] || bad('รูปแบบใบเสนอราคาไม่ถูกต้อง');
   await assertRecalls(req, list);

@@ -7,14 +7,16 @@
    - Sale เห็นตารางรุ่นทั้งหมด แต่ไม่เห็นต้นทุน กำไร และค่าวิทยากร  การลงทะเบียน ผู้เรียน ค้างชำระ และลูกค้าเป้าหมาย เห็นเฉพาะลูกค้าตัวเอง */
 const express = require('express');
 const { sql, pool } = require('../../db');
-const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
+const { bad, userOf, str, date, num, wrap, inTran } = require('../../routes/util');
 const { need, has, MANAGERS } = require('../../routes/auth');
-const { scopeOf, MY_CUST, assertMine, onlyAll, SK } = require('../crm/scope');
+const { scopeOf, MY_CUST, assertMine, onlyAll, SK } = require('../../routes/scope');
 
 const EDIT = need('STAFF', ...MANAGERS);
 const REG = need('SALE', 'STAFF', ...MANAGERS);
 const PAY = need('ACCOUNT', ...MANAGERS);
 const TARGET = need(...MANAGERS);
+const isMgr = req => has(req.user, 'ADMIN', ...MANAGERS) ? 1 : 0;
+const why = b => str((b || {}).reason, 300);
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;
@@ -59,11 +61,12 @@ async function snapshot(me) {
     JOIN dbo.v_Tr_ClassFinance f ON f.ClassNo = s.ClassNo
     ORDER BY s.StartDate;
     SELECT g.RegId, g.ClassNo, g.CustomerId, p.AccountName, g.Amount, g.Source, g.ReferSaleName, g.PayStatus,
-           g.DiscountStatus, g.AskAmount, g.VatAmt, g.WhtAmt,
+           g.DiscountStatus, g.AskAmount, g.VatAmt, g.WhtAmt, g.DiscountBy, ClassSt = c0.Status,
            D = CONVERT(CHAR(10), g.RegDate, 23), g.InvoiceNo, InvDate = CONVERT(CHAR(10), g.InvoiceDate, 23),
            PaidDate = CONVERT(CHAR(10), g.PaidDate, 23), g.ReceiptNo,
            Pax = (SELECT COUNT(*) FROM dbo.Tr_Attendee x WHERE x.RegId = g.RegId)
     FROM dbo.Tr_Registration g
+    JOIN dbo.Tr_Class c0 ON c0.ClassNo = g.ClassNo
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
     WHERE ${mineReg}
     ORDER BY g.RegId DESC;
@@ -178,6 +181,7 @@ async function snapshot(me) {
       source: t(r.Source), refer: t(r.ReferSaleName), pay: t(r.PayStatus) || '', date: d(r.D), pax: n(r.Pax),
       discount: t(r.DiscountStatus), ask: r.AskAmount == null ? null : n(r.AskAmount), vat: n(r.VatAmt), wht: n(r.WhtAmt),
       invoice: t(r.InvoiceNo), invDate: d(r.InvDate), paidDate: d(r.PaidDate), receipt: t(r.ReceiptNo),
+      discBy: t(r.DiscountBy), classSt: t(r.ClassSt),
     })),
     attendees: q.recordsets[4].map(r => ({
       id: r.AttendeeId, name: t(r.FullName), position: t(r.Position), cid: t(r.CustomerId), cust: t(r.AccountName),
@@ -308,7 +312,8 @@ router.post('/trainer', EDIT, wrap(async (req, res) => {
   const link = Object.prototype.hasOwnProperty.call(b, 'techId');
   const techId = link && type === 'I' ? str(b.techId, 5) : null;
   if (techId) await checkStaff(num(b.id, 'วิทยากร', 1), techId);
-  const r = await (await pool()).request()
+  const row = await inTran(async tx => {
+  const r = await new sql.Request(tx)
     .input('TrainerName', sql.NVarChar(150), name)
     .input('Expertise', sql.NVarChar(200), str(b.expertise, 200))
     .input('TrainerId', sql.Int, num(b.id, 'วิทยากร', 1))
@@ -321,11 +326,13 @@ router.post('/trainer', EDIT, wrap(async (req, res) => {
     .input('Quals', sql.NVarChar(sql.MAX), quals ? JSON.stringify(quals) : null)
     .input('User', sql.NVarChar(50), user50(req))
     .execute('dbo.sp_Tr_SaveTrainer');
-  const row = r.recordset && r.recordset[0];
-  if (row && (link || type === 'E')) {
-    await (await pool()).request().input('I', sql.Int, Number(row.TrainerId)).input('T', sql.NVarChar(5), techId)
+  const saved = r.recordset && r.recordset[0];
+  if (saved && (link || type === 'E')) {
+    await new sql.Request(tx).input('I', sql.Int, Number(saved.TrainerId)).input('T', sql.NVarChar(5), techId)
       .query('UPDATE dbo.Tr_Trainer SET TechId = @T WHERE TrainerId = @I');
   }
+  return saved;
+  });
   res.json({ ok: true, id: row && Number(row.TrainerId), name: row && row.TrainerName });
 }));
 
@@ -428,6 +435,7 @@ router.post('/result', EDIT, wrap(async (req, res) => {
     .input('AttendeeId', sql.Int, id)
     .input('Attended', sql.Bit, b.attended ? 1 : 0)
     .input('Score', sql.Decimal(5, 1), num(b.score, 'คะแนน', 0, 100))
+    .input('User', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Tr_SetResult');
   res.json({ ok: true });
 }));
@@ -445,6 +453,7 @@ router.post('/results', EDIT, wrap(async (req, res) => {
   await (await pool()).request()
     .input('ClassNo', sql.VarChar(20), classNo)
     .input('Rows', sql.NVarChar(sql.MAX), JSON.stringify(rows))
+    .input('User', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Tr_SaveResults');
   res.json({ ok: true });
 }));
@@ -461,6 +470,8 @@ router.post('/class-cost', EDIT, wrap(async (req, res) => {
     .input('Food', sql.Decimal(12, 2), cost('food'))
     .input('Doc', sql.Decimal(12, 2), cost('doc'))
     .input('Other', sql.Decimal(12, 2), cost('other'))
+    .input('Reason', sql.NVarChar(300), why(b))
+    .input('User', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Tr_SetClassCost');
   res.json({ ok: true });
 }));
@@ -515,27 +526,36 @@ router.post('/pay', PAY, wrap(async (req, res) => {
   const id = num(b.id, 'การลงทะเบียน', 1);
   const status = str(b.status, 5) || '';
   if (!id) bad('ต้องระบุการลงทะเบียน');
-  /* วางบิล : เลขและวันที่ใบแจ้งหนี้  รับเงิน : วันรับเงินและเลขใบเสร็จ (sp_Tr_SetBilling ใน Database/Finance_Collect.sql) */
-  const received = num(b.received, 'ยอดที่รับ', 0);
-  await (await pool()).request()
+  /* วางบิล : เลขและวันที่ใบแจ้งหนี้  รับเงิน : วันรับเงินและเลขใบเสร็จ (sp_Tr_SetBilling ใน Database/Training_Edit.sql)
+     ล้างการวางบิล / ถอยจากรับเงินต้องมีเหตุผล ถอยจากรับเงินต้องเป็นผู้จัดการ  รับบางส่วนบันทึกใน Ac_CashIn
+     ทุกขั้นอยู่ในธุรกรรมเดียว ขั้นใดไม่ผ่านจะไม่มีอะไรเปลี่ยน */
+  const received = num(b.received, 'ยอดที่รับ', 0) || 0;
+  const paidDate = date(b.paidDate, 'วันรับเงิน');
+  const cashDate = paidDate || new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const billing = (tx, st, extra, pd = paidDate) => new sql.Request(tx)
     .input('RegId', sql.Int, id)
-    .input('PayStatus', sql.VarChar(5), received > 0 && status === 'PAID' ? 'INV' : status)
-    .input('InvoiceNo', sql.VarChar(30), str(b.invoice, 30))
-    .input('InvoiceDate', sql.Date, date(b.invoiceDate, 'วันที่ใบแจ้งหนี้'))
-    .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน'))
+    .input('PayStatus', sql.VarChar(5), st)
+    .input('InvoiceNo', sql.VarChar(30), extra ? str(b.invoice, 30) : null)
+    .input('InvoiceDate', sql.Date, extra ? date(b.invoiceDate, 'วันที่ใบแจ้งหนี้') : null)
+    .input('PaidDate', sql.Date, pd)
     .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
     .input('UserName', sql.NVarChar(100), userOf(req))
-    .input('VatAmt', sql.Decimal(12, 2), num(b.vat, 'ภาษีขาย', 0))
-    .input('WhtAmt', sql.Decimal(12, 2), num(b.wht, 'หัก ณ ที่จ่าย', 0))
+    .input('VatAmt', sql.Decimal(12, 2), extra ? num(b.vat, 'ภาษีขาย', 0) : null)
+    .input('WhtAmt', sql.Decimal(12, 2), extra ? num(b.wht, 'หัก ณ ที่จ่าย', 0) : null)
+    .input('Reason', sql.NVarChar(300), why(b))
+    .input('IsMgr', sql.Bit, isMgr(req))
     .execute('dbo.sp_Tr_SetBilling');
-  if (received > 0) {
-    const row = (await (await pool()).request().input('Id', sql.Int, id).query(`
-      SELECT InvoiceNo, Amount, WhtAmt FROM dbo.Tr_Registration WHERE RegId = @Id`)).recordset[0];
+  await inTran(async tx => {
+    await billing(tx, received > 0 && status === 'PAID' ? 'INV' : status, true);
+    if (received <= 0) return;
+    const row = (await new sql.Request(tx).input('Id', sql.Int, id).query(`
+      SELECT InvoiceNo FROM dbo.Tr_Registration WHERE RegId = @Id`)).recordset[0];
     if (!row || !row.InvoiceNo) bad('รับบางส่วนต้องวางบิลและมีเลขใบแจ้งหนี้ก่อน');
-    await (await pool()).request()
+    const inv = String(row.InvoiceNo).trim();
+    await new sql.Request(tx)
       .input('Biz', sql.Char(3), 'TRN')
-      .input('InvoiceNo', sql.NVarChar(30), String(row.InvoiceNo).trim())
-      .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน') || new Date().toISOString().slice(0, 10))
+      .input('InvoiceNo', sql.NVarChar(30), inv)
+      .input('PaidDate', sql.Date, cashDate)
       .input('Amount', sql.Decimal(18, 2), received)
       .input('Discount', sql.Decimal(18, 2), 0)
       .input('Fee', sql.Decimal(18, 2), 0)
@@ -547,17 +567,11 @@ router.post('/pay', PAY, wrap(async (req, res) => {
       .input('UserName', sql.NVarChar(100), userOf(req))
       .output('CashId', sql.Int)
       .execute('dbo.sp_Ac_SaveCashIn');
-    const paid = Number(row.Amount) - received <= 0.009;
-    if (status === 'PAID' || paid) {
-      await (await pool()).request()
-        .input('RegId', sql.Int, id)
-        .input('PayStatus', sql.VarChar(5), 'PAID')
-        .input('PaidDate', sql.Date, date(b.paidDate, 'วันรับเงิน'))
-        .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30))
-        .input('UserName', sql.NVarChar(100), userOf(req))
-        .execute('dbo.sp_Tr_SetBilling');
-    }
-  }
+    /* รับครบเมื่อไม่เหลือยอดค้างในลูกหนี้ (รวมรับบางส่วนครั้งก่อน ๆ) */
+    const left = (await new sql.Request(tx).input('No', sql.NVarChar(30), inv)
+      .query(`SELECT n = COUNT(*) FROM dbo.v_Ac_OpenInvoice WHERE Biz = 'TRN' AND InvoiceNo = @No`)).recordset[0].n;
+    if (status === 'PAID' || !left) await billing(tx, 'PAID', false, cashDate);
+  });
   res.json({ ok: true });
 }));
 
@@ -680,6 +694,77 @@ router.post('/discount-approve', need(...MANAGERS), wrap(async (req, res) => {
     .input('RegId', sql.Int, id)
     .input('User', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Tr_ApproveDiscount');
+  res.json({ ok: true });
+}));
+
+router.post('/discount-reject', REG, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'การลงทะเบียน', 1);
+  if (!id || !why(b)) bad('ต้องมีการลงทะเบียนและเหตุผล');
+  await regOwn(req, id);
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('Reason', sql.NVarChar(300), why(b))
+    .input('IsMgr', sql.Bit, isMgr(req))
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_RejectDiscount');
+  res.json({ ok: true });
+}));
+
+async function regOwn(req, id) {
+  const own = await (await pool()).request().input('Id', sql.Int, id).query(`SELECT CustomerId FROM dbo.Tr_Registration WHERE RegId = @Id`);
+  if (!own.recordset.length) bad('ไม่พบการลงทะเบียน');
+  await assertMine(req, t(own.recordset[0].CustomerId));
+}
+
+/* แก้การลงทะเบียน : ลูกค้า (ก่อนวางบิล) ผู้แนะนำ ที่มา  เจ้าหน้าที่ / ผู้จัดการ */
+router.post('/reg-edit', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'การลงทะเบียน', 1);
+  if (!id || !why(b)) bad('ต้องมีการลงทะเบียนและเหตุผล');
+  const customer = str(b.customer, 20);
+  const source = str(b.source, 5);
+  if (source && !['SALE', 'TEAM', 'WEB'].includes(source)) bad('ที่มาของผู้สมัครไม่ถูกต้อง');
+  const setRefer = Object.prototype.hasOwnProperty.call(b, 'refer');
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('CustomerId', sql.VarChar(20), customer)
+    .input('Source', sql.VarChar(5), source)
+    .input('ReferSaleName', sql.NVarChar(100), setRefer ? str(b.refer, 100) : null)
+    .input('SetRefer', sql.Bit, setRefer ? 1 : 0)
+    .input('Reason', sql.NVarChar(300), why(b))
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_EditReg');
+  res.json({ ok: true });
+}));
+
+/* เพิ่มคนในใบเดิม (ยังไม่วางบิล) : Sale ทำได้กับลูกค้าตัวเอง */
+router.post('/reg-add', REG, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'การลงทะเบียน', 1);
+  const names = Array.isArray(b.names) ? b.names.map(x => ({
+    name: str(x.name, 150), position: str(x.position, 100), email: str(x.email, 150),
+  })).filter(x => x.name) : [];
+  if (!id || !names.length) bad('ต้องมีการลงทะเบียนและชื่อผู้เข้าอบรม');
+  await regOwn(req, id);
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('Names', sql.NVarChar(sql.MAX), JSON.stringify(names))
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_AddAttendees');
+  res.json({ ok: true });
+}));
+
+/* ยกเลิกทั้งใบ (ยังไม่วางบิล) : เจ้าหน้าที่ / ผู้จัดการ */
+router.post('/reg-cancel', EDIT, wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = num(b.id, 'การลงทะเบียน', 1);
+  if (!id || !why(b)) bad('ต้องมีการลงทะเบียนและเหตุผล');
+  await (await pool()).request()
+    .input('RegId', sql.Int, id)
+    .input('Reason', sql.NVarChar(300), why(b))
+    .input('User', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Tr_CancelReg');
   res.json({ ok: true });
 }));
 

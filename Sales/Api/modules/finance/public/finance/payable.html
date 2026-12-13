@@ -5,12 +5,14 @@
 <title>เจ้าหนี้ผู้ขาย</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
+<style>#dlg [hidden]{display:none!important}</style>
 </head>
 <body>
 <header>
   <h1>เจ้าหนี้ผู้ขาย</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="collect.html#cash">เงินเข้าออกรายเดือน</a> · <a href="../product/purchase.html">ใบสั่งซื้อ</a></span>
+  <span class="nav"><a href="collect.html#cash">เงินเข้าออกรายเดือน</a> · <a href="../procurement/purchase.html">ใบสั่งซื้อ</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -30,9 +32,10 @@
       <div class="w2"><label>ยอดตามใบแจ้งหนี้ (ว่าง = เท่ากับยอดรับ)</label><input id="pAmt" type="number" min="0" step="0.01"></div>
       <div class="w2"><label>อ้างอิงการจ่าย</label><input id="pRef" maxlength="60" placeholder="เลขเช็ค / โอน"></div>
       <div class="w2"><label>จ่ายบางส่วน (ว่าง = จ่ายครบ)</label><input id="pPart" type="number" min="0" step="0.01"></div>
-      <div class="w4"><label>เหตุผล เมื่อลบวันที่จ่าย</label><input id="pWhy" maxlength="300"></div>
+      <div class="w4"><label>เหตุผล (ยกเลิกการจ่าย / แก้เลขใบแจ้งหนี้ ครบกำหนด)</label><input id="pWhy" maxlength="300"></div>
+      <p class="note w4" id="pNote"></p>
     </div></div>
-    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn danger" id="bVoid">ยกเลิกการจ่าย</button><button class="btn primary" id="bSave">บันทึก</button></div>
   </div></div>
 </main>
 <script src="payable.js"></script>

@@ -5,7 +5,7 @@
    การรับชำระมาจากโปรแกรมเดิมตอนซิงก์  วงเงินเครดิตบันทึกผ่าน sp_Cus_SetCreditLimit     */
 const express = require('express');
 const { sql, pool } = require('../../db');
-const { userOf, str, date, num: reqNum, bad, wrap } = require('../../routes/util');
+const { userOf, str, date, num: reqNum, bad, wrap, inTran } = require('../../routes/util');
 const auth = require('../../routes/auth');
 
 const router = express.Router();
@@ -15,6 +15,9 @@ const INV_FIELDS = ['InvoiceNo', 'InvoiceDate', 'CustomerID', 'CustomerName', 'S
 const LINE_FIELDS = ['InvoiceNo', 'Ref', 'Description', 'Amount', 'Biz'];
 
 const num = v => v == null ? 0 : Number(v);
+const isMgr = req => auth.has(req.user, ...auth.MANAGERS);
+/* เหตุผลที่แก้ / ยกเลิก (proc ตรวจซ้ำ) */
+const why = v => str(v, 300) || bad('กรุณาใส่เหตุผล');
 const text = v => v == null ? null : String(v).trim() || null;
 
 router.get('/data', wrap(async (req, res) => {
@@ -121,6 +124,88 @@ router.get('/data', wrap(async (req, res) => {
     })),
     lineFields: LINE_FIELDS,
     lines: q.recordsets[2].map(r => LINE_FIELDS.map(f => f === 'Amount' ? Math.round(num(r[f]) * 100) / 100 : text(r[f]))),
+  });
+}));
+
+/* Phase 3 · กำไรประมาณการเทียบกำไรจริง (ซ่อมมีต้นทุนจริง · อื่น ๆ ใช้ต้นทุนในใบ) */
+router.get('/profit', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT TOP (200) q.QNNo, q.QuotationType, q.CustomerID, q.CustomerName, q.ControlBy, q.QStatus,
+           EstSales = q.QuoPrice, EstCost = m.TotalCost, EstGP = m.GP, EstGPPct = m.GPPct,
+           ActCost = j.ActualCost, ActGP = j.ActualGP, HasActual = ISNULL(j.HasActual, 0),
+           PODate = CONVERT(CHAR(10), q.PODate, 23)
+    FROM dbo.v_Qt_MarginPct m
+    JOIN dbo.Qt_Quotation q ON q.QNNo = m.QNNo
+    LEFT JOIN dbo.v_Qt_RepairJob j ON j.QNNo = q.QNNo
+    WHERE q.QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED')
+    ORDER BY ISNULL(q.PODate, q.SubmitDate) DESC, q.QNNo DESC;
+
+    SELECT Sales = ISNULL(SUM(Qty * UnitPrice), 0), Cost = ISNULL(SUM(Qty * UnitCostAtSale), 0),
+           n = COUNT(*)
+    FROM dbo.Pd_SaleLine;
+
+    SELECT n = COUNT(*), Sales = ISNULL(SUM(QuoPrice), 0),
+           EstCost = ISNULL(SUM(CASE WHEN HasActual = 1 THEN ActualCost END), 0),
+           ActCost = ISNULL(SUM(CASE WHEN HasActual = 1 THEN ActualCost END), 0),
+           Missing = SUM(CASE WHEN Approved = 1 AND HasActual = 0 THEN 1 ELSE 0 END)
+    FROM dbo.v_Qt_RepairJob
+    WHERE Approved = 1;
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const rows = q.recordsets[0].map(r => {
+    const estSales = round(r.EstSales);
+    const estCost = round(r.EstCost);
+    const estGP = round(r.EstGP);
+    const hasActual = !!r.HasActual;
+    const actCost = hasActual ? round(r.ActCost) : null;
+    const actGP = hasActual ? round(r.ActGP) : null;
+    const varGP = hasActual && actGP != null ? round(actGP - estGP) : null;
+    return {
+      no: text(r.QNNo), type: text(r.QuotationType), cid: text(r.CustomerID), cust: text(r.CustomerName),
+      sale: text(r.ControlBy), st: text(r.QStatus), poDate: text(r.PODate),
+      estSales, estCost, estGP, estGPPct: r.EstGPPct == null ? null : Number(r.EstGPPct),
+      actCost, actGP, hasActual,
+      varGP, varPct: hasActual && estSales ? round((actGP - estGP) / estSales * 100) : null,
+    };
+  });
+  const prod = q.recordsets[1][0] || {};
+  const rep = q.recordsets[2][0] || {};
+  const withAct = rows.filter(x => x.hasActual);
+  function groupBy(key, nameKey) {
+    const map = new Map();
+    for (const x of rows) {
+      const k = x[key] || '(ไม่ระบุ)';
+      if (!map.has(k)) map.set(k, { key: k, name: nameKey ? (x[nameKey] || null) : null, n: 0, estSales: 0, estGP: 0, actN: 0, actGP: 0, varGP: 0 });
+      const g = map.get(k);
+      g.n += 1;
+      if (nameKey && !g.name && x[nameKey]) g.name = x[nameKey];
+      g.estSales = round(g.estSales + (x.estSales || 0));
+      g.estGP = round(g.estGP + (x.estGP || 0));
+      if (x.hasActual) {
+        g.actN += 1;
+        g.actGP = round(g.actGP + (x.actGP || 0));
+        g.varGP = round(g.varGP + (x.varGP || 0));
+      }
+    }
+    return [...map.values()].map(g => Object.assign(g, {
+      estGPPct: g.estSales ? round(g.estGP / g.estSales * 100) : null,
+    })).sort((a, b) => b.estGP - a.estGP);
+  }
+  res.json({
+    rows,
+    byCustomer: groupBy('cid', 'cust'),
+    byType: groupBy('type'),
+    bySale: groupBy('sale'),
+    summary: {
+      jobs: rows.length,
+      withActual: withAct.length,
+      estGP: round(rows.reduce((s, x) => s + (x.estGP || 0), 0)),
+      actGP: round(withAct.reduce((s, x) => s + (x.actGP || 0), 0)),
+      varGP: round(withAct.reduce((s, x) => s + (x.varGP || 0), 0)),
+      product: { n: num(prod.n), sales: round(prod.Sales), cost: round(prod.Cost), gp: round(num(prod.Sales) - num(prod.Cost)) },
+      repair: { n: num(rep.n), sales: round(rep.Sales), cost: round(rep.ActCost), missing: num(rep.Missing) },
+    },
   });
 }));
 
@@ -340,7 +425,8 @@ router.get('/writeoff', wrap(async (req, res) => {
     SET NOCOUNT ON;
     SELECT WriteOffId, InvoiceNo, CustomerID, CustomerName, Amount, Reason, Status,
            RequestedAt = CONVERT(CHAR(10), RequestedAt, 23), RequestedBy,
-           ApprovedAt = CONVERT(CHAR(10), ApprovedAt, 23), ApprovedBy
+           ApprovedAt = CONVERT(CHAR(10), ApprovedAt, 23), ApprovedBy,
+           CancelledAt = CONVERT(CHAR(10), CancelledAt, 23), CancelledBy, CancelReason
     FROM dbo.St_WriteOff
     ORDER BY CASE Status WHEN 'P' THEN 0 WHEN 'A' THEN 1 ELSE 2 END, WriteOffId DESC;
   `);
@@ -350,6 +436,7 @@ router.get('/writeoff', wrap(async (req, res) => {
       amount: Math.round(num(r.Amount) * 100) / 100, reason: text(r.Reason), status: text(r.Status),
       date: text(r.RequestedAt), by: text(r.RequestedBy),
       approved: text(r.ApprovedAt), approvedBy: text(r.ApprovedBy),
+      cancelled: text(r.CancelledAt), cancelledBy: text(r.CancelledBy), cancelReason: text(r.CancelReason),
     })),
   });
 }));
@@ -406,10 +493,12 @@ router.get('/income', wrap(async (req, res) => {
   });
 }));
 
+/* ยกเลิกคำขอ { id, reason } : ถอนการอนุมัติ (สถานะ A) ต้องเป็นผู้จัดการ */
 router.post('/writeoff-cancel', wrap(async (req, res) => {
   const id = reqNum(req.body && req.body.id, 'คำขอ', 1);
   if (id == null) bad('กรุณาระบุคำขอ');
   await (await pool()).request().input('WriteOffId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
+    .input('Reason', sql.NVarChar(300), why(req.body.reason)).input('IsMgr', sql.Bit, isMgr(req) ? 1 : 0)
     .execute('dbo.sp_St_CancelWriteOff');
   res.json({ ok: true });
 }));
@@ -449,11 +538,20 @@ router.get('/bank', wrap(async (req, res) => {
   res.json({ ok: true, year, rows, bankIn, bankOut, systemIn, systemOut });
 }));
 
+/* { id? , date, detail, amount, ref, note, reason }  id = แก้รายการเดิม (ต้องมีเหตุผล ค่าเดิมเก็บใน Ac_EditHist) */
 router.post('/bank', wrap(async (req, res) => {
   const when = date(req.body && req.body.date, 'วันที่') || bad('กรุณาระบุวันที่');
   const detail = str(req.body.detail, 200) || bad('กรุณาระบุรายการ');
   const amount = reqNum(req.body.amount, 'ยอด');
   if (amount == null || amount === 0) bad('ยอดต้องไม่เป็นศูนย์ เงินเข้าเป็นบวก เงินออกเป็นลบ');
+  if (req.body.id != null && req.body.id !== '') {
+    const id = reqNum(req.body.id, 'รายการ', 1);
+    await (await pool()).request().input('LineId', sql.Int, id).input('TxnDate', sql.Date, when).input('Detail', sql.NVarChar(200), detail)
+      .input('Amount', sql.Decimal(18, 2), amount).input('RefNo', sql.NVarChar(60), str(req.body.ref, 60)).input('Note', sql.NVarChar(400), str(req.body.note, 400))
+      .input('Reason', sql.NVarChar(300), why(req.body.reason)).input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Ac_EditBankLine');
+    return res.json({ ok: true, id });
+  }
   await (await pool()).request()
     .input('TxnDate', sql.Date, when)
     .input('Detail', sql.NVarChar(200), detail)
@@ -470,14 +568,8 @@ router.post('/bank', wrap(async (req, res) => {
 router.post('/bank-void', wrap(async (req, res) => {
   const id = reqNum(req.body && req.body.id, 'รายการ', 1);
   if (id == null) bad('กรุณาระบุรายการ');
-  const found = await (await pool()).request().input('Id', sql.Int, id)
-    .query(`SELECT TxnDate FROM dbo.Ac_BankLine WHERE LineId = @Id AND IsActive = 1`);
-  if (!found.recordset.length) bad('ไม่พบรายการ');
-  await (await pool()).request().input('D', sql.Date, found.recordset[0].TxnDate).execute('dbo.sp_Ac_AssertOpen');
-  const q = await (await pool()).request().input('Id', sql.Int, id).input('By', sql.NVarChar(100), userOf(req))
-    .query(`UPDATE dbo.Ac_BankLine SET IsActive = 0, UpdatedBy = @By, UpdatedAt = SYSDATETIME()
-            OUTPUT INSERTED.LineId WHERE LineId = @Id AND IsActive = 1`);
-  if (!q.recordset.length) bad('ไม่พบรายการ');
+  await (await pool()).request().input('LineId', sql.Int, id).input('Reason', sql.NVarChar(300), why(req.body.reason))
+    .input('UserName', sql.NVarChar(100), userOf(req)).execute('dbo.sp_Ac_VoidBankLine');
   res.json({ ok: true });
 }));
 
@@ -487,7 +579,7 @@ router.get('/expenses', wrap(async (req, res) => {
   const q = await (await pool()).request().input('Days', sql.Int, days).query(`
     SET NOCOUNT ON;
     SELECT ExpenseId, ExpenseDate = CONVERT(CHAR(10), ExpenseDate, 23), Payee, Title, Amount, QNNo, ClassNo, Note, Category, VatAmt, Status, UpdatedBy,
-           DocNo, ExpCode, SupInvoiceNo
+           DocNo, ExpCode, SupInvoiceNo, ApprovedBy, Closed = CASE WHEN EXISTS (SELECT 1 FROM dbo.Ac_KpiClose k WHERE k.KpiYear = YEAR(ExpenseDate) AND k.KpiMonth = MONTH(ExpenseDate)) THEN 1 ELSE 0 END
     FROM dbo.Ac_Expense WHERE IsActive = 1
     ORDER BY ExpenseDate DESC, ExpenseId DESC;
     SELECT Src, ExpNo, ExpDate = CONVERT(CHAR(10), ExpDate, 23), DocNo, Payee, ExpCode, ExpName, Title, Net, Vat, Amount, ByName, Remarks
@@ -499,7 +591,10 @@ router.get('/expenses', wrap(async (req, res) => {
     id: num(r.ExpenseId), src: 'BOOK', date: text(r.ExpenseDate), payee: text(r.Payee), title: text(r.Title),
     amount: Math.round(num(r.Amount) * 100) / 100, qn: text(r.QNNo), classNo: text(r.ClassNo), note: text(r.Note),
     category: text(r.Category), vat: Math.round(num(r.VatAmt) * 100) / 100, status: text(r.Status), by: text(r.UpdatedBy),
-    no: text(r.DocNo), expCode: text(r.ExpCode), doc: text(r.SupInvoiceNo),
+    no: text(r.DocNo), expCode: text(r.ExpCode), doc: text(r.SupInvoiceNo), approvedBy: text(r.ApprovedBy),
+    /* แก้ได้ : ยังไม่ออกเลข เดือนยังไม่ปิด  ยกเลิก : อนุมัติแล้ว (ยอดถึงเกณฑ์) / ออกเลขแล้ว ต้องผู้จัดการ */
+    canEdit: !r.DocNo && !r.Closed,
+    canVoid: !r.Closed && (isMgr(req) || !(r.DocNo || r.ApprovedBy || (r.Status === 'A' && num(r.Amount) >= 20000))),
   }));
   const legacy = q.recordsets[1].map(r => ({
     id: null, src: text(r.Src), no: text(r.ExpNo), doc: text(r.DocNo), date: text(r.ExpDate), payee: text(r.Payee), title: text(r.Title),
@@ -519,8 +614,20 @@ router.get('/expenses', wrap(async (req, res) => {
   res.json({ days, rows, jobs: [...jobs.values()].sort((a, b) => b.amount - a.amount) });
 }));
 
+/* { id?, date, payee, title, amount, qn, classNo, note, category, vat, reason }  id = แก้ (ยังไม่ออกเลข ต้องมีเหตุผล) */
 router.post('/expense', wrap(async (req, res) => {
   const b = req.body || {};
+  if (b.id != null && b.id !== '') {
+    const id = reqNum(b.id, 'รายจ่าย', 1);
+    await (await pool()).request().input('ExpenseId', sql.Int, id)
+      .input('ExpenseDate', sql.Date, date(b.date, 'วันที่จ่าย')).input('Payee', sql.NVarChar(200), str(b.payee, 200))
+      .input('Title', sql.NVarChar(200), str(b.title, 200)).input('Amount', sql.Decimal(18, 2), reqNum(b.amount, 'ยอด', 0))
+      .input('QNNo', sql.NVarChar(30), str(b.qn, 30)).input('ClassNo', sql.VarChar(20), str(b.classNo, 20)).input('Note', sql.NVarChar(400), str(b.note, 400))
+      .input('Category', sql.NVarChar(40), str(b.category, 40)).input('VatAmt', sql.Decimal(18, 2), reqNum(b.vat, 'ภาษีซื้อ', 0) || 0)
+      .input('Reason', sql.NVarChar(300), why(b.reason)).input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Ac_EditExpense');
+    return res.json({ ok: true, id });
+  }
   const r = await (await pool()).request()
     .input('ExpenseDate', sql.Date, date(b.date, 'วันที่จ่าย'))
     .input('Payee', sql.NVarChar(200), str(b.payee, 200))
@@ -543,6 +650,8 @@ router.post('/expense-void', wrap(async (req, res) => {
   await (await pool()).request()
     .input('ExpenseId', sql.Int, id)
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('Reason', sql.NVarChar(300), why(req.body.reason))
+    .input('IsMgr', sql.Bit, isMgr(req) ? 1 : 0)
     .execute('dbo.sp_Ac_VoidExpense');
   res.json({ ok: true });
 }));
@@ -671,8 +780,40 @@ router.get('/lines', wrap(async (req, res) => {
   });
 }));
 
+/* GET /cash?invoice=   รับเงินที่บันทึกในระบบนี้ของใบหนึ่ง (แก้ / ยกเลิกได้เมื่อเดือนยังไม่ปิด) */
+router.get('/cash', wrap(async (req, res) => {
+  const invoice = str(req.query.invoice, 30) || bad('กรุณาระบุใบแจ้งหนี้');
+  const q = await (await pool()).request().input('I', sql.NVarChar(30), invoice).query(`
+    SELECT CashId, Biz, PaidDate = CONVERT(CHAR(10), PaidDate, 23), Amount, Discount, Fee, Wht, ReceiptNo, WhtCertNo,
+           WhtCertDate = CONVERT(CHAR(10), WhtCertDate, 23), Note, UpdatedBy,
+           Closed = CASE WHEN EXISTS (SELECT 1 FROM dbo.Ac_KpiClose k WHERE k.KpiYear = YEAR(PaidDate) AND k.KpiMonth = MONTH(PaidDate)) THEN 1 ELSE 0 END
+    FROM dbo.Ac_CashIn WHERE InvoiceNo = @I AND IsActive = 1 ORDER BY PaidDate, CashId`);
+  const m = v => Math.round(num(v) * 100) / 100;
+  res.json({
+    rows: q.recordset.map(r => ({
+      id: r.CashId, biz: text(r.Biz), date: text(r.PaidDate), amount: m(r.Amount), discount: m(r.Discount), fee: m(r.Fee), wht: m(r.Wht),
+      receipt: text(r.ReceiptNo), cert: text(r.WhtCertNo), certDate: text(r.WhtCertDate), note: text(r.Note), by: text(r.UpdatedBy), canEdit: !r.Closed,
+    })),
+  });
+}));
+
+/* { id?, biz, invoice, date, amount, discount, fee, wht, receipt, cert, certDate, note, reason }  id = แก้รับเงินเดิม (ใบเดิม ต้องมีเหตุผล) */
 router.post('/cash', wrap(async (req, res) => {
   const b = req.body || {};
+  if (b.id != null && b.id !== '') {
+    const id = reqNum(b.id, 'รายการรับเงิน', 1);
+    await (await pool()).request().input('CashId', sql.Int, id)
+      .input('PaidDate', sql.Date, date(b.date, 'วันรับเงิน'))
+      .input('Amount', sql.Decimal(18, 2), reqNum(b.amount, 'ยอดรับ', 0) || 0)
+      .input('Discount', sql.Decimal(18, 2), reqNum(b.discount, 'ส่วนลด', 0) || 0)
+      .input('Fee', sql.Decimal(18, 2), reqNum(b.fee, 'ค่าธรรมเนียม', 0) || 0)
+      .input('Wht', sql.Decimal(18, 2), reqNum(b.wht, 'หัก ณ ที่จ่าย', 0) || 0)
+      .input('ReceiptNo', sql.NVarChar(30), str(b.receipt, 30)).input('WhtCertNo', sql.NVarChar(40), str(b.cert, 40))
+      .input('WhtCertDate', sql.Date, date(b.certDate, 'วันที่หนังสือ')).input('Note', sql.NVarChar(400), str(b.note, 400))
+      .input('Reason', sql.NVarChar(300), why(b.reason)).input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Ac_EditCashIn');
+    return res.json({ ok: true, id });
+  }
   const r = await (await pool()).request()
     .input('Biz', sql.Char(3), str(b.biz, 3))
     .input('InvoiceNo', sql.NVarChar(30), str(b.invoice, 30))
@@ -691,6 +832,15 @@ router.post('/cash', wrap(async (req, res) => {
   res.json({ ok: true, id: r.output.CashId });
 }));
 
+/* { id, reason }  ยกเลิกรับเงินที่บันทึกผิด : ยอดกลับไปเป็นหนี้ค้าง */
+router.post('/cash-void', wrap(async (req, res) => {
+  const id = reqNum(req.body && req.body.id, 'รายการรับเงิน', 1);
+  if (id == null) bad('กรุณาระบุรายการรับเงิน');
+  await (await pool()).request().input('CashId', sql.Int, id).input('Reason', sql.NVarChar(300), why(req.body.reason))
+    .input('UserName', sql.NVarChar(100), userOf(req)).execute('dbo.sp_Ac_VoidCashIn');
+  res.json({ ok: true });
+}));
+
 router.post('/expense-approve', wrap(async (req, res) => {
   const id = reqNum(req.body && req.body.id, 'รายจ่าย', 1);
   if (id == null) bad('กรุณาระบุรายจ่าย');
@@ -702,26 +852,45 @@ router.post('/expense-approve', wrap(async (req, res) => {
 router.post('/bank-import', wrap(async (req, res) => {
   const csv = String((req.body && req.body.csv) || '');
   const lines = csv.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  let n = 0;
+  const rows = [];
   for (const line of lines) {
     const c = line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(c[0])) continue;
     const amount = Number(c[1]);
     if (!Number.isFinite(amount) || amount === 0 || !c[2]) continue;
-    await (await pool()).request()
-      .input('TxnDate', sql.Date, c[0])
-      .input('Detail', sql.NVarChar(200), c[2].slice(0, 200))
-      .input('Amount', sql.Decimal(18, 2), amount)
-      .input('RefNo', sql.NVarChar(60), (c[3] || '').slice(0, 60) || null)
-      .input('Note', sql.NVarChar(400), null)
-      .input('MatchKind', sql.VarChar(10), null)
-      .input('MatchRef', sql.NVarChar(60), null)
-      .input('UserName', sql.NVarChar(100), userOf(req))
-      .execute('dbo.sp_Ac_SaveBankLine');
-    n += 1;
+    rows.push({ d: c[0], amount: Math.round(amount * 100) / 100, detail: c[2].slice(0, 200), ref: (c[3] || '').slice(0, 60) || null });
   }
-  if (!n) bad('ไม่พบแถวที่ใช้ได้ รูปแบบคือ วันที่,ยอด,รายการ,เลขอ้างอิง');
-  res.json({ ok: true, n });
+  if (!rows.length) bad('ไม่พบแถวที่ใช้ได้ รูปแบบคือ วันที่,ยอด,รายการ,เลขอ้างอิง');
+  /* กันนำเข้าซ้ำ : แถวที่เหมือนกัน (วันที่ ยอด รายการ เลขอ้างอิง) นำเข้าเฉพาะส่วนที่เกินจำนวนที่มีอยู่แล้ว
+     statement จริงมีแถวซ้ำกันได้ (เช่นค่าธรรมเนียม 2 ครั้ง) จึงนับจำนวน ไม่ตัดทิ้งทั้งหมด  ทั้งไฟล์อยู่ในธุรกรรมเดียว */
+  const key = x => [x.d, x.amount.toFixed(2), x.detail, x.ref || ''].join('\u0001');
+  const want = new Map();
+  for (const x of rows) { const k = key(x); want.set(k, (want.get(k) || []).concat([x])); }
+  let n = 0, skipped = 0;
+  await inTran(async tx => {
+    for (const [, list] of want) {
+      const x = list[0];
+      const have = (await new sql.Request(tx).input('D', sql.Date, x.d).input('A', sql.Decimal(18, 2), x.amount)
+        .input('T', sql.NVarChar(200), x.detail).input('R', sql.NVarChar(60), x.ref).query(`
+        SELECT n = COUNT(*) FROM dbo.Ac_BankLine WITH (UPDLOCK, HOLDLOCK)
+        WHERE IsActive = 1 AND TxnDate = @D AND Amount = @A AND Detail = @T AND ISNULL(RefNo, N'') = ISNULL(@R, N'')`)).recordset[0].n;
+      skipped += Math.min(have, list.length);
+      for (const y of list.slice(have)) {
+        await new sql.Request(tx)
+          .input('TxnDate', sql.Date, y.d)
+          .input('Detail', sql.NVarChar(200), y.detail)
+          .input('Amount', sql.Decimal(18, 2), y.amount)
+          .input('RefNo', sql.NVarChar(60), y.ref)
+          .input('Note', sql.NVarChar(400), null)
+          .input('MatchKind', sql.VarChar(10), null)
+          .input('MatchRef', sql.NVarChar(60), null)
+          .input('UserName', sql.NVarChar(100), userOf(req))
+          .execute('dbo.sp_Ac_SaveBankLine');
+        n += 1;
+      }
+    }
+  });
+  res.json({ ok: true, n, skipped });
 }));
 
 router.post('/bank-match', wrap(async (req, res) => {

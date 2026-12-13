@@ -28,6 +28,11 @@ async function call(path, body) {
       } catch (e) { /* ลบไปแล้ว */ }
     }
     await p.request().input('c', sql.VarChar(20), COURSE).query(`
+      IF OBJECT_ID('dbo.Tr_EditHist') IS NOT NULL
+        DELETE h FROM dbo.Tr_EditHist h
+         WHERE (h.Tbl IN ('CLASS', 'COST') AND h.RowId IN (SELECT c.ClassNo FROM dbo.Tr_Class c JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId WHERE co.CourseCode = @c))
+            OR (h.Tbl IN ('REG', 'BILL') AND h.RowId IN (SELECT CONVERT(NVARCHAR(30), g.RegId) FROM dbo.Tr_Registration g JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId WHERE co.CourseCode = @c))
+            OR (h.Tbl IN ('ATT', 'RESULT') AND h.RowId IN (SELECT CONVERT(NVARCHAR(30), a.AttendeeId) FROM dbo.Tr_Attendee a JOIN dbo.Tr_Registration g ON g.RegId = a.RegId JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId WHERE co.CourseCode = @c));
       DELETE e FROM dbo.Tr_Evaluation e
         JOIN dbo.Tr_Attendee a ON a.AttendeeId = e.AttendeeId
         JOIN dbo.Tr_Registration g ON g.RegId = a.RegId
@@ -139,7 +144,7 @@ async function call(path, body) {
     ok(done.body.unpaid.some(g => g.classNo === classNo), 'รุ่นที่จบแล้วยังค้างชำระ', done.body.unpaid);
     r = await call('/api/training/pay', { id: done.body.regs.find(g => g.classNo === classNo).id, status: 'PAID', paidDate: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10) });
     ok(r.status === 200, 'บันทึกรับเงินแล้ว', r.body);
-    r = await call('/api/training/class-cost', { classNo, trainer: 1000, venue: 500, food: 100, doc: 50, other: 0 });
+    r = await call('/api/training/class-cost', { classNo, trainer: 1000, venue: 500, food: 100, doc: 50, other: 0, reason: 'ทดสอบแผน รุ่นจบแล้ว' });
     ok(r.status === 200, 'บันทึกต้นทุนรุ่น', r.body);
     r = await call('/api/training/evaluation', { id: att.id, content: 5, trainer: 4, venue: 3, interest: 'IH', comment: 'ทดสอบ' });
     ok(r.status === 200, 'บันทึกแบบประเมิน', r.body);

@@ -29,7 +29,7 @@ function mount(router, ctx) {
       SELECT TOP (100) a.ActivityID, a.Kind, ActDate = CONVERT(CHAR(10), a.ActDate, 23), a.ContactID, a.ContactName, a.Subject, a.Detail,
              a.QNNo, NextDate = CONVERT(CHAR(10), a.NextDate, 23), a.NextAction, a.SaleName, a.CreatedBy, a.CreatedLogin,
              CreatedAt = CONVERT(CHAR(16), a.CreatedAt, 120), DoneAt = CONVERT(CHAR(16), a.DoneAt, 120), a.DoneBy,
-             VoidAt = CONVERT(CHAR(16), a.VoidAt, 120), a.VoidBy, a.VoidReason
+             VoidAt = CONVERT(CHAR(16), a.VoidAt, 120), a.VoidBy, a.VoidReason, Closed = dbo.fn_Kpi_MonthClosed(a.ActDate)
       FROM dbo.Crm_Activity a WHERE a.CustomerNo = @Cid
       ORDER BY a.ActDate DESC, a.ActivityID DESC;
       SELECT TOP (30) c.ContactID, c.ContactName, c.Position, c.Phone, c.Mobile, c.Email FROM dbo.Cus_Contact c
@@ -47,7 +47,7 @@ function mount(router, ctx) {
         id: r.ActivityID, kind: r.Kind, date: d(r.ActDate), contactId: r.ContactID, contact: t(r.ContactName) || '',
         subject: t(r.Subject) || '', detail: t(r.Detail) || '', qn: t(r.QNNo) || '', next: d(r.NextDate), nextAction: t(r.NextAction) || '',
         sale: t(r.SaleName) || '', by: t(r.CreatedBy) || '', at: t(r.CreatedAt),
-        doneAt: t(r.DoneAt), doneBy: t(r.DoneBy) || '', voidAt: t(r.VoidAt), voidBy: t(r.VoidBy) || '', voidReason: t(r.VoidReason) || '', canVoid: !!canVoid(r),
+        doneAt: t(r.DoneAt), doneBy: t(r.DoneBy) || '', voidAt: t(r.VoidAt), voidBy: t(r.VoidBy) || '', voidReason: t(r.VoidReason) || '', canVoid: !!canVoid(r) && !r.VoidAt && !r.Closed, canEdit: !!canVoid(r) && !r.VoidAt && !r.Closed,
       })),
       contacts: q.recordsets[2].map(r => ({
         id: r.ContactID, name: t(r.ContactName) || '', position: t(r.Position) || '', phone: t(r.Mobile) || t(r.Phone) || '', email: t(r.Email) || '',
@@ -131,18 +131,50 @@ function mount(router, ctx) {
     res.json({ ok: true, id });
   }));
 
-  /* POST /api/crm/activity/void  { id, reason }   ยกเลิกบันทึกที่ผิด (ไม่ลบ) : ผู้บันทึกเอง หรือผู้ที่เห็นทั้งหมด */
+  /* POST /api/crm/activity/edit  { id, kind, date, contactId?, contact?, subject, detail?, qn?, next?, nextAction?, reason? }
+     แก้บันทึกที่ลงผิด : ผู้บันทึกเอง หรือผู้ที่เห็นทั้งหมด  เดือนที่ปิด KPI แล้วไม่ได้  ค่าเดิมเก็บใน Crm_ActivityHist */
+  router.post('/activity/edit', wrap(async (req, res) => {
+    const b = req.body || {};
+    const id = idOf(b.id);
+    const old = await rowOf(req, id);
+    const cid = t(old.CustomerNo);
+    const kind = str(b.kind, 10) || bad('กรุณาเลือกช่องทาง');
+    if (!KINDS.includes(kind)) bad('ช่องทางไม่ถูกต้อง');
+    const actDate = date(b.date, 'วันที่ติดต่อ') || bad('กรุณาใส่วันที่ติดต่อ');
+    if (ymd(actDate) > today()) bad('วันที่ติดต่อต้องไม่เกินวันนี้');
+    const subject = str(b.subject, 200) || bad('กรุณาใส่เรื่องที่คุย');
+    const qn = str(b.qn, 30), next = date(b.next, 'วันนัดติดตาม'), nextAction = str(b.nextAction, 200);
+    if (next && ymd(next) < ymd(actDate)) bad('วันนัดติดตามต้องไม่ก่อนวันที่ติดต่อ');
+    if (nextAction && !next) bad('กรุณาใส่วันนัดติดตาม');
+    const contactId = b.contactId == null || b.contactId === '' ? null : idOf(b.contactId);
+    let contact = str(b.contact, 150);
+    const db = await pool();
+    const chk = await db.request().input('Cid', sql.NVarChar(20), cid).input('Qn', sql.NVarChar(30), qn).input('Ct', sql.Int, contactId).query(`
+      SET NOCOUNT ON;
+      SELECT ok = COUNT(*) FROM dbo.Qt_Quotation WHERE QNNo = @Qn AND CustomerID = @Cid;
+      SELECT c.ContactName FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID WHERE c.ContactID = @Ct AND p.CustomerNo = @Cid;`);
+    if (qn && !chk.recordsets[0][0].ok) bad('ใบเสนอราคานี้ไม่ใช่ของลูกค้ารายนี้');
+    if (contactId) { const ct = chk.recordsets[1][0]; if (!ct) bad('ผู้ติดต่อนี้ไม่ใช่ของลูกค้ารายนี้'); contact = contact || t(ct.ContactName); }
+    await db.request().input('Id', sql.Int, id).input('Kind', sql.VarChar(10), kind).input('ActDate', sql.Date, actDate)
+      .input('ContactID', sql.Int, contactId).input('ContactName', sql.NVarChar(150), contact)
+      .input('Subject', sql.NVarChar(200), subject).input('Detail', sql.NVarChar(2000), str(b.detail, 2000)).input('QNNo', sql.NVarChar(30), qn)
+      .input('NextDate', sql.Date, next).input('NextAction', sql.NVarChar(200), nextAction)
+      .input('User', sql.NVarChar(100), userOf(req)).input('Login', sql.NVarChar(100), (req.user && req.user.login) || null)
+      .input('CanAll', sql.Bit, scopeOf(req).seeAll ? 1 : 0).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+      .execute('dbo.sp_Crm_EditActivity');
+    res.json({ ok: true, id });
+  }));
+
+  /* POST /api/crm/activity/void  { id, reason }   ยกเลิกบันทึกที่ผิด (ไม่ลบ) : ผู้บันทึกเอง หรือผู้ที่เห็นทั้งหมด  เดือนที่ปิด KPI แล้วไม่ได้ */
   router.post('/activity/void', wrap(async (req, res) => {
     const b = req.body || {};
     const id = idOf(b.id);
     const reason = str(b.reason, 200) || bad('กรุณาใส่เหตุผลที่ยกเลิก');
-    const r = await rowOf(req, id);
-    if (r.VoidAt) return res.json({ ok: true, id });
-    const login = req.user && req.user.login;
-    const own = (login && t(r.CreatedLogin) === login) || t(r.CreatedBy) === userOf(req);
-    if (!own && !scopeOf(req).seeAll) bad('ยกเลิกได้เฉพาะบันทึกของตัวเอง');
-    await (await pool()).request().input('Id', sql.Int, id).input('By', sql.NVarChar(100), userOf(req)).input('R', sql.NVarChar(200), reason)
-      .query('UPDATE dbo.Crm_Activity SET VoidAt = SYSDATETIME(), VoidBy = @By, VoidReason = @R WHERE ActivityID = @Id AND VoidAt IS NULL');
+    await rowOf(req, id);
+    await (await pool()).request().input('Id', sql.Int, id).input('Reason', sql.NVarChar(200), reason)
+      .input('User', sql.NVarChar(100), userOf(req)).input('Login', sql.NVarChar(100), (req.user && req.user.login) || null)
+      .input('CanAll', sql.Bit, scopeOf(req).seeAll ? 1 : 0)
+      .execute('dbo.sp_Crm_VoidActivity');
     res.json({ ok: true, id });
   }));
 }

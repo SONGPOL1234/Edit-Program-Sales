@@ -29,7 +29,7 @@ const rowsOf = d => d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f
   const p = await pool();
   let pid = null, stockFrom, reg = null, prdInv = null, alias = null;
   try {
-    const { MY_CUST, saleKey } = require('../modules/crm/scope');
+    const { MY_CUST, saleKey } = require('../routes/scope');
     const me = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
     const mineSet = new Set((await p.request().input('Me', sql.NVarChar(100), saleKey(me)).query(`SELECT CustomerNo FROM ${MY_CUST} x`)).recordset.map(x => String(x.CustomerNo).trim()));
     const own = (cid, ...sales) => mineSet.has(String(cid || '').trim()) || sales.some(s => saleKey(s) === saleKey(me));

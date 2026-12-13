@@ -5,6 +5,7 @@
 <title>ธีม Precision · ตัวอย่างชิ้นส่วน</title>
 <link rel="stylesheet" href="sales.css">
 <script src="auth.js"></script>
+<script src="nav.js"></script>
 <style>
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .sw div{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:var(--fs-xs);background:var(--panel)}
@@ -17,7 +18,7 @@
 <body>
 <header>
   <h1>ธีม Precision</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · ตัวอย่างทุกชิ้นส่วนที่ใช้ได้</span>
+  <span class="nav">ตัวอย่างทุกชิ้นส่วนที่ใช้ได้</span>
   <label>ผู้บันทึก <input placeholder="ชื่อ"></label>
   <span class="asof">public/shared/sales.css</span>
 </header>
@@ -160,6 +161,16 @@
     </div>
     <div class="savebar" style="position:static;margin-top:12px"><div><span class="badge t-warning">ยังไม่บันทึก</span><span class="sp" style="flex:1"></span><button class="btn">ยกเลิกการแก้</button><button class="btn primary">บันทึก</button></div></div>
     <p class="note"><code>.dochead</code> หัวเอกสาร (<code>.dno</code> <code>.dmeta</code> <code>.dacts</code> <code>.dtotal</code>) · <code>.steps</code> ลำดับขั้นของใบ li <code>.done .cur .warn .part .bad</code> · <code>.docgrid &gt; .docmain + .docside</code> เนื้อหากับแถบสรุปขวา · <code>.sect &gt; .shead / .sbody / .sfoot</code> กล่องส่วนของเอกสาร (<code>.fold</code> แบบพับ) · <code>.lmeta</code> บรรทัดรอง · <code>tr.editing</code> แถวที่กำลังแก้ · <code>.checks</code> รายการตรวจก่อนส่ง · <code>.sumrow</code> แถวยอด · <code>.savebar</code> แถบบันทึกติดล่าง · <code>.selbar</code> แถบเมื่อเลือกหลายแถว · <code>details.dd &gt; .ddm</code> เมนูปุ่ม · <code>.facts</code> ข้อมูลสามคอลัมน์</p>
+  </section>
+
+  <section class="panel">
+    <h2>ค้นหาทั้งระบบ (Ctrl+K)</h2>
+    <p class="note">ทุกหน้าโหลด <code>search.js</code> ผ่าน <code>nav.js</code> · คลาส <code>.gs-back .gs-box .gs-q .gs-list .gs-row .gs-foot</code> · เปรียบเทียบ Revision ใช้ <code>.rev-diff</code> กับ <code>ins/del/.chg</code></p>
+    <div class="row2">
+      <button class="btn" type="button" onclick="window.SalesSearch && SalesSearch.open()">เปิดค้นหา</button>
+      <span class="lmeta">หรือกด Ctrl+K / Cmd+K</span>
+    </div>
+    <p class="rev-diff" style="margin-top:10px"><del>ราคาเดิม 1,000</del> → <span class="chg">1,000 → <b>1,200</b></span> · <ins>รายการใหม่</ins></p>
   </section>
 
   <div class="mback" id="dlg" onclick="if(event.target===this)this.classList.remove('show')">

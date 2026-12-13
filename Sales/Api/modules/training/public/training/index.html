@@ -22,13 +22,14 @@
 @media(max-width:900px){.split{grid-template-columns:1fr}}
 </style>
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 <script src="../shared/collectlog.js"></script>
 </head>
 <body>
 <header>
   <h1>อบรม</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">โมดูลอบรม</a> · <a href="today.html">งานวันนี้</a> · <a href="../quotation/">Quotation</a></span>
+  <span class="nav"><a href="today.html">งานวันนี้</a> · <a href="../quotation/">Quotation</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -184,6 +185,18 @@
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bReg">บันทึกลงทะเบียน</button></div>
   </div></div>
+  <div class="mback" id="dlgRegEdit"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3>แก้การลงทะเบียน</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><p class="hint" id="reInfo"></p><div class="form">
+      <input type="hidden" id="reId">
+      <div class="w2"><label>รหัสลูกค้า</label><input id="reCust" maxlength="20"></div>
+      <div><label>ที่มา</label><select id="reSource"><option value="TEAM">ทีมอบรม</option><option value="SALE">Sale สอบเทียบส่งต่อ</option><option value="WEB">เว็บ</option></select></div>
+      <div><label>Sale ที่ส่งต่อ</label><select id="reRefer"><option value="">ไม่ระบุ</option></select></div>
+      <div class="w4"><label>เหตุผล *</label><input id="reWhy" maxlength="300"></div>
+      <div class="w4"><p class="note">เปลี่ยนลูกค้าได้เฉพาะใบที่ยังไม่วางบิล ผู้แนะนำมีผลกับ KPI ของ Sale เดือนที่ปิด KPI แล้วเปลี่ยนไม่ได้ ค่าเดิมเก็บไว้ในประวัติ</p></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bRegEdit">บันทึก</button></div>
+  </div></div>
   <div class="mback" id="dlgPay"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3>วางบิล / รับเงิน</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><p class="hint" id="pyInfo"></p><div class="form">
@@ -197,7 +210,8 @@
       <div><label>หัก ณ ที่จ่าย</label><input id="pyWht" type="number" min="0" value="0"></div>
       <div><label>ยอดที่รับครั้งนี้</label><input id="pyGot" type="number" min="0" value="0"></div>
       <div><label>เลข 50 ทวิ</label><input id="pyCert"></div>
-      <div class="w4"><p class="note">เลขใบแจ้งหนี้ต้องไม่ซ้ำกับใบสอบเทียบ ใบขายสินค้า หรือใบอบรมของลูกค้ารายอื่น ลูกค้ารายเดียวกันหลายการลงทะเบียนใช้เลขเดียวกันได้ (รวมเป็นใบเดียว)</p></div>
+      <div class="w4" id="pyWhyBox" hidden><label>เหตุผลที่ล้างการวางบิล / ถอยจากรับเงิน *</label><input id="pyWhy" maxlength="300"></div>
+      <div class="w4"><p class="note">เลขใบแจ้งหนี้ต้องไม่ซ้ำกับใบสอบเทียบ ใบขายสินค้า หรือใบอบรมของลูกค้ารายอื่น ลูกค้ารายเดียวกันหลายการลงทะเบียนใช้เลขเดียวกันได้ (รวมเป็นใบเดียว) ล้างการวางบิลต้องมีเหตุผล ถอยจากรับเงินต้องเป็นผู้จัดการ และถ้ามีรับเงินบางส่วนต้องยกเลิกที่หน้าบัญชีก่อน</p></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bPay">บันทึก</button></div>
   </div></div>

@@ -12,6 +12,16 @@ const today = new Date().toISOString().slice(0, 10);
 const in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 const dlg = ListView.dialog("dlg");
+let ROWS = [], editId = null;
+/* เปิดหน้าต่างสัญญา : x = แก้สัญญาที่ยังใช้งาน (เปลี่ยนลูกค้าไม่ได้) */
+function openDlg(x) {
+  editId = x ? x.id : null;
+  $("dTitle").textContent = x ? "แก้สัญญา" : "สัญญารายปีใหม่";
+  $("cid").value = x ? x.cid : ""; $("cid").disabled = !!x;
+  ["title", "start", "end", "next", "note"].forEach(k => { $(k).value = x ? x[k] || "" : ""; });
+  $("amt").value = x ? x.amount : 0;
+  dlg.open();
+}
 const lv = ListView($("list"), {
   search: { ph: "ลูกค้า สัญญา หมายเหตุ", keys: ["cid", "name", "title", "note"] },
   dates: { k: "end", label: "สิ้นสุด" },
@@ -27,25 +37,27 @@ const lv = ListView($("list"), {
     { k: "cid", t: "ลูกค้า", type: "cust", name: "name" }, { k: "title", t: "สัญญา", wrap: true, html: x => `${ListView.esc(x.title)}<span class="age">${ListView.esc(x.note || "")}</span>` },
     { k: "start", t: "เริ่ม", type: "date" }, { k: "end", t: "สิ้นสุด", type: "date" }, { k: "next", t: "รอบใบเสนอราคา", type: "date" },
     { k: "amount", t: "มูลค่า", type: "money" }, { k: "st", t: "สถานะ", type: "badge", tones: ST },
-    { t: "", csv: false, sort: false, html: x => x.active ? `<button class="btn sm danger" data-end="${x.id}">ปิดสัญญา</button>` : "" },
+    { t: "", csv: false, sort: false, html: x => x.active ? `<button class="btn sm" data-edit="${x.id}">แก้</button> <button class="btn sm danger" data-end="${x.id}">ปิดสัญญา</button>` : "" },
   ],
   title: "สัญญารายปี", unit: "สัญญา", sum: "amount", csvName: "Contracts", empty: "ยังไม่มีสัญญา", sort: { k: "end" },
-  actions: [{ t: "+ สัญญาใหม่", cls: "primary", on: () => { ["cid", "title", "start", "end", "next", "note"].forEach(k => { $(k).value = ""; }); $("amt").value = 0; dlg.open(); } }],
+  actions: [{ t: "+ สัญญาใหม่", cls: "primary", on: () => openDlg(null) }],
 });
 async function load() {
   const d = await api("/api/crm/contracts");
   d.rows.forEach(x => { x.st = !x.active ? "CLOSED" : x.end && x.end < today ? "EXPIRED" : x.end && x.end <= in60 ? "SOON" : "ACTIVE"; });
   const soon = d.rows.filter(x => x.st === "SOON").length;
   $("asof").textContent = d.rows.filter(x => x.active).length + " สัญญาที่ใช้อยู่" + (soon ? " · ใกล้ครบ " + soon : "");
-  lv.set(d.rows);
+  ROWS = d.rows; lv.set(d.rows);
 }
 $("bSave").onclick = async () => {
   try {
-    await api("/api/crm/contract", { cid: $("cid").value, title: $("title").value, start: $("start").value, end: $("end").value, amount: +$("amt").value || 0, next: $("next").value, note: $("note").value });
+    await api("/api/crm/contract", { id: editId, cid: $("cid").value, title: $("title").value, start: $("start").value, end: $("end").value, amount: +$("amt").value || 0, next: $("next").value, note: $("note").value });
     dlg.close(); await load();
   } catch (e) { dlg.err(e.message); }
 };
 $("list").addEventListener("click", async e => {
+  const ed = e.target.closest("button[data-edit]");
+  if (ed) { const x = ROWS.find(r => r.id === +ed.dataset.edit); if (x) openDlg(x); return; }
   const b = e.target.closest("button[data-end]");
   if (!b || !confirm("ปิดสัญญานี้?")) return;
   try { await api("/api/crm/contract-end", { id: +b.dataset.end }); await load(); } catch (err) { alert(err.message); }

@@ -7,7 +7,7 @@
 const LV = window.ListView, esc = LV.esc;
 const KIND = { CALL: "โทร", VISIT: "เข้าพบ", EMAIL: "อีเมล", LINE: "LINE", MEET: "ประชุม", NOTE: "บันทึก" };
 const QUICK = [["+3 วัน", 3], ["+1 สัปดาห์", 7], ["+2 สัปดาห์", 14], ["+1 เดือน", 30]];
-let el = null, dlg = null, cur = null, opts = {}, kind = "CALL", data = null;
+let el = null, dlg = null, cur = null, opts = {}, kind = "CALL", data = null, editId = null;
 const $ = id => document.getElementById(id);
 const iso = dt => new Date(dt.getTime() - dt.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const today = () => iso(new Date());
@@ -20,6 +20,7 @@ function build() {
     <div class="mhead"><h3 id="acTitle">บันทึกการติดต่อ</h3><span id="acCid"></span><button class="btn x" data-close>✕</button></div>
     <div class="mcont">
       <div class="hint info" id="acDue" hidden></div>
+      <div class="hint" id="acEditing" hidden></div>
       <div class="form">
         <div class="w4"><label>ช่องทาง *</label><div class="pills" id="acKind">${Object.entries(KIND).map(([k, v]) => `<button type="button" data-k="${k}">${v}</button>`).join("")}</div></div>
         <div><label>วันที่ติดต่อ *</label><input type="date" id="acDate"></div>
@@ -48,7 +49,10 @@ function build() {
   $("acContact").onchange = () => { $("acContactName").disabled = !!$("acContact").value; if ($("acContact").value) $("acContactName").value = ""; };
   $("acSave").onclick = save;
   $("acHist").onclick = onHist;
-  el.addEventListener("click", e => { const b = e.target.closest("[data-closedue]"); if (b) markDone(Number(b.dataset.closedue), true); });
+  el.addEventListener("click", e => {
+    const b = e.target.closest("[data-closedue]"); if (b) markDone(Number(b.dataset.closedue), true);
+    if (e.target.closest("[data-canceledit]")) { setEdit(null); clearForm(); }
+  });
 }
 function setKind(k) {
   kind = k;
@@ -61,7 +65,7 @@ function line(r) {
     + `<b>${esc(r.subject)}</b>${r.detail ? " · " + esc(r.detail) : ""}`
     + (r.next ? `<div>${open ? `<span class="badge ${late ? "t-danger" : "t-info"}">นัด ${LV.date(r.next)}</span>` : `<span class="badge t-neutral">นัด ${LV.date(r.next)} · ทำแล้ว</span>`}${r.nextAction ? " " + esc(r.nextAction) : ""}</div>` : "")
     + (r.voidAt ? `<div class="d">ยกเลิกโดย ${esc(r.voidBy)} : ${esc(r.voidReason)}</div>` : "")
-    + (!r.voidAt ? `<div class="tlacts">${open ? `<button class="btn sm" data-done="${r.id}">ทำแล้ว</button>` : ""}${r.canVoid ? `<button class="btn sm" data-void="${r.id}">ยกเลิกรายการ</button>` : ""}</div>` : "")
+    + (!r.voidAt ? `<div class="tlacts">${open ? `<button class="btn sm" data-done="${r.id}">ทำแล้ว</button>` : ""}${r.canEdit ? `<button class="btn sm" data-edit="${r.id}">แก้ไข</button>` : ""}${r.canVoid ? `<button class="btn sm" data-void="${r.id}">ยกเลิกรายการ</button>` : ""}</div>` : "")
     + `</li>`;
 }
 function draw(j) {
@@ -96,8 +100,9 @@ async function markDone(id, closeDlg) {
   } catch (e) { dlg.err(e.message); }
 }
 async function onHist(e) {
-  const d = e.target.closest("[data-done]"), v = e.target.closest("[data-void]");
+  const d = e.target.closest("[data-done]"), v = e.target.closest("[data-void]"), ed = e.target.closest("[data-edit]");
   if (d) return markDone(Number(d.dataset.done), false);
+  if (ed) return startEdit(Number(ed.dataset.edit));
   if (v) {
     const reason = prompt("เหตุผลที่ยกเลิกรายการนี้");
     if (!reason || !reason.trim()) return;
@@ -105,7 +110,27 @@ async function onHist(e) {
     catch (er) { dlg.err(er.message); }
   }
 }
+/* แก้รายการเดิม : โหลดค่าเข้าแบบฟอร์มด้านบน แล้วกดบันทึก (ต้องใส่เหตุผล) */
+function setEdit(r) {
+  editId = r ? r.id : null;
+  $("acEditing").hidden = !r;
+  $("acEditing").innerHTML = r ? `กำลังแก้รายการวันที่ <b>${LV.date(r.date)}</b> "${esc(r.subject)}" <button class="btn sm" data-canceledit>เลิกแก้</button>` : "";
+  $("acSave").textContent = r ? "บันทึกการแก้ไข" : "บันทึก";
+}
+function startEdit(id) {
+  const r = data && data.rows.find(x => x.id === id); if (!r) return;
+  setEdit(r); setKind(r.kind);
+  $("acDate").value = r.date || today();
+  if (r.qn && ![...$("acQn").options].some(o => o.value === r.qn)) $("acQn").insertAdjacentHTML("beforeend", `<option>${esc(r.qn)}</option>`);
+  $("acQn").value = r.qn || "";
+  $("acContact").value = r.contactId ? String(r.contactId) : "";
+  if ($("acContact").value !== (r.contactId ? String(r.contactId) : "")) $("acContact").value = "";
+  $("acContactName").disabled = !!$("acContact").value; $("acContactName").value = $("acContact").value ? "" : r.contact;
+  $("acSubject").value = r.subject; $("acDetail").value = r.detail; $("acNext").value = r.next || ""; $("acNextAction").value = r.nextAction;
+  $("acSubject").focus();
+}
 async function save() {
+  if (editId) return saveEdit();
   const body = { cid: cur, kind, date: $("acDate").value, contactId: $("acContact").value || null, contact: $("acContactName").value,
     subject: $("acSubject").value, detail: $("acDetail").value, qn: $("acQn").value, next: $("acNext").value, nextAction: $("acNextAction").value,
     closeId: opts.closeId || null };
@@ -117,13 +142,29 @@ async function save() {
   } catch (e) { dlg.err(e.message); }
   finally { $("acSave").disabled = false; }
 }
+async function saveEdit() {
+  const reason = prompt("เหตุผลที่แก้รายการนี้"); if (!reason || !reason.trim()) return;
+  const body = { id: editId, kind, date: $("acDate").value, contactId: $("acContact").value || null, contact: $("acContactName").value,
+    subject: $("acSubject").value, detail: $("acDetail").value, qn: $("acQn").value, next: $("acNext").value, nextAction: $("acNextAction").value,
+    reason: reason.trim() };
+  $("acSave").disabled = true;
+  try {
+    await call("/api/crm/activity/edit", body);
+    setEdit(null); clearForm(); await reload();
+    if (opts.onSaved) opts.onSaved(cur);
+  } catch (e) { dlg.err(e.message); }
+  finally { $("acSave").disabled = false; }
+}
+function clearForm() {
+  $("acDate").value = today();
+  ["acSubject", "acDetail", "acNext", "acNextAction", "acContactName"].forEach(id => { $(id).value = ""; });
+  $("acContactName").disabled = false;
+}
 async function open(cid, o) {
   if (!el) build();
   cur = cid; opts = o || {};
   setKind(opts.kind || "CALL");
-  $("acDate").value = today();
-  ["acSubject", "acDetail", "acNext", "acNextAction", "acContactName"].forEach(id => { $(id).value = ""; });
-  $("acContactName").disabled = false;
+  clearForm(); setEdit(null);
   $("acHist").innerHTML = ""; $("acDue").hidden = true; $("acTitle").textContent = "กำลังโหลด…"; $("acCid").innerHTML = "";
   dlg.open();
   try { await reload(); if (opts.qn) $("acQn").value = opts.qn; }

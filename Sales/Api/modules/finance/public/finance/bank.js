@@ -10,6 +10,15 @@ async function api(path, body) {
 }
 const dlg = ListView.dialog("dlg");
 const csvDlg = ListView.dialog("dlgCsv");
+let editRow = null;
+function openForm(x) {
+  editRow = x || null;
+  $("bTitle").textContent = x ? "แก้รายการเดินบัญชี" : "บันทึกรายการเดินบัญชี";
+  $("whyBox").hidden = !x; $("why").value = "";
+  $("date").value = x ? x.date : new Date().toISOString().slice(0, 10);
+  $("detail").value = x ? x.detail || "" : ""; $("ref").value = x ? x.ref || "" : ""; $("note").value = x ? x.note || "" : ""; $("amt").value = x ? x.amount : "";
+  dlg.open();
+}
 const nowY = new Date().getFullYear();
 $("year").innerHTML = [nowY, nowY - 1, nowY - 2].map(y => `<option value="${y}">${y}</option>`).join("");
 const lv = ListView($("list"), {
@@ -18,10 +27,10 @@ const lv = ListView($("list"), {
   cols: [{ k: "date", t: "วันที่", type: "date" }, { k: "detail", t: "รายการ", wrap: true },
     { k: "ref", t: "อ้างอิง" }, { k: "amount", t: "ยอด", type: "money" },
     { k: "match", t: "จับคู่" }, { k: "matchRef", t: "คู่กับ" },
-    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-match="${x.id}">จับคู่</button> <button class="btn sm danger" data-id="${x.id}">ยกเลิก</button>` }],
+    { t: "", csv: false, sort: false, html: x => `<button class="btn sm" data-match="${x.id}">จับคู่</button> <button class="btn sm" data-edit="${x.id}">แก้</button> <button class="btn sm danger" data-id="${x.id}">ยกเลิก</button>` }],
   title: "รายการเดินบัญชี", unit: "รายการ", sum: "amount", csvName: "Bank_Statement", empty: "ยังไม่มีรายการในปีนี้", sort: { k: "date", desc: true },
   actions: [
-    { t: "+ บันทึกรายการ", cls: "primary", on: () => { $("date").value = new Date().toISOString().slice(0, 10); ["detail", "ref", "note", "amt"].forEach(k => { $(k).value = ""; }); dlg.open(); } },
+    { t: "+ บันทึกรายการ", cls: "primary", on: () => openForm(null) },
     { t: "นำเข้า CSV", on: () => csvDlg.open() },
   ],
 });
@@ -44,13 +53,14 @@ async function load() {
 $("year").onchange = () => load().catch(e => { $("asof").textContent = e.message; });
 $("bSave").onclick = async () => {
   try {
-    await api("/api/account/bank", { date: $("date").value, detail: $("detail").value, amount: +$("amt").value, ref: $("ref").value, note: $("note").value });
+    if (editRow && !$("why").value.trim()) throw new Error("กรุณาใส่เหตุผลที่แก้");
+    await api("/api/account/bank", { id: editRow ? editRow.id : undefined, reason: $("why").value, date: $("date").value, detail: $("detail").value, amount: +$("amt").value, ref: $("ref").value, note: $("note").value });
     dlg.close();
     await load();
   } catch (e) { dlg.err(e.message); }
 };
 $("bCsv").onclick = async () => {
-  try { await api("/api/account/bank-import", { csv: $("csv").value }); csvDlg.close(); await load(); }
+  try { const r = await api("/api/account/bank-import", { csv: $("csv").value }); csvDlg.close(); await load(); if (r.skipped) alert("นำเข้า " + r.n + " แถว · ข้าม " + r.skipped + " แถวที่มีอยู่แล้ว"); }
   catch (e) { csvDlg.err(e.message); }
 };
 $("list").addEventListener("click", async e => {
@@ -64,9 +74,12 @@ $("list").addEventListener("click", async e => {
     catch (err) { alert(err.message); }
     return;
   }
+  const ed = e.target.closest("button[data-edit]");
+  if (ed) { openForm(lv.shown().find(r => r.id === +ed.dataset.edit)); return; }
   const b = e.target.closest("button[data-id]");
-  if (!b || !confirm("ยกเลิกรายการนี้?")) return;
-  try { await api("/api/account/bank-void", { id: +b.dataset.id }); await load(); } catch (err) { alert(err.message); }
+  if (!b) return;
+  const why = prompt("ยกเลิกรายการนี้\nเหตุผล (จำเป็น)", ""); if (why === null) return;
+  try { await api("/api/account/bank-void", { id: +b.dataset.id, reason: why.trim() }); await load(); } catch (err) { alert(err.message); }
 });
 load().catch(e => { $("asof").textContent = "โหลดไม่ได้: " + e.message; });
 })();

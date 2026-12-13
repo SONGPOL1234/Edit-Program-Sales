@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบเสนอราคา · พอร์ทัลลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<style>
+.amt{font-variant-numeric:tabular-nums;font-weight:600}
+.portal-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.qrbox{max-width:160px;margin-top:10px}
+.qrbox img,.qrbox svg{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+</style>
+</head>
+<body>
+<header><h1>ใบเสนอราคา</h1><span class="asof" id="asof"></span></header>
+<main>
+  <section class="panel" id="box"><p class="note" id="msg">กำลังโหลด…</p></section>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token") || "";
+  const qnParam = params.get("qn") || "";
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const fmtM = n => (+n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
+  const quoteUrl = "/api/portal/quote?token=" + encodeURIComponent(token)
+    + (qnParam ? "&qn=" + encodeURIComponent(qnParam) : "");
+
+  function paint(d) {
+    const q = d.quote;
+    $("asof").textContent = (q.no || "") + (d.expires ? " · ใช้ได้ถึง " + d.expires : "");
+    const lines = (q.lines || []).map(l => `<tr>
+      <td>${l.ln}</td><td>${esc(l.desc)}</td><td>${esc(l.model || l.manuf || "")}</td>
+      <td class="r">${l.qty}</td><td class="r">${fmtM(l.up)}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="note">ไม่มีรายการ</td></tr>`;
+    const accepted = q.accepted
+      ? `<p class="note" style="color:var(--success)">ลูกค้าอนุมัติแล้ว</p>`
+      : `<div class="form" style="margin-top:10px">
+          <div class="w4"><label for="note">หมายเหตุถึงทีมขาย (ไม่บังคับ)</label><textarea id="note" rows="2"></textarea></div>
+          <div class="w4"><button class="btn primary" type="button" id="bAccept">อนุมัติใบนี้</button>
+            <span class="err" id="err"></span></div></div>`;
+    const po = q.hasPo
+      ? `<p class="note" style="color:var(--success)">มีไฟล์ PO แล้ว</p>`
+      : `<div class="portal-actions"><label class="btn">แนบไฟล์ PO<input type="file" id="poFile" accept="${FILE_ACCEPT}" hidden></label>
+          <span class="lmeta">PDF / PNG / JPG ไม่เกิน 10 MB</span><span class="err" id="poErr"></span></div>`;
+    $("box").innerHTML = `
+      <h2>${esc(q.no)} <span class="badge">${esc(q.stText || q.st)}</span></h2>
+      <p class="note"><span class="cid">${esc(q.cid)}</span> ${esc(q.cust)}
+        ${q.contact ? " · " + esc(q.contact) : ""}${q.tel ? " · " + esc(q.tel) : ""}</p>
+      <p class="note">${esc(q.type)} · ${esc(q.date || "")}
+        ${q.project ? " · " + esc(q.project) : ""} · Sale ${esc(q.sale || "-")}</p>
+      <p class="amt">${fmtM(q.amount)} ${esc(q.curr)}</p>
+      <div class="gridwrap" style="margin-top:12px"><table class="grid">
+        <thead><tr><th>#</th><th>รายการ</th><th>รุ่น</th><th class="r">จำนวน</th><th class="r">ราคา/หน่วย</th></tr></thead>
+        <tbody>${lines}</tbody></table></div>
+      <h3 style="margin-top:16px">อนุมัติออนไลน์</h3>${accepted}
+      <h3 style="margin-top:16px">แนบ PO</h3>${po}
+      <div class="portal-actions" style="margin-top:16px">
+        <a class="btn primary" href="print.html?token=${encodeURIComponent(token)}">พิมพ์ / PDF</a>
+        <a class="btn" href="track.html?token=${encodeURIComponent(token)}">ดูสถานะงาน</a>
+        <a class="btn" href="home.html?token=${encodeURIComponent(token)}">ใบรับรอง · ประวัติ</a>
+      </div>
+      <div class="qrbox" id="qr"></div>`;
+    const qr = $("qr");
+    if (qr) qr.innerHTML = `<img alt="QR" src="/api/portal/qr?token=${encodeURIComponent(token)}">`;
+    const ba = $("bAccept");
+    if (ba) ba.onclick = async () => {
+      $("err").textContent = "";
+      try {
+        const r = await fetch("/api/portal/accept", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, note: ($("note") && $("note").value) || "" }),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        paint({ expires: d.expires, quote: j.quote });
+      } catch (e) { $("err").textContent = e.message; }
+    };
+    const pf = $("poFile");
+    if (pf) pf.onchange = async () => {
+      const f = pf.files && pf.files[0];
+      if (!f) return;
+      $("poErr").textContent = "";
+      try {
+        const r = await fetch("/api/portal/po?token=" + encodeURIComponent(token) + "&name=" + encodeURIComponent(f.name), {
+          method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f,
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        paint({ expires: d.expires, quote: j.quote });
+      } catch (e) { $("poErr").textContent = e.message; pf.value = ""; }
+    };
+  }
+
+  try {
+    const r = await fetch(quoteUrl);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    paint(d);
+  } catch (e) {
+    $("msg").textContent = e.message;
+    $("asof").textContent = "";
+  }
+})();
+</script>
+</body>
+</html>

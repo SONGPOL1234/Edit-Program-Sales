@@ -60,8 +60,8 @@ function loadData(D){
   BASE_Q = D.q.map(r=>({ no:r[0], cid:r[1], cust:r[2], inq:r[3]||"", sub:r[4]||"", due:r[5]||"", amount:r[6]||0, st:r[7], src:r[8],
     po:r[9], poDate:r[10]||"", order:r[11]||0, rnList:r[12], remark:r[13], orderNo:r[14], lostReason:r[15], contact:r[16], tel:r[17],
     invNo:r[18], invDate:r[19]||"", type:r[20], subject:r[21], curr:(r[22]||"THB").trim(), sale:r[23], legacy:!!r[24], lostNote:r[25],
-    review:r[26]||"", below:!!r[27], approved:!!r[28], revStale:!!r[29], unsentRev:!!r[30], hasPo:!!r[31],
-    items:[], hist:null }));
+    review:r[26]||"", below:!!r[27], approved:!!r[28], revStale:!!r[29], unsentRev:!!r[30], hasPo:!!r[31], lock:r[32]||"",
+    version:r[33], items:[], hist:null }));
   IT = D.it.map((r,i)=>({ i, qi:r[0], calid:r[1], desc:D.desc[r[2]]||"", sn:r[3], cert:r[4], rn:r[5], due:r[6]||"", price:r[7]||0,
     newrn:r[8], model:r[9], manuf:D.manuf[r[10]]||"", cal:r[11]||"", recallId:r[12], lst:r[13], oldqn:r[14]||"" }));
   IT.forEach(x=>{ x.mkey = normM(x.model); BASE_Q[x.qi].items.push(x.i); });
@@ -132,6 +132,8 @@ $("fType").insertAdjacentHTML("beforeend", QTYPE.map(t=>`<option>${t}</option>`)
 /* ผู้ใช้งาน : มาจากการเข้าระบบ (shared/auth.js)  Sale เห็นเฉพาะ QN ของตัวเอง / ผู้จัดการ บัญชี เห็นทั้งหมด */
 const AU = await window.authReady;
 const ME = AU.canSeeAll || !AU.saleName ? {n:"ทุกคน", sale:""} : {n:AU.saleName, sale:AU.saleName};
+/* ผู้จัดการฝ่ายขาย / GM / MD : ย้อนสถานะ เปิดใบที่ปิดแล้ว และแก้บันทึกการติดตามของคนอื่น */
+const MGR = AU.can("SALES_MGR","GM","MD");
 const applyUser = ()=>{ $("fSale").value = ME.sale; $("fSale").disabled = !!ME.sale; };
 applyUser();
 const ST_DEFAULT = new Set(["DRAFT","WAIT","PARTIAL","PO","JOB","INV"]);
@@ -171,11 +173,11 @@ function filtered(ignoreStatus){
     if (po && !(q.po||"").toUpperCase().includes(po)) return false;
     if (txt && !q.search.includes(txt)) return false;
     if ((mdl || mfr) && !q.items.some(i=>{ const x=IT[i]; return (!mdl || x.mkey.includes(mdl)) && (!mfr || x.manuf.toUpperCase().includes(mfr)); })) return false;
+    /* ขอบเขต Sale กรองที่ /api/quotation/data แล้ว · ตัวกรอง Sale ใช้เมื่อผู้จัดการเลือกดูคนใดคนหนึ่ง */
     if (sale && !sameSale(q.sale, sale)) return false;
     if (src && q.src!==src) return false;
     if (typ && q.type!==typ) return false;
     if (inv && !(q.invDate||"").startsWith(inv)) return false;
-    if (ME.sale && !sameSale(q.sale, ME.sale)) return false;
     if (from && (!q.sub || q.sub<from)) return false;
     if (to && (!q.sub || q.sub>to)) return false;
     if (!ignoreStatus && !sts.has(q.st)) return false;
@@ -369,6 +371,8 @@ async function openQ(no, edit){
 }
 function drawQ(q){
   const e = editing, v = e || q, dis = e ? "" : "disabled";
+  /* ใบที่ล็อก (ได้ PO ขึ้นไป / ปิดแล้ว / จากโปรแกรมเดิม / ส่งแล้ว) : ลูกค้า ยอด และวันที่ของใบแก้ไม่ได้ */
+  const cdis = e && !(q.no && q.lock) ? "" : "disabled";
   const its = q.items.map(i=>IT[i]);
   const reviewHref = q.no ? `review.html?no=${encodeURIComponent(q.no)}` : "";
   const revBadge = q.type === "Calibration" && (v.st === "DRAFT" || v.st === "WAIT") && q.revStale && q.review === "PASS"
@@ -378,33 +382,36 @@ function drawQ(q){
     : `${q.amount >= 500000 && v.st === "DRAFT" && !q.approved ? `<span class="badge s-LOST">ยอดตั้งแต่ 500,000 ยังไม่อนุมัติ</span>` : ""}`;
   const head = q.no ? `<h3>${esc(q.no)}</h3><span class="badge s-${v.st}">${ST[v.st].t}</span><span class="badge src-${q.src}">${SRC[q.src]}</span>${revBadge}${gate}`
                     : `<h3>ใบเสนอราคาใหม่</h3><span class="badge s-DRAFT">เลขที่ออกให้เมื่อกด Save</span>`;
-  const legacy = q.legacy ? `<div class="hint">ใบนี้มาจากโปรแกรมเดิม (CalLAB) · ระบบดึงข้อมูลหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน
-      ถ้าแก้ที่นี่ ค่าที่โปรแกรมเดิมมีจะเขียนทับในคืนนั้น (ยกเว้นรายการที่บันทึกว่าไม่ได้งาน / ยกเลิก) ให้แก้ที่โปรแกรมเดิมด้วย</div>` : "";
+  const LOCK_T = {
+    STATUS: "ใบนี้ได้ PO / รับงาน / ปิดแล้ว · ลูกค้า ยอด และวันที่ของใบแก้ไม่ได้ (บันทึก PO, Invoice, RN, ผู้ติดต่อ และหมายเหตุได้)",
+    LEGACY: "ใบนี้มาจากโปรแกรมเดิม (CalLAB) · หัวใบและรายการดึงจากโปรแกรมเดิมทุกคืน ให้แก้ที่โปรแกรมเดิม ที่นี่บันทึกได้เฉพาะสถานะ ต้นทุน และการติดตาม",
+    REV: "ใบนี้ส่งลูกค้าแล้ว · ถ้าจะแก้ยอดหรือรายการ ให้ออก Revision ในหน้าเขียนใบก่อน",
+  };
+  const legacy = q.no && q.lock ? `<div class="hint">${LOCK_T[q.lock] || ""}</div>` : "";
   const linkbox = q.src==="R" && its.length ? `<div class="linkbox"><span><b>เชื่อมกับ Recall</b></span>
       <span>เครื่อง <b>${fmtN(its.length)}</b></span>
       <span>RN เดิม: ${esc(q.oldRns.join(", "))}</span>
       <span>QN เดิม: ${esc([...new Set(its.map(x=>x.oldqn).filter(Boolean))].join(", "))}</span>
       <span>Due: ${fmtD(its.reduce((m,x)=>x.due&&(!m||x.due<m)?x.due:m,""))} – ${fmtD(its.reduce((m,x)=>x.due>m?x.due:m,""))}</span>
       <span>กลับมาสอบเทียบแล้ว ${its.filter(x=>x.newrn).length}/${its.length}</span></div>` : "";
-  const sel = (id, arr, val) => `<select id="${id}" ${dis}>${(val&&!arr.includes(val)?[val]:[]).concat(arr).map(a=>`<option ${a===val?"selected":""}>${esc(a)}</option>`).join("")}</select>`;
+  const sel = (id, arr, val, d) => `<select id="${id}" ${d == null ? dis : d}>${(val&&!arr.includes(val)?[val]:[]).concat(arr).map(a=>`<option ${a===val?"selected":""}>${esc(a)}</option>`).join("")}</select>`;
   const stOpts = SETTABLE.includes(v.st) ? SETTABLE : [v.st].concat(SETTABLE);
   const info = `${legacy}${flowHtml(v.st)}${linkbox}
     <div class="form">
       <div><label>Quotation No.</label><input type="text" value="${esc(q.no||"(ใหม่)")}" disabled></div>
-      <div><label>Customer ID</label><input type="text" id="eCid" list="cidList" value="${esc(v.cid)}" ${dis}></div>
-      <div class="w2"><label>Customer Name</label><input type="text" id="eCust" list="custList" value="${esc(v.cust)}" ${dis}></div>
-      <div><label>Received Inquiry Date</label><input type="date" id="eInq" value="${v.inq||""}" ${dis}></div>
-      <div><label>Quotation Submit Date</label><input type="date" id="eSub" value="${v.sub||""}" ${dis}></div>
-      <div><label>Due Date (ยืนราคาถึง)</label><input type="date" id="eDue" value="${v.due||""}" ${dis}></div>
-      <div><label>Quotation Type</label>${sel("eType", QTYPE, v.type)}</div>
-      <div class="w2"><label>Subject</label><input type="text" id="eSubj" value="${esc(v.subject)}" ${dis}></div>
-      <div><label>Quotation Price</label><div class="inline"><input type="number" step="0.01" id="eAmt" value="${v.amount}" ${dis}>${sel("eCurr", CURR, v.curr).replace("<select","<select style=\"width:80px\"")}</div></div>
-      <div><label>Control By</label><select id="eSale" ${dis}><option value=""></option>${(v.sale&&!SALE.includes(v.sale)?[v.sale]:[]).concat(SALE).map(s=>`<option ${s===v.sale?"selected":""}>${esc(s)}</option>`).join("")}</select></div>
+      <div><label>Customer ID</label><input type="text" id="eCid" list="cidList" value="${esc(v.cid)}" ${cdis}></div>
+      <div class="w2"><label>Customer Name</label><input type="text" id="eCust" list="custList" value="${esc(v.cust)}" ${cdis}></div>
+      <div><label>Received Inquiry Date</label><input type="date" id="eInq" value="${v.inq||""}" ${cdis}></div>
+      <div><label>Quotation Submit Date</label><input type="date" id="eSub" value="${v.sub||""}" ${cdis}></div>
+      <div><label>Due Date (ยืนราคาถึง)</label><input type="date" id="eDue" value="${v.due||""}" ${cdis}></div>
+      <div><label>Quotation Type</label>${sel("eType", QTYPE, v.type, cdis)}</div>
+      <div class="w2"><label>Subject</label><input type="text" id="eSubj" value="${esc(v.subject)}" ${cdis}></div>
+      <div><label>Quotation Price</label><div class="inline"><input type="number" step="0.01" id="eAmt" value="${v.amount}" ${cdis}>${sel("eCurr", CURR, v.curr, cdis).replace("<select","<select style=\"width:80px\"")}</div></div>
+      <div><label>Control By</label><select id="eSale" ${cdis}><option value=""></option>${(v.sale&&!SALE.includes(v.sale)?[v.sale]:[]).concat(SALE).map(s=>`<option ${s===v.sale?"selected":""}>${esc(s)}</option>`).join("")}</select></div>
       <div><label>PO No.</label><input type="text" id="ePo" value="${esc(v.po)}" ${dis}></div>
       <div><label>PO Date</label><input type="date" id="ePoDate" value="${v.poDate||""}" ${dis}></div>
       <div><label>ไฟล์ PO (PDF / รูป)</label><input type="file" id="ePoFile" accept="${FILE_ACCEPT}" ${dis||!v.no?"disabled":""} title="${v.no?"":"บันทึกใบก่อนแล้วจึงแนบไฟล์"}"></div>
-      <div><label>เหตุผลทำงานก่อน PO</label><input type="text" id="eAdv" value="" ${dis}></div>
-      <div><label>ผู้อนุมัติทำงานก่อน PO</label><input type="text" value="ผู้จัดการที่กดบันทึก" disabled></div>
+      <div><label>เหตุผลทำงานก่อน PO</label><input type="text" id="eAdv" value="" ${dis} placeholder="จำเป็นเมื่อรับงานก่อนมี PO · ลูกค้าประจำ"></div>
       <div><label>Order Received (Baht)</label><input type="number" step="0.01" id="eOrder" value="${v.order||""}" ${dis}></div>
       <div><label>Contact (ผู้ติดต่อ)</label><input type="text" id="eCon" value="${esc(v.contact)}" ${dis}></div>
       <div><label>Tel.</label><input type="text" id="eTel" value="${esc(v.tel)}" ${dis}></div>
@@ -412,8 +419,9 @@ function drawQ(q){
       <div><label>Invoice Date</label><input type="date" id="eInvD" value="${v.invDate||""}" ${dis}></div>
       <div><label>Order No.</label><input type="text" id="eOrderNo" value="${esc(v.orderNo)}" ${dis}></div>
       <div class="w2"><label>Request No. (RN)</label><input type="text" id="eReq" value="${esc(v.reqNo)}" ${dis} placeholder="เลข RN เมื่อรับเครื่องเข้าแล็บ (คั่นด้วย ,)"></div>
-      <div class="w2"><label>Status</label><select id="eSt" ${dis}>${stOpts.map(s=>`<option value="${s}" ${s===v.st?"selected":""} ${SETTABLE.includes(s)?"":"disabled"}>${ST[s].t}</option>`).join("")}</select></div>
+      <div class="w2"><label>Status</label><select id="eSt" ${q.st==="INV" ? "disabled" : dis}>${stOpts.map(s=>`<option value="${s}" ${s===v.st?"selected":""} ${SETTABLE.includes(s) && !(s==="DRAFT" && q.no && q.st!=="DRAFT")?"":"disabled"}>${ST[s].t}</option>`).join("")}</select></div>
       <div class="w2" id="eLostBox" style="${v.st==="LOST"?"":"display:none"}"><label>เหตุผลที่ไม่ได้งาน</label><select id="eLost" ${dis}><option value=""></option>${Object.entries(REASON).map(([k,t])=>`<option value="${k}" ${k===v.lostReason?"selected":""}>${esc(t)}</option>`).join("")}</select></div><div class="w2"></div>
+      ${e && q.no && MGR ? `<div class="w4"><label>เหตุผลย้อนสถานะ / เปิดใบที่ปิดแล้ว (ผู้จัดการ · กรอกเมื่อถอยสถานะ)</label><input type="text" id="eReopen"></div>` : ""}
       <div class="w4"><label>Remarks (Internal)</label><textarea id="eRem" ${dis}>${esc(v.remark)}</textarea></div>
     </div><div class="err" id="eErr"></div>`;
   const items = its.length ? `<div class="subwrap"><table class="sub"><thead><tr><th>#</th><th>Cal. ID</th><th>Description</th><th>Model</th><th>Serial No.</th><th>Cal Date</th><th>Due Date</th><th>RN</th><th>Cert No.</th><th>RN รอบใหม่</th><th>สถานะ</th><th class="r">ราคา</th></tr></thead><tbody>
@@ -436,8 +444,9 @@ function drawQ(q){
       <div class="w2"><label>ผู้ติดต่อฝั่งลูกค้า</label><input type="text" id="lWho" placeholder="ชื่อ / แผนก"></div>
       <div class="w2"><label>บันทึก</label><input type="text" id="lNote"></div>
       <div class="w4" style="text-align:right"><span class="err" id="lErr"></span> <button class="btn primary" data-a="addLog">บันทึกการติดตาม</button></div></div>` : ""}
-    ${L.length ? `<table class="sub"><thead><tr><th>วันที่</th><th>ช่องทาง</th><th>ผล</th><th>ผู้ติดต่อ</th><th>บันทึก</th><th>นัดครั้งถัดไป</th><th>โดย</th></tr></thead><tbody>
-      ${L.slice().reverse().map(x=>`<tr><td>${fmtD(x.date)}</td><td>${esc(CHANNEL[x.ch]||x.ch)}</td><td>${esc(resText(x.res))}</td><td>${esc(x.who||"")}</td><td style="white-space:normal">${esc(x.note)}</td><td>${fmtD(x.next)}</td><td>${esc(x.by)}</td></tr>`).join("")}</tbody></table>`
+    ${L.length ? `<table class="sub"><thead><tr><th>วันที่</th><th>ช่องทาง</th><th>ผล</th><th>ผู้ติดต่อ</th><th>บันทึก</th><th>นัดครั้งถัดไป</th><th>โดย</th><th></th></tr></thead><tbody>
+      ${L.slice().reverse().map(x=>`<tr><td>${fmtD(x.date)}</td><td>${esc(CHANNEL[x.ch]||x.ch)}</td><td>${esc(resText(x.res))}</td><td>${esc(x.who||"")}</td><td style="white-space:normal">${esc(x.note)}</td><td>${fmtD(x.next)}</td><td>${esc(x.by)}</td>
+        <td>${x.res!=="CALLAB" && (MGR || x.by===AU.name) ? `<button class="btn sm" data-a="logEdit" data-id="${x.id}">แก้</button> <button class="btn sm" data-a="logVoid" data-id="${x.id}">ยกเลิก</button>` : ""}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">ยังไม่มีบันทึกการติดตาม</div>`}`;
   const body = {info, items, hist, cust, fu:fuHtml}[tab];
   const acts = e ? `<span class="sp"></span><button class="btn" data-a="cancelEdit">ยกเลิก</button><button class="btn primary" data-a="save">บันทึก</button>`
@@ -445,7 +454,7 @@ function drawQ(q){
        ${q.st==="WAIT" && q.unsentRev ? `<button class="btn" data-a="go" ${sendWhy(q)?`disabled title="${esc(sendWhy(q))}"`:""}>ส่งฉบับแก้ไข</button>` : ""}
        ${q.st==="WAIT"||q.st==="PARTIAL"?`<button class="btn ok" data-a="poDlg">บันทึกได้รับ PO</button><button class="btn danger" data-a="lostDlg">ไม่ได้งาน</button>`:""}
        ${q.st==="PO"||q.st==="PARTIAL"?`<button class="btn" data-a="rnDlg">รับเครื่องแล้ว (ใส่ RN)</button>`:""}
-       <span class="sp"></span><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a>${q.hasPo?`<a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a>`:""}<a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดในหน้าเขียนใบ</a><button class="btn" data-a="mail">ส่งอีเมล</button><button class="btn" data-a="print">พิมพ์</button><button class="btn primary" data-a="edit">แก้ไข</button>`;
+       <span class="sp"></span><button class="btn" data-a="portal">ลิงก์ลูกค้า</button><a class="btn" href="../quotation/jobcard.html#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit" title="ใบงานสำหรับช่าง ไม่มีราคา">Job Card ↗</a>${q.hasPo?`<a class="btn" href="/api/quotation/file?no=${encodeURIComponent(q.no)}&kind=PO" target="_blank" style="text-decoration:none;color:inherit">ไฟล์ PO ↗</a>`:""}<a class="btn" href="../quotation-calibration/#qn=${encodeURIComponent(q.no)}" target="_blank" style="text-decoration:none;color:inherit">เปิดในหน้าเขียนใบ</a><button class="btn" data-a="mail">ส่งอีเมล</button><button class="btn" data-a="print">พิมพ์</button><button class="btn primary" data-a="edit">แก้ไข</button>`;
   showModal(head, `<div class="mcont"><div class="mtabs">
       <button data-tab="info" class="${tab==="info"?"on":""}">รายละเอียด</button>
       <button data-tab="items" class="${tab==="items"?"on":""}">เครื่องในใบเสนอราคา (${its.length})</button>
@@ -479,7 +488,7 @@ function readForm(){
   return { custId:g("eCid").trim(), custName:g("eCust").trim(), inq:g("eInq"), sub:g("eSub"), due:g("eDue"), type:g("eType"), subject:g("eSubj"),
     amount:+g("eAmt")||0, curr:g("eCurr"), sale:g("eSale"), po:g("ePo").trim(), poDate:g("ePoDate"), order:+g("eOrder")||0, orderNo:g("eOrderNo").trim(),
     advanceReason:g("eAdv").trim(),
-    reqNo:g("eReq").trim(), st:g("eSt"), contact:g("eCon").trim(), tel:g("eTel").trim(), invNo:g("eInvNo").trim(), invDate:g("eInvD"), remark:g("eRem"), lostReason:g("eLost") };
+    reqNo:g("eReq").trim(), st:g("eSt"), contact:g("eCon").trim(), tel:g("eTel").trim(), invNo:g("eInvNo").trim(), invDate:g("eInvD"), remark:g("eRem"), lostReason:g("eLost"), reopenReason:$("eReopen") ? g("eReopen").trim() : "" };
 }
 /* เรียก API แล้วเปิดใบเดิม (หรือใบใหม่) อีกครั้ง  ข้อผิดพลาดแสดงในช่อง errId */
 async function act(path, body, openNo, errId){
@@ -508,8 +517,11 @@ $("mBody").addEventListener("click", async ev=>{
       busy(true);
       try {
         const pf = $("ePoFile") && $("ePoFile").files[0];
-        if (pf && q.no) await upload(q.no, "PO", pf);
-        const r = await api("save", Object.assign({no:q.no||null}, f));
+        if (pf && q.no) {
+          editing.version = (await upload(q.no, "PO", pf, editing.version)).version;
+          $("ePoFile").value = "";
+        }
+        const r = await api("save", Object.assign({no:q.no||null, version:editing.version}, f));
         editing = null; NEWQ = null; await reload(); await openQ(r.no);
       } catch(err) { $("eErr").textContent = err.message; }
       finally { busy(false); }
@@ -519,7 +531,7 @@ $("mBody").addEventListener("click", async ev=>{
         async v=>{ if(!v.po) return "กรุณาใส่ PO No.";
           if (v.poFile) { try { await upload(q.no, "PO", v.poFile); } catch(e){ return e.message; } }
           return act("status", {no:q.no, st:"PO", po:v.po, poDate:v.poDate, order:+v.order||null}, null, "pErr"); }); break;
-    case "rnDlg": promptDlg(q, "รับเครื่องเข้าแล็บ", [["rn","Request No. (RN)","text",""],["advanceReason","เหตุผล ถ้ายังไม่มี PO (ผู้จัดการเป็นผู้กด)","text",""]],
+    case "rnDlg": promptDlg(q, "รับเครื่องเข้าแล็บ", [["rn","Request No. (RN)","text",""],["advanceReason","เหตุผล ถ้ายังไม่มี PO (ลูกค้าประจำ)","text",""]],
         v=>{ if(!v.rn) return "กรุณาใส่ RN"; return act("status", {no:q.no, st:"JOB", rn:v.rn, advanceReason:v.advanceReason}, null, "pErr"); }); break;
     case "lostDlg": promptDlg(q, "บันทึกไม่ได้งาน", [["why","เหตุผล (ชุดเดียวกับ Recall)","select",Object.entries(REASON)],["note","รายละเอียด","text",""]],
         v=>act("status", {no:q.no, st:"LOST", reason:v.why, note:v.note, log:true}, null, "pErr")); break;
@@ -532,10 +544,87 @@ $("mBody").addEventListener("click", async ev=>{
       if(res==="PO_RECEIVED") $("mBody").querySelector('[data-a="poDlg"]')?.click();
       if(res==="LOST") $("mBody").querySelector('[data-a="lostDlg"]')?.click();
       break; }
+    case "logEdit": {
+      const x = LOGS.find(l => String(l.id) === a.dataset.id); if (!x) return;
+      tab = "fu";
+      promptDlg(q, "แก้บันทึกการติดตาม", [["date","วันที่ติดต่อ","date",x.date],["ch","ช่องทาง","select",Object.entries(CHANNEL)],["res","ผลการติดตาม","select",Object.entries(FRESULT)],
+          ["next","นัดครั้งถัดไป","date",x.next||""],["who","ผู้ติดต่อฝั่งลูกค้า","text",x.who||""],["note","บันทึก","text",x.note||""],["reason","เหตุผลที่แก้","text",""]],
+        async v=>{ if(!v.date) return "กรุณาใส่วันที่";
+          const ok = await act("followup-edit", {id:x.id, date:v.date, ch:v.ch, res:v.res, next:v.next, who:v.who, note:v.note, reason:v.reason}, null, "pErr");
+          if (ok) await reload(); return ok; });
+      $("p_ch").value = x.ch; $("p_res").value = x.res;
+      break; }
+    case "logVoid": {
+      const x = LOGS.find(l => String(l.id) === a.dataset.id); if (!x) return;
+      const why = prompt(`ยกเลิกบันทึกการติดตามวันที่ ${fmtD(x.date)}\nเหตุผล (จำเป็น)`, ""); if (why === null) return;
+      if (!why.trim()) { alertBox("กรุณาใส่เหตุผล"); return; }
+      tab = "fu";
+      if (await act("followup-void", {id:x.id, reason:why.trim()})) { await reload(); await openQ(q.no); tab = "fu"; drawQ(findQ(q.no)); }
+      break; }
     case "print": printQ(q); break;
     case "mail": mailDlg(q); break;
+    case "portal": portalDlg(q); break;
   }
 });
+async function portalDlg(q) {
+  const PURPOSE = { QUOTE: "ดูใบ / อนุมัติ / แนบ PO", TRACK: "ติดตามงาน", CSAT: "แบบประเมิน CSAT" };
+  const load = async () => {
+    const r = await fetch("/api/crm/portal-links?qn=" + encodeURIComponent(q.no));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    return d.rows || [];
+  };
+  let rows = [];
+  try { rows = await load(); } catch (e) { alertBox(e.message); return; }
+  const paint = list => {
+    const body = list.length
+      ? `<div class="gridwrap"><table class="grid"><thead><tr><th>ชนิด</th><th>หมดอายุ</th><th>สร้าง</th><th>ลิงก์</th><th></th></tr></thead><tbody>
+        ${list.map(x => `<tr class="${x.revoked ? "void" : ""}"><td>${esc(PURPOSE[x.purpose] || x.purpose)}</td><td>${esc(x.expires)}</td>
+          <td>${esc(x.at)}${x.by ? " · " + esc(x.by) : ""}</td>
+          <td>${x.revoked ? "<span class=\"lmeta\">ยกเลิกแล้ว</span>" : `<a href="${esc(x.href)}" target="_blank">เปิด</a> · <a href="${esc(x.qr)}" target="_blank">QR</a>`}</td>
+          <td>${x.revoked ? "" : `<button class="btn sm ghost" data-rev="${x.id}">ยกเลิก</button>`}</td></tr>`).join("")}
+        </tbody></table></div>`
+      : `<p class="note">ยังไม่มีลิงก์</p>`;
+    showModal(`<h3>ลิงก์ลูกค้า · ${esc(q.no)}</h3>`, `<div class="mcont">
+      <p class="note">สร้างลิงก์ magic-link ให้ลูกค้าดูใบ อนุมัติ แนบ PO หรือติดตามงาน โดยไม่ต้องเข้าระบบ</p>
+      <div class="form">
+        <div><label>ชนิด</label><select id="pPur"><option value="QUOTE">ดูใบ / อนุมัติ / แนบ PO</option><option value="TRACK">ติดตามงาน</option><option value="CSAT">แบบประเมิน CSAT</option></select></div>
+        <div><label>อายุ (วัน)</label><input type="number" id="pDays" min="1" max="90" value="14"></div>
+        <div class="w4"><button class="btn primary" id="pMk">สร้างลิงก์</button> <span class="err" id="pErr"></span></div>
+      </div>
+      <h3 style="margin-top:12px">ลิงก์ที่มี</h3>${body}
+      <div id="pNew"></div></div>
+      <div class="mfoot"><button class="btn" data-close>ปิด</button></div>`);
+    $("pMk").onclick = async () => {
+      $("pErr").textContent = "";
+      try {
+        const r = await fetch("/api/crm/portal-link", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qn: q.no, purpose: $("pPur").value, days: +$("pDays").value || 14 }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        $("pNew").innerHTML = `<div class="hint info" style="margin-top:10px">สร้างแล้ว · <a href="${esc(d.href)}" target="_blank">เปิดลิงก์</a> · <a href="${esc(d.qr)}" target="_blank">QR</a>
+          <div class="lmeta" style="margin-top:4px;word-break:break-all">${esc(d.href)}</div></div>`;
+        rows = await load();
+        paint(rows);
+      } catch (e) { $("pErr").textContent = e.message; }
+    };
+    $("mBody").onclick = async ev => {
+      const b = ev.target.closest("[data-rev]");
+      if (!b) return;
+      if (!confirm("ยกเลิกลิงก์นี้?")) return;
+      try {
+        const r = await fetch("/api/crm/portal-revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: +b.dataset.rev }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        rows = await load();
+        paint(rows);
+      } catch (e) { alertBox(e.message); }
+    };
+  };
+  paint(rows);
+}
 function promptDlg(q, title, fields, ok){
   showModal(`<h3>${esc(title)} · ${esc(q.no)}</h3>`, `<div class="mcont"><div class="form" style="grid-template-columns:1fr 1fr">${fields.map(f=>`<div><label>${f[1]}</label>${
       f[2]==="select" ? `<select id="p_${f[0]}">${f[3].map(o=>Array.isArray(o)?`<option value="${esc(o[0])}">${esc(o[1])}</option>`:`<option>${esc(o)}</option>`).join("")}</select>`
@@ -713,7 +802,7 @@ async function printQ(q){
   let d;
   busy(true);
   try { d = await api("doc?no="+encodeURIComponent(q.no)); } catch(e) { alertBox(e.message); return; } finally { busy(false); }
-  PCal.print(d, $("printArea"));
+  try { PCal.print(d, $("printArea")); } catch(e) { alertBox(e.message); }
 }
 
 /* ---------- email reminder preview for each Sale ---------- */

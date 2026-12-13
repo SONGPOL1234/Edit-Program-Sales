@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>พอร์ทัลลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<style>
+.amt{font-variant-numeric:tabular-nums;font-weight:600}
+.qrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.qrow:last-child{border-bottom:0}
+.sec{margin-top:16px}
+.otp{max-width:420px}
+</style>
+</head>
+<body>
+<header><h1>พอร์ทัลลูกค้า</h1><span class="asof" id="asof"></span></header>
+<main>
+  <section class="panel otp" id="login" hidden>
+    <h2>เข้าด้วยอีเมล</h2>
+    <p class="note">ระบบส่งรหัส OTP ไปที่อีเมลที่ลงทะเบียนไว้ · ใช้ดูหลายใบของลูกค้า</p>
+    <div class="form">
+      <div class="w4"><label for="email">อีเมล</label><input id="email" type="email" autocomplete="email"></div>
+      <div class="w2"><label for="code">รหัส 6 หลัก</label><input id="code" inputmode="numeric" maxlength="6" placeholder="xxxxxx"></div>
+      <div class="w4">
+        <button type="button" class="btn" id="bOtp">ขอรหัส</button>
+        <button type="button" class="btn primary" id="bVerify">เข้าพอร์ทัล</button>
+        <span class="err" id="otpErr"></span>
+        <span class="note" id="otpMsg"></span>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="hub" hidden>
+    <h2 id="custTitle">ใบเสนอราคา</h2>
+    <p class="note" id="hubNote"></p>
+    <div id="quotes"></div>
+    <div class="sec">
+      <h3>ใบรับรองล่าสุด</h3>
+      <div id="certs"><p class="note">กำลังโหลด…</p></div>
+    </div>
+    <div class="sec">
+      <h3>ประวัติสอบเทียบ / Recall</h3>
+      <div id="hist"><p class="note">กำลังโหลด…</p></div>
+    </div>
+  </section>
+  <p class="note" id="boot">กำลังโหลด…</p>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const fmtM = n => (+n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const params = new URLSearchParams(location.search);
+  let token = params.get("token") || sessionStorage.getItem("portalHubToken") || "";
+
+  function paintHub(d) {
+    $("login").hidden = true;
+    $("hub").hidden = false;
+    $("boot").hidden = true;
+    $("asof").textContent = (d.cid || "") + (d.expires ? " · ใช้ได้ถึง " + d.expires : "");
+    $("custTitle").textContent = (d.cust || d.cid || "ลูกค้า");
+    $("hubNote").textContent = (d.quotes || []).length + " ใบล่าสุด";
+    $("quotes").innerHTML = (d.quotes || []).map(q => `<div class="qrow">
+      <div><b>${esc(q.no)}</b> <span class="badge">${esc(q.stText || q.st)}</span>
+        <div class="note">${esc(q.date || "")} · ${esc(q.type || "")}${q.accepted ? " · อนุมัติแล้ว" : ""}</div>
+        <div class="amt">${fmtM(q.amount)}</div></div>
+      <div class="portal-actions" style="display:flex;gap:6px;flex-wrap:wrap">
+        <a class="btn" href="print.html?token=${encodeURIComponent(token)}&qn=${encodeURIComponent(q.no)}">พิมพ์</a>
+        <a class="btn" href="quote.html?token=${encodeURIComponent(token)}&qn=${encodeURIComponent(q.no)}">ดูใบ</a>
+      </div></div>`).join("") || `<p class="note">ยังไม่มีใบเสนอราคา</p>`;
+  }
+
+  async function loadCertsHistory() {
+    try {
+      const [c, h] = await Promise.all([
+        fetch("/api/portal/certs?token=" + encodeURIComponent(token)).then(r => r.json().then(b => ({ ok: r.ok, b }))),
+        fetch("/api/portal/history?token=" + encodeURIComponent(token)).then(r => r.json().then(b => ({ ok: r.ok, b }))),
+      ]);
+      $("certs").innerHTML = c.ok && (c.b.rows || []).length
+        ? `<div class="gridwrap"><table class="grid"><thead><tr><th>ใบรับรอง</th><th>วันที่</th><th>CalID</th><th>รุ่น/SN</th><th>QN</th></tr></thead><tbody>
+          ${c.b.rows.map(x => `<tr><td><b>${esc(x.cert)}</b></td><td>${esc(x.date)}</td><td>${esc(x.calid)}</td>
+            <td>${esc(x.model || x.desc)} ${esc(x.sn || "")}</td><td>${esc(x.qn)}</td></tr>`).join("")}
+          </tbody></table></div>`
+        : `<p class="note">${c.ok ? "ยังไม่มีใบรับรอง" : (c.b.error || "โหลดไม่ได้")}</p>`;
+      $("hist").innerHTML = h.ok && (h.b.rows || []).length
+        ? `<div class="gridwrap"><table class="grid"><thead><tr><th>CalID</th><th>รายการ</th><th>สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr></thead><tbody>
+          ${h.b.rows.map(x => `<tr><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc || x.model)} ${esc(x.sn || "")}</td>
+            <td>${esc(x.lastCal || x.cert || "")}</td><td>${esc(x.due || "")}</td><td>${esc(x.st || "")}</td></tr>`).join("")}
+          </tbody></table></div>`
+        : `<p class="note">${h.ok ? "ยังไม่มีประวัติเครื่อง" : (h.b.error || "โหลดไม่ได้")}</p>`;
+    } catch (e) {
+      $("certs").innerHTML = `<p class="note">${esc(e.message)}</p>`;
+      $("hist").innerHTML = "";
+    }
+  }
+
+  async function openWithToken(t) {
+    token = t;
+    sessionStorage.setItem("portalHubToken", t);
+    const r = await fetch("/api/portal/hub?token=" + encodeURIComponent(t));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    paintHub(d);
+    await loadCertsHistory();
+  }
+
+  $("bOtp").onclick = async () => {
+    $("otpErr").textContent = ""; $("otpMsg").textContent = "";
+    try {
+      const r = await fetch("/api/portal/otp-request", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("email").value.trim() }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("otpMsg").textContent = j.debugCode ? ("โหมดทดสอบ · รหัส " + j.debugCode) : "ถ้าอีเมลถูกต้อง ระบบส่งรหัสแล้ว (ใช้ได้ 15 นาที)";
+    } catch (e) { $("otpErr").textContent = e.message; }
+  };
+  $("bVerify").onclick = async () => {
+    $("otpErr").textContent = "";
+    try {
+      const r = await fetch("/api/portal/otp-verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("email").value.trim(), code: $("code").value.trim() }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      history.replaceState(null, "", "home.html?token=" + encodeURIComponent(j.token));
+      await openWithToken(j.token);
+    } catch (e) { $("otpErr").textContent = e.message; }
+  };
+
+  try {
+    if (token) await openWithToken(token);
+    else {
+      $("boot").hidden = true;
+      $("login").hidden = false;
+      $("asof").textContent = "เข้าด้วย OTP";
+    }
+  } catch (e) {
+    $("boot").textContent = e.message;
+    $("login").hidden = false;
+    $("hub").hidden = true;
+  }
+})();
+</script>
+</body>
+</html>

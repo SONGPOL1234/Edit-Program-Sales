@@ -6,6 +6,7 @@
 <title>Account · ลูกหนี้</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 <style>
 .mbox{width:min(860px,100%);max-height:calc(100vh - 56px);overflow:auto}
@@ -14,7 +15,7 @@
 <body>
 <header>
   <h1>Account</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../finance/">แผนกบัญชี</a> · <a href="../finance/collect.html">รับเงิน</a> · <a href="../status/">Status</a> · <a href="../product/">สินค้า</a></span>
+  <span class="nav"><a href="../finance/">แดชบอร์ด</a> · <a href="../finance/collect.html">รับเงิน</a> · <a href="../status/">Status</a> · <a href="../product/">สินค้า</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -23,7 +24,7 @@
 </main>
 <div class="mback" id="modal"><div class="mbox"><div class="mhead"><h3 id="mTitle"></h3><span id="mBadge"></span><span class="sp"></span><button class="btn x" data-close>✕</button></div><div class="mcont" id="mBody"></div></div></div>
 <div class="mback" id="dlgCash"><div class="mbox" style="max-width:720px">
-  <div class="mhead"><h3>บันทึกรับเงิน</h3><button class="btn x" data-close>✕</button></div>
+  <div class="mhead"><h3 id="cTitle">บันทึกรับเงิน</h3><button class="btn x" data-close>✕</button></div>
   <div class="mcont"><div class="form">
     <div class="w2"><label>ใบแจ้งหนี้</label><input id="cInv" disabled></div>
     <div><label>วันรับเงิน *</label><input id="cDate" type="date"></div>
@@ -35,6 +36,7 @@
     <div><label>เลข 50 ทวิ</label><input id="cCert"></div>
     <div><label>วันที่ 50 ทวิ</label><input id="cCertD" type="date"></div>
     <div class="w4"><label>หมายเหตุ</label><input id="cNote"></div>
+    <div class="w4" id="cWhyBox" hidden><label>เหตุผลที่แก้ *</label><input id="cWhy" maxlength="300" placeholder="เช่น ใส่ยอดหัก ณ ที่จ่ายผิด"></div>
   </div></div>
   <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCash">บันทึกรับเงิน</button></div>
 </div></div>

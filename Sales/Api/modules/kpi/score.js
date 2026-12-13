@@ -3,7 +3,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, bad, wrap } = require('../../routes/util');
-const { scopeOf, saleKey } = require('../crm/scope');
+const { scopeOf, saleKey } = require('../../routes/scope');
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;

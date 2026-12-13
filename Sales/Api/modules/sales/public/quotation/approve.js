@@ -3,7 +3,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc, fmtM = ListView.money;
-const ST = { PENDING: ["รออนุมัติ", "warning"], STALE: ["ยอดเปลี่ยน ต้องขอใหม่", "danger"], APPROVED: ["อนุมัติ", "success"], REJECTED: ["ปฏิเสธ", "danger"], CANCELLED: ["ยกเลิก (ยอดเปลี่ยน)", "neutral"] };
+const ST = { PENDING: ["รออนุมัติ", "warning"], STALE: ["ยอดเปลี่ยน ต้องขอใหม่", "danger"], APPROVED: ["อนุมัติ", "success"], REJECTED: ["ปฏิเสธ", "danger"], CANCELLED: ["ยกเลิก / ถอนคำขอ", "neutral"] };
 async function api(path, body) {
   const r = await fetch("/api/quotation/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "HTTP " + r.status }));
@@ -35,9 +35,9 @@ const lv = ListView($("list"), {
     { k: "steps", t: "ผู้ตัดสิน", sort: false, html: x => x.steps.map(s => `<div>L${s.level} ${esc(s.by)} ${s.decision === "APPROVED" ? "✓" : "✗"}${s.note ? ` <span class="note">${esc(s.note)}</span>` : ""}</div>`).join(""),
       csv: x => x.steps.map(s => `L${s.level} ${s.by} ${s.decision}`).join("; ") },
     { k: "state", t: "สถานะ", type: "badge", tones: ST },
-    { t: "", csv: false, sort: false, html: x => x.state === "PENDING"
+    { t: "", csv: false, sort: false, html: x => (x.canWithdraw ? `<button class="btn sm" data-wd="${esc(x.no)}" title="ผู้ขอหรือผู้จัดการ · เช่น จะแก้ราคาก่อน">ถอนคำขอ</button> ` : "") + (x.state === "PENDING"
       ? `<button class="btn sm" data-prev="${esc(x.no)}">ดูก่อนพิมพ์</button> <button class="btn sm ok" data-no="${esc(x.no)}" data-d="APPROVED" data-l="${x.current}">อนุมัติ L${x.current}</button> <button class="btn sm danger" data-no="${esc(x.no)}" data-d="REJECTED" data-l="${x.current}">ปฏิเสธ</button>`
-      : x.state === "STALE" && x.id === latestId(x.no) ? `<button class="btn sm" data-ask="${esc(x.no)}">ขอใหม่</button>` : "" },
+      : x.state === "STALE" && x.id === latestId(x.no) ? `<button class="btn sm" data-ask="${esc(x.no)}">ขอใหม่</button>` : "") },
   ],
   title: "คำขออนุมัติ", unit: "คำขอ", sum: "amount", csvName: "Approvals", sort: { k: "date", desc: true }, empty: "ยังไม่มีคำขอ",
   actions: [{ t: "+ ขออนุมัติ", cls: "primary", on: () => { $("reason").value = ""; dAsk.open(); } }],
@@ -66,6 +66,12 @@ async function preview(no) {
 $("list").addEventListener("click", async e => {
   const p = e.target.closest("button[data-prev]");
   if (p) { try { await preview(p.dataset.prev); } catch (err) { alert(err.message); } return; }
+  const w = e.target.closest("button[data-wd]");
+  if (w) {
+    const why = prompt(`ถอนคำขออนุมัติของ ${w.dataset.wd}\nเหตุผล (ไม่บังคับ)`, ""); if (why === null) return;
+    try { await api("approve-withdraw", { no: w.dataset.wd, reason: why.trim() }); await load(); } catch (err) { alert(err.message); }
+    return;
+  }
   const a = e.target.closest("button[data-ask]");
   if (a) { try { await ask(a.dataset.ask, "ขอใหม่หลังยอดเปลี่ยน"); } catch (err) { alert(err.message); } return; }
   const b = e.target.closest("button[data-d]");
