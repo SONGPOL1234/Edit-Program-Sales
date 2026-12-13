@@ -313,7 +313,7 @@ async function openCost(no) {
   catch (e) { dCost.err(e.message); }
 }
 function histText(h) {
-  let old = "";
+  let old;
   try { old = Object.entries(JSON.parse(h.old || "{}")).map(([k, v]) => k + " " + (v ?? "-")).join(" · "); } catch (_) { old = h.old || ""; }
   return old;
 }

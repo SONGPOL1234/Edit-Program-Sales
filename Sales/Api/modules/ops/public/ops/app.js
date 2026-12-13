@@ -182,7 +182,7 @@ function rollup(code, people, linesOf) {
   const nums = withData.map(x => x.num);
   const dens = withData.map(x => x.den);
   const same = nums.every(v => v != null) && dens.every(v => v != null) && nums.every(v => v === nums[0]) && dens.every(v => v === dens[0]);
-  let actual = null, num = null, den = null;
+  let actual, num = null, den = null;
   if (same) { actual = sample.actual; num = sample.num; den = sample.den; }
   else if (withData.every(x => x.den == null)) num = actual = withData.reduce((s, x) => s + (x.num || 0), 0);
   else if (withData.every(x => x.num != null && x.den > 0)) {

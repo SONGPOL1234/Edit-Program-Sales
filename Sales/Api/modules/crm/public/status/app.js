@@ -24,12 +24,11 @@ function busy(on) { busyN += on ? 1 : -1; document.body.classList.toggle("busy",
 function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; setTimeout(() => { el.style.display = "none"; }, 1800); }
 
 
-let DATA, E = [], byCal = new Map(), SLA = 14, PAY = 30, HOLDS = [], SEND_SINCE = "";
+let DATA, E = [], byCal = new Map(), SLA = 14, HOLDS = [], SEND_SINCE = "";
 function load(D) {
   DATA = D;
   SLA = D.sla || 14;
   SEND_SINCE = D.asof ? new Date(Date.parse(D.asof) - 60 * DAY).toISOString().slice(0, 10) : "";   // ใบรับรองที่ออกใน 60 วัน
-  PAY = D.payDays || 30;
   HOLDS = D.holds || [];
   const F = {};
   D.fields.forEach((f, i) => F[f] = i);
@@ -183,7 +182,7 @@ function openE(e) {
 }
 /* เวลาแต่ละแผนกจาก tblTracking ของโปรแกรมเดิม : แสดงเมื่อมีบันทึก */
 async function loadDept(e) {
-  let rows = [];
+  let rows;
   try { rows = (await api(`dept?calid=${encodeURIComponent(e.calid)}&rn=${encodeURIComponent(e.rn)}`)).rows || []; } catch (_) { return; }
   if (cur !== e || !rows.length) return;
   const hm = h => h == null ? "-" : h < 24 ? h + " ชม." : (h / 24).toFixed(1) + " วัน";

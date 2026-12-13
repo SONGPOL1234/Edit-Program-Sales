@@ -90,7 +90,7 @@ async function cols(p, table) {
     ok(Array.isArray(N) && N.length > 0, 'GET numbers');
     const cand = (await call(`recall-candidates?cid=${encodeURIComponent(cid)}`)).body.filter(x => !x.inQn);
     ok(cand.length >= 6, 'GET recall-candidates', cand.length);
-    const [k1, k2, k3, k4, k5, k6] = cand.map(x => x.id);
+    const [k1, k2, k3, k4, k5] = cand.map(x => x.id);
     const sale = L.sale.find(s => !s.includes(',')) || L.sale[0];
     const H = { date: L.asof, quoteBy: sale, cid, cust: 'Test Customer', contact: 'Khun Test (081-000-0000)', fee: 'Calibration Fee',
       credit: 'Credit', term: 'Credit 30 Days', due: L.asof, special: 100, curr: 'THB', discPerItem: true, addr: 'Addr', telC: '02-000', email: 'a@b.c' };

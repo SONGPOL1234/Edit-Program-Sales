@@ -1,7 +1,7 @@
 /* Document Center · Phase 3
    GET /api/crm/docs?q=   หรือ ?cid=   รวมเอกสาร/ลิงก์ตามลูกค้าหรือเลขงาน */
 function mount(router, ctx) {
-  const { wrap, sql, pool, str, bad, scopeOf, SK, MY_CUST, t, n, d } = ctx;
+  const { wrap, sql, pool, str, scopeOf, SK, MY_CUST, t, n, d } = ctx;
 
   const tip = q => String(q || '').trim().slice(0, 60);
   const like = q => {

@@ -26,7 +26,7 @@ function note(req, successor) {
   }
   seen.set(key, x);
 }
-const usage = () => [...seen.values()].map(({ logged, ...x }) => x).sort((a, b) => b.n - a.n);
+const usage = () => [...seen.values()].map(({ logged: _logged, ...x }) => x).sort((a, b) => b.n - a.n);
 
 function deprecate(successor) {
   return (req, res, next) => {

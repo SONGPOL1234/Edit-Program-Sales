@@ -123,7 +123,7 @@ Web server เล็ก ๆ (Node.js + Express) ที่ให้หน้า�
 
 ## ต้องมี
 
-- Node.js 18 ขึ้นไป
+- Node.js 20 ขึ้นไป (`package.json` engines)
 - ฐานที่ติดตั้งสคริปต์ระบบขายแล้ว (`Recall_System.sql`, `Quotation_List.sql`, `Quotation_Calibration.sql`, `Status_Checking.sql`, `Product_Stock.sql` รวม `sp_Pd_SaveProduct`) เช่นฐานทดสอบจาก [TestKit](../Database/TestKit/README.md)
   แล้วจึง [CrmAccount_Rules.sql](../Database/CrmAccount_Rules.sql) และ [SalesFlow_Rules.sql](../Database/SalesFlow_Rules.sql) และ [Auth_Customer.sql](../Database/Auth_Customer.sql) ตามลำดับ (รันซ้ำได้)
   `sqlcmd -S .\SQLEXPRESS -d CalLAB_Test -E -C -I -f 65001 -i Auth_Customer.sql`
@@ -145,7 +145,7 @@ npm start            # http://localhost:3000/  (Quotation List)
 |---|---|---|
 | `DB_SERVER` | `.\SQLEXPRESS` | ชื่อ server\instance |
 | `DB_NAME` | `CalLAB_Test` | ชื่อฐาน |
-| `DB_USER`, `DB_PASSWORD` | ไม่ตั้ง | ไม่ตั้ง = Windows Authentication ของบัญชีที่รัน API · ตั้ง = SQL Login ผ่าน TCP |
+| `DB_USER`, `DB_PASSWORD` | ไม่ตั้ง | ไม่ตั้ง = Windows Authentication ของบัญชีที่รัน API (ไดรเวอร์ msnodesqlv8 ใช้ได้บน Windows เท่านั้น) · ตั้ง = SQL Login ผ่าน TCP (tedious ใช้ได้ทุกระบบ ต้องเปิด Mixed Mode และ TCP ที่ SQL Server แล้วให้ login นั้นอยู่ใน role `SalesApp` ของ `Grant_App.sql`) · ทางนี้ยังไม่ได้ทดสอบกับเครื่องจริง เพราะฐานทดสอบปิด Mixed Mode · msnodesqlv8 ติดตั้งบน Linux / Docker ไม่ได้ ถ้าจะรันที่นั่นต้องย้ายเป็น optionalDependencies ก่อน (ยังไม่ได้ทำ) |
 | `DB_ODBC_DRIVER` | `ODBC Driver 18 for SQL Server` | เปลี่ยนเป็น 17 ถ้าเครื่องมีแค่ 17 |
 | `PORT` | `3000` | |
 | `HOST` | `127.0.0.1` | ฟังเฉพาะเครื่องนี้  TLS อยู่ที่ reverse proxy |
@@ -315,7 +315,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ตรวจธีมหน้าจอ แล้วทดสอบ API ทั้ง 26 สคริปต์
+npm test                   # อีกหน้าต่าง : ตรวจธีมหน้าจอ แล้วทดสอบ API ทั้ง 52 สคริปต์ (BASE_URL=... ชี้เซิร์ฟเวอร์อื่นได้)
 npm run lint:ui            # ตรวจว่าทุกหน้าใช้ธีมกลาง ไม่มีรหัสสีเขียนเอง (ไม่ต้องเปิดเซิร์ฟเวอร์)
 npm run test:nav           # แถบนำทางกลาง : ตารางโมดูลตรงกับโฟลเดอร์ ลิงก์ระหว่างหน้าเปิดได้ทุกลิงก์ ที่อยู่เดิมของหน้าที่ย้าย (อ่านอย่างเดียว)
 npm run test:recall        # เฉพาะ Recall
@@ -327,6 +327,9 @@ npm run test:phase3        # Phase 3 : ศูนย์เอกสาร จอ�
 npm run test:phase4        # Phase 4 : พอร์ทัลลูกค้า อนุมัติออนไลน์ แนบ PO ติดตามงาน QR และ CSAT
 npm run test:phase5        # Phase 5 : ช่วยตัดสินใจ ผู้ช่วยขาย พยากรณ์ สุขภาพลูกค้า Predictive Recall
 npm run test:upgrade       # อัปเกรดหลัง Phase 5 : portal PDF/HUB/OTP · insights draft · profit groups
+npm run test:legacy        # มุมมองโปรแกรมเดิม : ค่าคอมผู้ติดต่อ ใบเสนอราคาอบรม
+npm run test:booking       # ลูกค้าขอนัดสอบเทียบจากพอร์ทัล แล้วคืนสถานะ Recall เดิม
+npm run docs:check         # openapi.yaml มีทุกเส้นทางที่หน้าจอเรียก (-- --write เพิ่มรายการขั้นต่ำให้ แล้วเติม schema เอง)
 npm run test:status        # เฉพาะ Status
 npm run test:account       # เฉพาะ Account (อ่านอย่างเดียว)
 npm run test:product       # เฉพาะสินค้า แล้วลบรายการทดสอบ

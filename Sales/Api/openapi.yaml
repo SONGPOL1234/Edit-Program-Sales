@@ -1058,6 +1058,853 @@ paths:
         "200":
           description: ok
 
+  # ---------------- เพิ่มโดย tools/openapi-check.js (ยังไม่มี schema ของ body / query) ----------------
+  /api/account/bank-import:
+    post:
+      tags: [finance]
+      summary: "account bank-import"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/bank-match:
+    post:
+      tags: [finance]
+      summary: "account bank-match"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/bank-void:
+    post:
+      tags: [finance]
+      summary: "account bank-void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/book:
+    post:
+      tags: [finance]
+      summary: "account book"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/book/customers:
+    get:
+      tags: [finance]
+      summary: "account book customers"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/book/open:
+    get:
+      tags: [finance]
+      summary: "account book open"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/budget-cat:
+    get:
+      tags: [finance]
+      summary: "account budget-cat"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "account budget-cat"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/cash-void:
+    post:
+      tags: [finance]
+      summary: "account cash-void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/collect-letter:
+    post:
+      tags: [finance]
+      summary: "account collect-letter"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/credit:
+    post:
+      tags: [finance]
+      summary: "account credit"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/doc:
+    get:
+      tags: [finance]
+      summary: "account doc"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "account doc"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/doc/{kind}/{no}:
+    get:
+      tags: [finance]
+      summary: "account doc iv"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/expcodes:
+    get:
+      tags: [finance]
+      summary: "account expcodes"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/expense-doc:
+    post:
+      tags: [finance]
+      summary: "account expense-doc"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/expense-void:
+    post:
+      tags: [finance]
+      summary: "account expense-void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/lines:
+    get:
+      tags: [finance]
+      summary: "account lines"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "account lines"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/profit:
+    get:
+      tags: [finance]
+      summary: "account profit"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/series:
+    get:
+      tags: [finance]
+      summary: "account series"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "account series"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/storage-bill:
+    get:
+      tags: [finance]
+      summary: "account storage-bill"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "account storage-bill"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/today:
+    get:
+      tags: [finance]
+      summary: "account today"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/wht:
+    post:
+      tags: [finance]
+      summary: "account wht"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/wht-cert/{id}:
+    get:
+      tags: [finance]
+      summary: "account wht-cert"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/wht-void:
+    post:
+      tags: [finance]
+      summary: "account wht-void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/writeoff-cancel:
+    post:
+      tags: [finance]
+      summary: "account writeoff-cancel"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/collect/log-edit:
+    post:
+      tags: [finance]
+      summary: "collect log-edit"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/collect/log-void:
+    post:
+      tags: [finance]
+      summary: "collect log-void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/activity/done:
+    post:
+      tags: [crm]
+      summary: "crm activity done"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/activity/edit:
+    post:
+      tags: [crm]
+      summary: "crm activity edit"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/activity/void:
+    post:
+      tags: [crm]
+      summary: "crm activity void"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/contract:
+    post:
+      tags: [crm]
+      summary: "crm contract"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/contract-end:
+    post:
+      tags: [crm]
+      summary: "crm contract-end"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/customer:
+    get:
+      tags: [crm]
+      summary: "crm customer"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/docs:
+    get:
+      tags: [crm]
+      summary: "crm docs"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights:
+    get:
+      tags: [crm]
+      summary: "crm insights"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights/assistant-usage:
+    get:
+      tags: [crm]
+      summary: "crm insights assistant-usage"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights/draft:
+    post:
+      tags: [crm]
+      summary: "crm insights draft"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/job-track:
+    get:
+      tags: [crm]
+      summary: "crm job-track"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/kpi:
+    get:
+      tags: [crm]
+      summary: "crm kpi"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/portal-link:
+    post:
+      tags: [crm]
+      summary: "crm portal-link"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/portal-links:
+    get:
+      tags: [crm]
+      summary: "crm portal-links"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/portal-revoke:
+    post:
+      tags: [crm]
+      summary: "crm portal-revoke"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/sales:
+    get:
+      tags: [crm]
+      summary: "crm sales"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/scorecard:
+    get:
+      tags: [crm]
+      summary: "crm scorecard"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/search:
+    get:
+      tags: [crm]
+      summary: "crm search"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/timeline:
+    get:
+      tags: [crm]
+      summary: "crm timeline"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi:
+    get:
+      tags: [kpi]
+      summary: "kpi"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/ar-trend:
+    get:
+      tags: [kpi]
+      summary: "kpi ar-trend"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/health:
+    get:
+      tags: [kpi]
+      summary: "kpi health"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/pipeline-funnel:
+    get:
+      tags: [kpi]
+      summary: "kpi pipeline-funnel"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/process-log:
+    get:
+      tags: [kpi]
+      summary: "kpi process-log"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [kpi]
+      summary: "kpi process-log"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/process-log/remove:
+    post:
+      tags: [kpi]
+      summary: "kpi process-log remove"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/repair-sla:
+    get:
+      tags: [kpi]
+      summary: "kpi repair-sla"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/repeat-churn:
+    get:
+      tags: [kpi]
+      summary: "kpi repeat-churn"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/sale-group:
+    get:
+      tags: [kpi]
+      summary: "kpi sale-group"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [kpi]
+      summary: "kpi sale-group"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/sales-timeseries:
+    get:
+      tags: [kpi]
+      summary: "kpi sales-timeseries"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/scorecard/source:
+    get:
+      tags: [kpi]
+      summary: "kpi scorecard source"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/setup/alias:
+    post:
+      tags: [kpi]
+      summary: "kpi setup alias"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/setup/dept:
+    post:
+      tags: [kpi]
+      summary: "kpi setup dept"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/setup/generate:
+    post:
+      tags: [kpi]
+      summary: "kpi setup generate"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/kpi/setup/split:
+    post:
+      tags: [kpi]
+      summary: "kpi setup split"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/logs:
+    post:
+      tags: [ops]
+      summary: "logs"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/logs/deprecated:
+    get:
+      tags: [ops]
+      summary: "logs deprecated"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/logs/stats:
+    get:
+      tags: [ops]
+      summary: "logs stats"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ops/ar-asof:
+    get:
+      tags: [ops]
+      summary: "ops ar-asof"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ops/modules:
+    get:
+      tags: [ops]
+      summary: "ops modules"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ops/salescal:
+    get:
+      tags: [ops]
+      summary: "ops salescal"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/outbox:
+    get:
+      tags: [ops]
+      summary: "outbox"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/outbox/retry:
+    post:
+      tags: [ops]
+      summary: "outbox retry"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/accept:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal accept"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/booking:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal booking"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/bookings:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal bookings"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/certs:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal certs"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/csat:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal csat"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal csat"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/doc:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal doc"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal doc"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/history:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal history"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/hub:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal hub"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/otp-request:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal otp-request"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/otp-verify:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal otp-verify"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/po:
+    post:
+      tags: [crm]
+      security: []
+      summary: "portal po"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/qr:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal qr"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/quote:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal quote"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/track:
+    get:
+      tags: [crm]
+      security: []
+      summary: "portal track"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/procurement/demand:
+    get:
+      tags: [procurement]
+      summary: "procurement demand"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/procurement/legacy/{kind}:
+    get:
+      tags: [procurement]
+      summary: "procurement legacy"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/procurement/po-file:
+    get:
+      tags: [procurement]
+      summary: "procurement po-file"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/product/reserve-sync:
+    post:
+      tags: [crm]
+      summary: "product reserve-sync"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/product/reserves:
+    get:
+      tags: [crm]
+      summary: "product reserves"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/form:
+    get:
+      tags: [sales]
+      summary: "quotation form"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [sales]
+      summary: "quotation form"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/jobcard:
+    get:
+      tags: [sales]
+      summary: "quotation jobcard"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/recall/booking:
+    post:
+      tags: [crm]
+      summary: "recall booking"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/recall/bookings:
+    get:
+      tags: [crm]
+      summary: "recall bookings"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/assess:
+    post:
+      tags: [repair]
+      summary: "repair assess"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/cal-quote:
+    post:
+      tags: [repair]
+      summary: "repair cal-quote"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/costs:
+    get:
+      tags: [repair]
+      summary: "repair costs"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/hours:
+    post:
+      tags: [repair]
+      summary: "repair hours"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/instrument:
+    get:
+      tags: [repair]
+      summary: "repair instrument"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/part-delete:
+    post:
+      tags: [repair]
+      summary: "repair part-delete"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/photo:
+    post:
+      tags: [repair]
+      summary: "repair photo"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [repair]
+      summary: "repair photo"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/products:
+    get:
+      tags: [repair]
+      summary: "repair products"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/report:
+    get:
+      tags: [repair]
+      summary: "repair report"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/send-cancel:
+    post:
+      tags: [repair]
+      summary: "repair send-cancel"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/send-status:
+    post:
+      tags: [repair]
+      summary: "repair send-status"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/sends:
+    get:
+      tags: [repair]
+      summary: "repair sends"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/stage-log:
+    get:
+      tags: [repair]
+      summary: "repair stage-log"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/storage:
+    post:
+      tags: [repair]
+      summary: "repair storage"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/techs:
+    get:
+      tags: [repair]
+      summary: "repair techs"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/training/legacy-quotes:
+    get:
+      tags: [training]
+      summary: "training legacy-quotes"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/training/remind:
+    post:
+      tags: [training]
+      summary: "training remind"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/training/today:
+    get:
+      tags: [training]
+      summary: "training today"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     cookieAuth:

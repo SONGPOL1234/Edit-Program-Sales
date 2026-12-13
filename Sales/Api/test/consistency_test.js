@@ -27,7 +27,7 @@ const rowsOf = d => d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f
 
 (async () => {
   const p = await pool();
-  let pid = null, stockFrom, reg = null, prdInv = null, alias = null;
+  let pid = null, stockFrom, reg = null, prdInv = null;
   try {
     const { MY_CUST, saleKey } = require('../routes/scope');
     const me = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
@@ -53,7 +53,6 @@ const rowsOf = d => d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f
       WHERE InvoiceNo IS NOT NULL AND InvoiceDate IS NOT NULL AND CustomerID IS NOT NULL`)).recordset[0];
     if (!line) ok(true, 'ไม่มี Invoice สินค้าจาก CalLAB ในฐานนี้ ข้าม');
     else {
-      alias = line;
       const want = (await p.request().input('D', sql.NVarChar(150), line.Description).input('M', sql.NVarChar(100), line.Model).query(`
         SELECT Qty = SUM(Qty), Inv = MIN(InvoiceNo), n = COUNT(*) FROM dbo.v_CL_ProductSaleLine
         WHERE Description = @D AND ISNULL(Model, N'') = @M AND InvoiceNo IS NOT NULL AND InvoiceDate IS NOT NULL AND CustomerID IS NOT NULL`)).recordset[0];

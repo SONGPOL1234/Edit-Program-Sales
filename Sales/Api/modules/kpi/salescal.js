@@ -119,7 +119,7 @@ async function report(year) {
     const total = e.kpi70Raw != null && de ? Math.round((e.kpi70Raw + de.score30) * 10) / 10 : null;
     return { ...p, hr: p.hr || null, ...e, de, total };
   }).sort((a, b) => (a.name === '(ไม่ระบุ)') - (b.name === '(ไม่ระบุ)') || (n(b.total) - n(a.total)) || (n(b.kpi70) - n(a.kpi70)) || a.name.localeCompare(b.name));
-  return { year, asOf, doneMonths: done, rows: ROWS, topics: TOPICS.map(({ tier, ...d }) => d), factors, hrCodes: HR, sales };
+  return { year, asOf, doneMonths: done, rows: ROWS, topics: TOPICS.map(({ tier: _tier, ...d }) => d), factors, hrCodes: HR, sales };
 }
 
 router.get('/salescal', wrap(async (req, res) => {

@@ -486,7 +486,7 @@ $("list").addEventListener("click",e=>{
   if(gm){ const g=groups[+gm.closest(".grp").dataset.g]; openModal("ตัวอย่างอีเมลแจ้งลูกค้า · "+g.cust, `<div class="mcont">${custMailHTML(g)}</div>`); return; }
   const mk=e.target.closest(".qmake");
   if(mk){
-    const {g,mode,plan}=qPreview(mk.closest(".qfoot"));
+    const {mode,plan}=qPreview(mk.closest(".qfoot"));
     if(!plan.length) return;
     mk.disabled=true;
     save("quotes", {ids:plan.flatMap(p=>p.items.map(x=>x.id)), mode}); return;
@@ -722,7 +722,7 @@ function calIndex(){
 const mondayOf = s => { const d=new Date(s+"T00:00:00"); const wd=(d.getDay()+6)%7; d.setDate(d.getDate()-wd); return isoLocal(d); };
 function renderCal(){
   const idx=calIndex(), ref=new Date(calRef+"T00:00:00");
-  let days=[], title="";
+  let days=[], title;
   if(calMode==="month"){
     const first=isoLocal(new Date(ref.getFullYear(), ref.getMonth(), 1)), start=mondayOf(first);
     for(let i=0;i<42;i++) days.push(addDays(start,i));

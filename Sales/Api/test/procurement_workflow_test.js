@@ -25,11 +25,10 @@ async function post(path, body, roles) {
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const today = iso(new Date());
 const addDays = (s, n) => iso(new Date(new Date(s + 'T00:00:00').getTime() + n * 864e5));
-const yesterday = addDays(today, -1);
 
 (async () => {
   const p = await pool();
-  let productId = null, qn = null;
+  let productId, qn = null;
   const purchase = async () => (await get('product/purchase')).body;
   const order = async no => (await purchase()).orders.find(o => o.no === no);
   const PO = (no, roles) => ({ act: (a, b) => post('procurement/purchase-orders/' + a, { no, ...(b || {}) }, roles) });

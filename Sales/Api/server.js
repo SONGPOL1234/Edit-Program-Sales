@@ -157,7 +157,7 @@ app.get(/^\/sales-quotation(\/.*)?$/, deprecate('/sales/'), (req, res) => res.re
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 /* ข้อผิดพลาด : ข้อความจาก THROW 50000+ ใน proc และการตรวจข้อมูล = 400 อย่างอื่น = 500 */
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   if (err instanceof Forbidden) { res.status(403).json({ ok: false, error: err.message }); return; }
   if (err.type === 'entity.too.large') { res.status(413).json({ ok: false, error: 'ไฟล์หรือข้อมูลใหญ่เกินกำหนด (ไฟล์แนบไม่เกิน 10 MB)' }); return; }
   const userErr = err instanceof BadRequest || (err.number >= 50000 && err.number < 60000) || err.type === 'entity.parse.failed';

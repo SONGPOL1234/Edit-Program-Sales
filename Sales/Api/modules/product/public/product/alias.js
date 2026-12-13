@@ -2,7 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc;
-let PRODUCTS = [], edit = null;
+let PRODUCTS = [];
 async function api(path, body) {
   const r = await fetch("/api/product/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -39,7 +39,6 @@ function fillProducts(sel) {
   $("fPid").innerHTML = PRODUCTS.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.sku)} — ${esc(p.name)}</option>`).join("");
 }
 function openDlg(row, preset) {
-  edit = row;
   errEl.textContent = "";
   $("dlgTitle").textContent = row ? "แก้การจับคู่" : "จับคู่ชื่อกับ SKU";
   $("fDesc").value = row ? row.desc : (preset && preset.desc) || "";

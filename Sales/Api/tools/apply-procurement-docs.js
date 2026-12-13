@@ -1,7 +1,7 @@
 /* ติดตั้งตารางสัญญาผู้ขายและไฟล์แนบใบสั่ง (Database/Procurement_Docs.sql) */
 const fs = require('fs');
 const path = require('path');
-const { pool, sql } = require('../db');
+const { pool } = require('../db');
 
 const file = path.resolve(__dirname, '..', '..', 'Database', 'Procurement_Docs.sql');
 

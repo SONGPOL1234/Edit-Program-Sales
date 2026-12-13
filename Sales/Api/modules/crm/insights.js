@@ -112,7 +112,7 @@ function mount(router, ctx) {
     const pipeAmt = money(open.OpenAmt);
     const expected = winRate == null ? null : money(pipeAmt * winRate / 100);
 
-    let targetMonth = null;
+    let targetMonth;
     try {
       const y = new Date().getFullYear(), m = new Date().getMonth() + 1;
       const tg = await (await pool()).request()
@@ -424,7 +424,7 @@ function mount(router, ctx) {
   router.get('/insights/assistant-usage', wrap(async (req, res) => {
     const roles = (req.user && req.user.roles) || [];
     if (!roles.some(r => ['ADMIN', 'SALES_MGR', 'GM', 'MD'].includes(r))) { res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดการ' }); return; }
-    let host = null;
+    let host;
     try { host = process.env.ASSISTANT_LLM_URL ? new URL(process.env.ASSISTANT_LLM_URL).host : null; } catch (_) { host = 'ตั้งค่า URL ไม่ถูกต้อง'; }
     const r = await (await pool()).request().query(`
       SET NOCOUNT ON;

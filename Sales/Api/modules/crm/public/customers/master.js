@@ -46,7 +46,7 @@ const lv = LV($("list"), {
     { l: "ลูกค้าใช้งานอยู่", tone: "info", f: r => r.active && !r.mergedInto, v: rs => rs.length, s: () => "ราย" },
     { l: "สร้างในระบบขาย", tone: "teal", f: r => r.source === "NEW", v: rs => rs.length, s: () => "รหัสใหม่จากระบบขาย" },
     { l: "จาก CalLAB", tone: "neutral", f: r => r.source === "CALLAB", v: rs => rs.length, s: () => "ดึงมาทุกคืน" },
-    { l: "มาผ่านนายหน้า", tone: "violet", f: r => r.agents.length > 0, v: rs => rs.length, s: rs => `Broker / Freelance ${ROWS.filter(isAgent).length} ราย` },
+    { l: "มาผ่านนายหน้า", tone: "violet", f: r => r.agents.length > 0, v: rs => rs.length, s: () => `Broker / Freelance ${ROWS.filter(isAgent).length} ราย` },
     { l: "ข้อมูลยังไม่ครบ", tone: "warning", f: r => !r.tax || !r.contacts, v: rs => rs.length, s: () => "ไม่มีเลขผู้เสียภาษี หรือผู้ติดต่อ" },
   ],
   cols: [

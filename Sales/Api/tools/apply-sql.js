@@ -19,7 +19,7 @@ const dbDir = path.resolve(__dirname, '../../Database');
     const { name, test } = (await db.request().query(
       "SELECT name=DB_NAME(), test=OBJECT_ID('dbo.zz_TestKit','U')")).recordset[0];
     if (want ? want !== name : !test) throw new Error(`ฐานปัจจุบันคือ ${name} : ระบุชื่อฐานปลายทางให้ตรงก่อนติดตั้ง`);
-    const raw = fs.readFileSync(full, 'utf8').replace(/^﻿/, '');
+    const raw = fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, '');
     const batches = raw.split(/^\s*GO\s*(?:--.*)?$/gim).map(s => s.trim()).filter(Boolean);
     for (const sqlText of batches) await db.request().batch(sqlText);
     console.log(`${file} -> ${name} (${batches.length} batch)`);

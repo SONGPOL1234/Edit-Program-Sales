@@ -801,7 +801,7 @@ async function editHist(tbl, id) {
   const q = await rq.query(`SET NOCOUNT ON; SELECT TOP 200 HistId, Tbl, RowId, Action, OldJson, Reason, ChangedBy, At = CONVERT(CHAR(16), ChangedAt, 120)
     FROM dbo.Pd_EditHist WHERE ${where} ORDER BY HistId DESC`);
   return q.recordset.map(r => {
-    let old = null;
+    let old;
     try { old = r.OldJson ? JSON.parse(r.OldJson) : null; } catch (_) { old = r.OldJson; }
     return { id: r.HistId, tbl: r.Tbl, row: r.RowId, action: r.Action, old, reason: t(r.Reason), by: t(r.ChangedBy), at: t(r.At) };
   });

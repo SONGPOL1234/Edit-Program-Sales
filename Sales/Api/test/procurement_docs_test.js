@@ -1,7 +1,5 @@
 require('./_auth');
 /* ทดสอบสัญญาผู้ขายและไฟล์แนบใบสั่ง */
-const fs = require('fs');
-const path = require('path');
 const { sql, pool } = require('../db');
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/procurement/';
 const USER = 'ทดสอบเอกสารจัดซื้อ';
@@ -23,7 +21,7 @@ async function call(path, body, roles) {
   if (!guard.Kit) { console.error('ไม่ใช่ฐาน TestKit'); process.exit(2); }
   if (!guard.T) { console.error('ยังไม่มี Pd_SupplierContract — รัน node tools/apply-procurement-docs.js'); process.exit(2); }
 
-  let cid = null, fid = null, poNo = null;
+  let cid = null, fid = null, poNo;
   try {
     await p.request().input('S', sql.VarChar(10), SUP).query(`
       IF NOT EXISTS (SELECT 1 FROM dbo.Pd_Supplier WHERE SupplierCode = @S)

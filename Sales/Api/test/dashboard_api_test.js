@@ -2,7 +2,7 @@ require('./_auth');   // เข้าระบบแทนผู้ใช้ท�
 /* ทดสอบแดชบอร์ดใบเสนอราคา (/api/quotation/dashboard) และวันยืนราคาในงานของฉัน (/api/crm/my-work)
    อ่านอย่างเดียว ไม่แก้ข้อมูล  ตัวเลขเทียบกับที่นับจากฐานเอง
    รัน : npm run test:dashboard     (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */
-const { sql, pool } = require('../db');
+const { pool } = require('../db');
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/';
 
 let pass = 0, fail = 0;

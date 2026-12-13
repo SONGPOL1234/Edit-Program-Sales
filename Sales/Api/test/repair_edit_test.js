@@ -28,8 +28,6 @@ async function post(p, body, u = STAFF) {
   const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...hdr(u) }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 }
-const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-const today = iso(new Date());
 
 (async () => {
   const p = await pool();

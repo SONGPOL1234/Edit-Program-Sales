@@ -28,7 +28,7 @@ const LINES = (DATA.lines || []).map(r => ({ no: r[LF.InvoiceNo], ref: r[LF.Ref]
 $("asof").textContent = "ข้อมูล ณ " + fmtD(DATA.asof) + " · เกินกำหนดตามเครดิตเทอมลูกค้า (ไม่มีเทอม " + PAY + " วัน) · " + ROWS.length.toLocaleString() + " ใบ";
 const sum = rs => rs.reduce((a, e) => a + e.amount, 0);
 const badge = e => e.over ? `<span class="badge t-danger">เกินกำหนด ${e.late} วัน</span>` : `<span class="badge t-${(ST[e.st] || ["", "neutral"])[1]}">${esc((ST[e.st] || [e.st])[0])}</span>`;
-const lv = ListView($("list"), {
+ListView($("list"), {
   search: { label: "ค้นหา Invoice · RV · ลูกค้า · Sale", ph: "เช่น IV01158/26", keys: ["no", "rv", "cid", "cust", "sale"] },
   selects: [{ k: "year", label: "ปีของใบแจ้งหนี้", all: "ทุกปี" }, { k: "biz", label: "ธุรกิจ", all: "ทั้งหมด", text: v => (BIZ[v] || [v])[0] }, { k: "sale", label: "Sale", all: "ทุกคน" }],
   dates: { k: "date", label: "วันที่ใบแจ้งหนี้" },
