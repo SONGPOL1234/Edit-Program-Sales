@@ -319,12 +319,14 @@ router.get('/doc/:kind/{*no}', wrap(async (req, res) => {
 router.get('/series', wrap(async (req, res) => {
   const r = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    SELECT Kind, NameTh, Issuer, CanMove, OnFrom, Note, UpdatedBy, UpdatedAt, NewN, LegacyAfter FROM dbo.v_Ac_DocSeries ORDER BY CanMove DESC, Kind;
+    SELECT s.Kind, s.NameTh, s.Issuer, s.CanMove, s.OnFrom, s.Note, s.UpdatedBy, s.UpdatedAt, s.NewN, s.LegacyAfter, r.LegacyLast, r.Legacy30, r.Legacy365
+    FROM dbo.v_Ac_DocSeries s LEFT JOIN dbo.v_Ac_DocReadiness r ON r.Kind = s.Kind ORDER BY s.CanMove DESC, s.Kind;
     SELECT TOP (50) Kind, OldIssuer, NewIssuer, OnFrom, Note, UpdatedBy, UpdatedAt FROM dbo.Ac_DocSeriesHist ORDER BY HistId DESC;`);
   res.json({
     ok: true,
     rows: r.recordsets[0].map(x => ({ kind: t(x.Kind), name: t(x.NameTh), issuer: t(x.Issuer), canMove: b(x.CanMove), onFrom: d(x.OnFrom),
-      note: t(x.Note), by: t(x.UpdatedBy), at: x.UpdatedAt, newN: Number(x.NewN || 0), legacyAfter: Number(x.LegacyAfter || 0) })),
+      note: t(x.Note), by: t(x.UpdatedBy), at: x.UpdatedAt, newN: Number(x.NewN || 0), legacyAfter: Number(x.LegacyAfter || 0),
+      legacyLast: d(x.LegacyLast), legacy30: Number(x.Legacy30 || 0), legacy365: Number(x.Legacy365 || 0) })),
     hist: r.recordsets[1].map(x => ({ kind: t(x.Kind), from: t(x.OldIssuer), to: t(x.NewIssuer), onFrom: d(x.OnFrom), note: t(x.Note), by: t(x.UpdatedBy), at: x.UpdatedAt })),
   });
 }));
