@@ -68,6 +68,31 @@ async function data() {
         .query(`SELECT n = COUNT(*) FROM dbo.v_CL_BillLine WHERE InvoiceNo = @I AND BillNo = @B`)).recordset[0].n;
       ok(iB >= 0 && billed.length > 0 && !bad.length && (one > 0 || billed[0][iB].startsWith('BLN')), 'ขั้นวางบิล : เลขและวันที่ใบวางบิลตรงกับ Invoice', { billed: billed.length, bad: bad.length, one });
     }
+    {
+      /* เวลาแต่ละแผนก : ใส่ tblTracking ชั่วคราวให้รอบหนึ่ง แล้วลบทิ้ง */
+      const p = await pool();
+      const it = (await p.request().query(`SELECT TOP 1 i.OrderNo, i.CalID, i.ReceiveNo FROM dbo.v_CL_Instrument i
+        JOIN dbo.v_St_Status t ON t.CalID = i.CalID AND t.ReceiveNo = i.ReceiveNo
+        WHERE NULLIF(i.OrderNo, N'') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.tblTracking x WHERE x.OrderNo = i.OrderNo) ORDER BY i.OrderNo DESC`)).recordset[0];
+      if (!it) ok(false, 'มีรอบเครื่องให้ทดสอบเวลาแต่ละแผนก');
+      else {
+        const ord = p.request().input('O', sql.NVarChar(50), it.OrderNo);
+        try {
+          await ord.query(`INSERT dbo.tblTracking (OrderNo, Rec_By, Rec_Note, Rec_Date, Rec_Finish, Job_By, Job_Note, Lab_By, Lab_Date, Lab_Finish, Lab_Note,
+              CS_By, CS_Note, TM_By, TM_Note, QA_By, QA_Note, INV_By, INV_Note, StepP)
+            VALUES (@O, N'รับ', N'', '2026-12-01 09:00', '2026-12-01 10:30', N'', N'', N'ช่าง', '2026-12-02 08:00', '2026-12-04 08:00', N'ทดสอบเวลาแผนก',
+              N'', N'', N'', N'', N'', N'', N'', N'', 3)`);
+          const r = (await call(`dept?calid=${encodeURIComponent(it.CalID)}&rn=${encodeURIComponent(it.ReceiveNo)}`)).body;
+          const rec = (r.rows || []).find(x => x.dept === 'REC'), lab = (r.rows || []).find(x => x.dept === 'LAB');
+          ok(r.rows && r.rows.length === 2 && rec.hours === 1.5 && lab.hours === 48 && lab.note === 'ทดสอบเวลาแผนก' && lab.by === 'ช่าง',
+            'เวลาแต่ละแผนกจาก tblTracking : 2 แผนกที่บันทึก ชั่วโมงถูก', r.rows);
+          const none = (await call('dept?calid=ZZNONE&rn=ZZNONE')).body;
+          ok(none.rows && none.rows.length === 0, 'รอบที่ไม่มีบันทึกคืนรายการว่าง', none);
+        } finally {
+          await p.request().input('O', sql.NVarChar(50), it.OrderNo).query(`DELETE dbo.tblTracking WHERE OrderNo = @O AND Lab_Note = N'ทดสอบเวลาแผนก'`);
+        }
+      }
+    }
 
     console.log('พักงาน');
     let r = await call('hold', { calid: lab.CalID, rn: lab.ReceiveNo, hold: 'PARTS', remark: 'ทดสอบ API รออะไหล่' });

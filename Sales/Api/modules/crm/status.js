@@ -82,6 +82,25 @@ router.get('/data', wrap(async (req, res) => {
   });
 }));
 
+/* GET /api/status/dept?calid=&rn=   เวลาเข้า / ออกแต่ละแผนกจาก tblTracking (v_St_DeptTrack, Status_DeptTrack.sql)
+   ว่าง = โปรแกรมเดิมไม่ได้บันทึก · Sale เห็นเฉพาะเครื่องที่อยู่ในขอบเขตเดียวกับหน้า data */
+router.get('/dept', wrap(async (req, res) => {
+  const calid = str(req.query.calid, 50), rn = str(req.query.rn, 30);
+  if (!calid || !rn) bad('ไม่ได้ระบุเครื่องหรือเลขที่รับ');
+  const r = await (await pool()).request().input('CalID', sql.NVarChar(50), calid).input('RN', sql.NVarChar(30), rn)
+    .input('Me', sql.NVarChar(100), scopeOf(req).me).query(`
+    SET NOCOUNT ON;
+    IF OBJECT_ID('dbo.v_St_DeptTrack', 'V') IS NULL BEGIN SELECT TOP 0 Seq = 0; RETURN; END;
+    SELECT d.Seq, d.Dept, d.DeptName, InAt = CONVERT(CHAR(16), d.InAt, 120), OutAt = CONVERT(CHAR(16), d.OutAt, 120), d.Hours, d.ByName, d.Note
+    FROM dbo.v_St_DeptTrack d
+    WHERE d.CalID = @CalID AND d.ReceiveNo = @RN
+      AND (@Me IS NULL OR EXISTS (SELECT 1 FROM dbo.v_St_Status t WHERE t.CalID = d.CalID AND t.ReceiveNo = d.ReceiveNo
+                                  AND (t.CustomerID IN ${MY_CUST} OR ${SK('t.ControlBy')} = @Me)))
+    ORDER BY d.Seq;`);
+  res.json({ ok: true, rows: r.recordset.map(x => ({ seq: x.Seq, dept: x.Dept, name: x.DeptName, in: x.InAt, out: x.OutAt,
+    hours: x.Hours == null ? null : Number(x.Hours), by: x.ByName || '', note: x.Note || '' })) });
+}));
+
 /* POST /api/status/hold   {calid, rn, hold, remark}  hold = รหัสเหตุผล หรือค่าว่าง = ไม่พักงาน */
 router.post('/hold', wrap(async (req, res) => {
   const calid = str(req.body && req.body.calid, 50);

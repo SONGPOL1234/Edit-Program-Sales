@@ -155,6 +155,7 @@ function openE(e) {
    </div>
    <h4>รอบที่เลือก: ${esc(e.rn)} · รับเครื่อง ${fmtD(e.recv)}${e.req ? ` · Customer Req. No. ${esc(e.req)}` : ""}</h4>
    ${steps(e)}
+   <div id="dDept"></div>
    <div class="info">
     <div><b>Turnaround (รับ → ออก Cert)</b><span class="${e.late ? "age late" : ""}">${e.tat} วัน ${e.certD ? "" : "(ยังไม่เสร็จ)"}</span> · เป้า ${SLA} วัน</div>
     <div><b>Quotation</b>${e.qn ? `${esc(e.qn)} &nbsp;<a href="${LQ(e.qn)}" target="_blank">List ↗</a> · <a href="${LC(e.qn)}" target="_blank">Calibration ↗</a>` : "-"}</div>
@@ -178,6 +179,16 @@ function openE(e) {
   $("bPrint").onclick = () => printRec(e);
   $("mBody").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openE(E[+tr.dataset.i]));
   $("dSave").onclick = () => saveHold(e);
+  loadDept(e);
+}
+/* เวลาแต่ละแผนกจาก tblTracking ของโปรแกรมเดิม : แสดงเมื่อมีบันทึก */
+async function loadDept(e) {
+  let rows = [];
+  try { rows = (await api(`dept?calid=${encodeURIComponent(e.calid)}&rn=${encodeURIComponent(e.rn)}`)).rows || []; } catch (_) { return; }
+  if (cur !== e || !rows.length) return;
+  const hm = h => h == null ? "-" : h < 24 ? h + " ชม." : (h / 24).toFixed(1) + " วัน";
+  $("dDept").innerHTML = `<h4>เวลาแต่ละแผนก (โปรแกรมเดิม)</h4><table class="sub"><thead><tr><th>แผนก</th><th>เข้า</th><th>ออก</th><th>ใช้เวลา</th><th>ผู้บันทึก</th><th>หมายเหตุ</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.in || "-")}</td><td>${esc(x.out || "-")}</td><td>${hm(x.hours)}</td><td>${esc(x.by)}</td><td>${esc(x.note)}</td></tr>`).join("")}</tbody></table>`;
 }
 function close() { $("modal").classList.remove("show"); cur = null; }
 
