@@ -5,7 +5,7 @@
 # งานทำงานแม้ไม่มีคน login (ค่าเริ่มต้น -LogonType S4U ต้องเปิด PowerShell แบบ Administrator ตอนลงทะเบียน)
 #   สำรองไปไดรฟ์เครือข่าย หรือ SQL Server อยู่เครื่องอื่น : -LogonType Password -Account DOMAIN\svc-sales (ถามรหัสผ่านครั้งเดียว)
 param(
-  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Notify', 'Weekly', 'Backup')]
+  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Notify', 'NotifyUrgent', 'Weekly', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
   [string]$Database = 'CalLAB_Test',
@@ -34,6 +34,7 @@ switch ($Job) {
   'Recall'     { Invoke-SalesSql 'EXEC dbo.sp_Rc_RunDaily; EXEC dbo.sp_Rc_SendNotifications @SendToCustomer = 0; EXEC dbo.sp_Rc_DailySaleSummary;'; return }
   'CloseMonth' { Invoke-SalesSql 'EXEC dbo.sp_Kpi_CloseLastMonth;'; return }
   'Notify'     { Invoke-SalesSql 'EXEC dbo.sp_Sys_RefreshNotify;'; Invoke-Node @('tools/notify-send.js'); return }
+  'NotifyUrgent' { Invoke-Node @('tools/notify-send.js', '--urgent'); return }
   'Weekly'     { Invoke-Node @('tools/weekly-report.js', '--send'); return }
   'Backup'     { & (Join-Path $Api 'tools\backup-sales.ps1') -Server $Server -Database $Database; return }
 }
@@ -66,5 +67,9 @@ else { Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -For
 Write-Output 'ตั้ง Sales KPI - Close Month เป็นวันที่ 1 ของเดือน'
 
 Register-SalesJob 'Sales - Notify' 'Notify' (New-ScheduledTaskTrigger -Daily -At '08:00') 'ทุกวัน 08:00 สร้างแจ้งเตือนในระบบ แล้วส่งอีเมลหรือ LINE ถ้าตั้งค่าไว้'
+# เรื่องรออนุมัติ : ทุก 15 นาที 07:00-20:00 (ตั้ง APP_URL ในสภาพแวดล้อมของบัญชีที่รันงาน ข้อความจึงมีลิงก์)
+$urgent = New-ScheduledTaskTrigger -Daily -At '07:00'
+$urgent.Repetition = (New-ScheduledTaskTrigger -Once -At '07:00' -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Hours 13)).Repetition
+Register-SalesJob 'Sales - Notify Approvals' 'NotifyUrgent' $urgent 'ทุก 15 นาที 07:00-20:00 ส่งเรื่องรออนุมัติ (ใบเสนอราคา ใบสั่งซื้อ รายจ่าย ตัดหนี้ ส่วนลดอบรม) พร้อมลิงก์'
 Register-SalesJob 'Sales - Weekly Report' 'Weekly' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:30') 'เช้าวันจันทร์ ส่งสรุปผู้บริหาร'
 & (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database -LogonType $LogonType -Account $Account -Credential $cred

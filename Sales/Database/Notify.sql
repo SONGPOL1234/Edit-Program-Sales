@@ -53,7 +53,7 @@ BEGIN
     SELECT DISTINCT u.LoginName, 'APPROVAL',
            N'รออนุมัติ ' + a.QNNo,
            N'ระดับ ' + CONVERT(NVARCHAR(10), s.CurrentLevel) + N' · ' + ISNULL(q.CustomerName, N''),
-           N'/quotation/approve.html',
+           N'/quotation/approve.html?no=' + a.QNNo,
            a.QNNo
     FROM dbo.Qt_QuoteApproval a
     JOIN dbo.v_Qt_ApprovalState s ON s.ApprovalId = a.ApprovalId AND s.State = 'PENDING'
@@ -127,6 +127,55 @@ BEGIN
     JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN ('STAFF', 'SALES_MGR', 'GM', 'MD')
     WHERE f.Status = 'OPEN' AND f.BreakEvenPax IS NOT NULL AND f.Pax < f.BreakEvenPax
       AND f.StartDate BETWEEN @today AND DATEADD(DAY, 7, @today);
+
+    /* อนุมัติอื่นที่ค้าง (ส่งทันทีทุก 15 นาทีด้วย notify-send --urgent) : ไม่แจ้งคนที่ขอเอง
+       ใบสั่งซื้อ ขั้น 1 ผู้จัดการ / ขั้น 2 (ยอดเกินวงเงินที่สอง) GM MD · รายจ่าย · ตัดหนี้ · ส่วนลดอบรม : ผู้จัดการ */
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
+    SELECT DISTINCT u.LoginName, 'PO_APPROVAL',
+           N'รออนุมัติใบสั่งซื้อ ' + h.VendorPONo + CASE WHEN h.Approved1By IS NOT NULL THEN N' (ขั้น 2)' ELSE N'' END,
+           ISNULL(s.SupplierName, h.SupplierCode),
+           N'/procurement/purchase.html#no=' + h.VendorPONo, h.VendorPONo
+    FROM dbo.Pd_PurchaseOrder h
+    LEFT JOIN dbo.Pd_Supplier s ON s.SupplierCode = h.SupplierCode
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1
+    WHERE h.Status = 'WAITAPP'
+      AND ISNULL(h.CreatedBy, N'') <> u.DisplayName AND ISNULL(h.Approved1By, N'') <> u.DisplayName
+      AND ((h.Approved1By IS NULL AND r.RoleCode IN ('SALES_MGR', 'GM', 'MD'))
+        OR (h.Approved1By IS NOT NULL AND h.ApproveLevel >= 2 AND r.RoleCode IN ('GM', 'MD')));
+
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
+    SELECT DISTINCT u.LoginName, 'EXP_APPROVAL',
+           N'รออนุมัติรายจ่าย #' + CONVERT(NVARCHAR(20), e.ExpenseId),
+           ISNULL(e.Payee, N'') + N' · ' + FORMAT(e.Amount, 'N2') + N' บาท',
+           N'/finance/expense.html', CONVERT(NVARCHAR(80), e.ExpenseId)
+    FROM dbo.Ac_Expense e
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN ('SALES_MGR', 'GM', 'MD')
+    WHERE e.IsActive = 1 AND e.Status = 'P' AND ISNULL(e.UpdatedBy, N'') <> u.DisplayName;
+
+    INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
+    SELECT DISTINCT u.LoginName, 'WO_APPROVAL',
+           N'รออนุมัติตัดหนี้สูญ ' + w.InvoiceNo,
+           ISNULL(w.CustomerName, N'') + N' · ' + FORMAT(w.Amount, 'N2') + N' บาท',
+           N'/finance/writeoff.html', CONVERT(NVARCHAR(80), w.WriteOffId)
+    FROM dbo.St_WriteOff w
+    JOIN dbo.Sys_User u ON u.IsActive = 1
+    JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN ('SALES_MGR', 'GM', 'MD')
+    WHERE w.Status = 'P' AND ISNULL(w.RequestedBy, N'') <> u.DisplayName;
+
+    IF COL_LENGTH('dbo.Tr_Registration', 'DiscountStatus') IS NOT NULL
+        EXEC sys.sp_executesql N'
+        INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
+        SELECT DISTINCT u.LoginName, ''TR_DISC_APPROVAL'',
+               N''รออนุมัติส่วนลดอบรม #'' + CONVERT(NVARCHAR(20), g.RegId),
+               ISNULL(p.AccountName, g.CustomerId) + N'' · ขอเหลือ '' + FORMAT(g.AskAmount, ''N2'') + N'' บาท'',
+               N''/training/#reg'', CONVERT(NVARCHAR(80), g.RegId)
+        FROM dbo.Tr_Registration g
+        LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = g.CustomerId
+        JOIN dbo.Sys_User u ON u.IsActive = 1
+        JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN (''SALES_MGR'', ''GM'', ''MD'')
+        WHERE g.DiscountStatus = ''P'' AND ISNULL(g.DiscountBy, N'''') <> u.DisplayName;';
 
     /* ค่าฝากเครื่องซ่อมที่ส่งคืนแล้วแต่ยังไม่อยู่ในใบแจ้งหนี้ : แจ้งบัญชี (วิวมาจาก Repair_Edit.sql ขั้น 40) */
     IF OBJECT_ID('dbo.v_Qt_StorageToBill', 'V') IS NOT NULL

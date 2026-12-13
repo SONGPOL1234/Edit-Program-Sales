@@ -129,6 +129,12 @@ const r2 = v => Math.round(v * 100) / 100;
     await PO(W).act('save', { lines: [{ id: productId, qty: 60, cost: 1000 }] });
     r = await PO(W).act('submit');
     ok(r.body.st === 'WAITAPP', 'ยอด 60,000 รออนุมัติ', r.body);
+    await get('procurement/purchase', GM);   // สร้างผู้ใช้ GM ทดสอบก่อนสร้างแจ้งเตือน
+    await p.request().query('EXEC dbo.sp_Sys_RefreshNotify');
+    const nt = await q(`SELECT u.DisplayName, n.Href FROM dbo.Sys_Notify n JOIN dbo.Sys_User u ON u.LoginName = n.LoginName
+      WHERE n.Kind = 'PO_APPROVAL' AND n.DocRef = @N`, rq => rq.input('N', sql.NVarChar(80), W));
+    ok(nt.some(x => x.DisplayName === GM[1] && x.Href === '/procurement/purchase.html#no=' + W) && !nt.some(x => x.DisplayName === STAFF[1]),
+      'ใบรออนุมัติแจ้ง GM พร้อมลิงก์ไปที่ใบ ไม่แจ้งผู้สร้าง', nt);
     r = await PO(W, STAFF2).act('recall', { reason: 'ขอแก้' });
     ok(r.status === 400 && /ตัวเองสร้าง/.test(r.body.error || ''), 'คนอื่นถอนคำขอไม่ได้', r.body);
     r = await PO(W).act('recall');
@@ -329,6 +335,7 @@ const r2 = v => Math.round(v * 100) / 100;
         DELETE dbo.Pd_Product WHERE Sku = @K;
         DELETE dbo.Pd_SupplierPrice WHERE SupplierCode IN ('ZZPE1','ZZPE2','ZZPE3');
         DELETE dbo.Pd_Supplier WHERE SupplierCode IN ('ZZPE1','ZZPE2','ZZPE3');`);
+      await p.request().query(`DELETE n FROM dbo.Sys_Notify n WHERE n.Kind = 'PO_APPROVAL' AND NOT EXISTS (SELECT 1 FROM dbo.Pd_PurchaseOrder h WHERE h.VendorPONo = n.DocRef)`).catch(() => {});
     } catch (e) { console.log('ลบข้อมูลทดสอบไม่ได้', e.message); }
     console.log(`\nผล: ผ่าน ${pass} ไม่ผ่าน ${fail}`);
     await p.close();

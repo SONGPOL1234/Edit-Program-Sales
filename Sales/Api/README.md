@@ -173,6 +173,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 - ข้อผิดพลาด 500 ส่งข้อความกลางพร้อมรหัสอ้างอิง รายละเอียด SQL อยู่ใน `logs/server.log`
 - บันทึกการกระทำอยู่ที่ `/admin/audit.html` (ผู้จัดการ) หลังรัน `Audit_Log.sql`
 - แจ้งเตือนในระบบขึ้นที่หน้าแรก เมื่องาน `Sales - Notify` รันแล้ว การส่งอีเมลใช้ `SMTP_HOST` หรือ `NOTIFY_WEBHOOK` การส่ง LINE ใช้ `LINE_TOKEN` กับ `LINE_TO`
+- เรื่องรออนุมัติ (ใบเสนอราคา ใบสั่งซื้อ รายจ่าย ตัดหนี้ ส่วนลดอบรม) ส่งทุก 15 นาที 07:00-20:00 ด้วยงาน `Sales - Notify Approvals` (`node tools/notify-send.js --urgent`) ตั้ง `APP_URL` (เช่น `https://sales.บริษัท.co.th`) ข้อความจึงมีลิงก์ไปที่เอกสารนั้น กดแล้วต้องเข้าระบบก่อน แล้วหน้าเปิดเอกสารให้ (ไม่มีลิงก์ที่อนุมัติได้โดยไม่เข้าระบบ)
 - สรุปรายสัปดาห์อยู่ที่แท็บ "สรุปรายสัปดาห์" ของ `/ops/#week` (ที่อยู่เดิม `/ops/weekly.html` พาไปที่แท็บนี้) ส่งเช้าวันจันทร์ด้วยงาน `Sales - Weekly Report`
 - ที่อยู่เดิม `/api/sales`, `/api/sales-quotation`, `/sales-quotation/`, `/ops/dashboard.html`, `/ops/events.html`, `/kpi/` (งานรอ PO), `/kpi/quality.html`, `/product/purchase.html`, `/product/po-print.html` เส้นทางอ่านใน `modules/crm/paths.js` และเส้นทาง legacy ของซ่อมกับจัดซื้อจะเลิกใช้วันที่ 30 มิถุนายน 2027 เส้นทางที่ไม่มีหน้าจอเรียกไม่ทำหน้าใหม่ หน้า crm ที่ใช้งานอยู่ยังเรียก `/api/crm/overview`, `/my-work`, `/customers`, `/customer`, `/board`, `/kpi` เหมือนเดิม
 
