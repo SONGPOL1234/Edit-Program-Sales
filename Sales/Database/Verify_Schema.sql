@@ -113,5 +113,11 @@ IF OBJECT_ID(N'dbo.Qt_EditorDraft') IS NULL OR COL_LENGTH(N'dbo.Qt_QuotationItem
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Cust_PortalLink')) NOT LIKE N'%HUB%'
     THROW 50927, N'ยังไม่มีใบเสนอราคา Phase 1-5 / พอร์ทัลลูกค้า : รัน Quotation_Portal.sql', 1;
 
+IF DATABASE_PRINCIPAL_ID(N'SalesApp') IS NULL
+   OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%')
+              AND NOT EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.major_id = t.object_id
+                              AND p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'SalesApp') AND p.permission_name = N'INSERT'))
+    THROW 50928, N'บทบาท SalesApp ยังไม่มี หรือตารางใหม่ยังไม่ได้สิทธิ์เขียน : รัน Grant_App.sql (ขั้น 44) ท้ายสุด', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO
