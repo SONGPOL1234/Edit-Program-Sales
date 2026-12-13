@@ -324,6 +324,7 @@ async function paintRcpt(no) {
     const unpaid = !r.paid && !r.paidAmt;
     const acts = r.st === "VOID" ? "" : [
       r.st === "OK" && unpaid ? btn(r, "e", "แก้หัวใบ") : "",
+      unpaid && !r.chargePaid && !r.credit ? btn(r, "r", "แก้วันที่ / จำนวน / ราคา") : "",
       unpaid && !r.chargePaid ? btn(r, "v", "ยกเลิกใบรับ") : "",
       r.st === "OK" && unpaid ? btn(r, "b", "คืนผู้ขาย") : "",
     ].join(" ");
@@ -338,9 +339,10 @@ async function paintRcpt(no) {
 $("dRcpt").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
-  const r = rcpts.find(x => String(x.id) === (b.dataset.re || b.dataset.rv || b.dataset.rb));
+  const r = rcpts.find(x => String(x.id) === (b.dataset.re || b.dataset.rv || b.dataset.rb || b.dataset.rr));
   if (!r) return;
   if (b.dataset.re) return openEditRcpt(r);
+  if (b.dataset.rr) { dD.close(); return openRecv(cur, r); }
   if (b.dataset.rv) {
     const reason = ask("เหตุผลยกเลิกใบรับ " + (r.doc || r.id) + " (กลับสต็อกและต้นทุน)", true);
     if (reason) act(() => pro("receipt-void", { id: r.id, reason }));
@@ -435,15 +437,22 @@ function preview() {
       + (hot.length ? " · ราคาต่างจากใบสั่งเกิน " + costVar + "% จะค้างรอผู้จัดการ ยังไม่เข้าสต็อก" : "")
     : "ระบุจำนวนที่รับอย่างน้อยหนึ่งบรรทัด";
 }
-function openRecv(o) {
+/* rc = ใบรับเดิมที่จะแก้ (ยกเลิกแล้วรับใหม่ในธุรกรรมเดียว) : ค่าเดิมเติมให้ ยอดค้างรวมจำนวนของใบเดิมกลับ */
+let redo = null;
+function openRecv(o, rc) {
   recvNo = o.no;
-  recv = o.lines.filter(l => l.qty > l.received).map(l => ({ line: l.line, sku: l.sku, cost: l.orderCost, order: l.orderCost || 0, left: Math.round((l.qty - l.received) * 100) / 100, duty: l.duty || 0 }));
-  $("rTitle").textContent = "รับของ " + o.no;
-  $("rDate").value = today(); $("rDate").max = today(); $("rDate").min = o.date;
-  $("rDoc").value = ""; $("rInv").value = "";
-  $("rFx").value = o.fx || 1; ["rFr", "rIn", "rCl", "rOt", "rVat", "rWht"].forEach(id => { $(id).value = 0; });
+  redo = rc || null;
+  const was = l => rc ? ((rc.lines.find(x => x.line === l.line) || {}).qty || 0) : 0;
+  const wasCost = l => rc ? (rc.lines.find(x => x.line === l.line) || {}).cost : null;
+  recv = o.lines.filter(l => l.qty > l.received - was(l)).map(l => ({ line: l.line, sku: l.sku, cost: wasCost(l) != null ? wasCost(l) : l.orderCost, order: l.orderCost || 0,
+    left: Math.round((l.qty - l.received + was(l)) * 100) / 100, duty: l.duty || 0, init: rc ? was(l) : null }));
+  $("rTitle").textContent = rc ? "แก้ใบรับ " + (rc.doc || rc.id) + " (ยกเลิกใบเดิมแล้วรับใหม่)" : "รับของ " + o.no;
+  $("rDate").value = rc ? rc.date : today(); $("rDate").max = today(); $("rDate").min = o.date;
+  $("rDoc").value = rc ? rc.doc || "" : ""; $("rInv").value = rc ? rc.invoice || "" : "";
+  $("rFx").value = rc ? rc.fx : o.fx || 1; ["rFr", "rIn", "rCl", "rOt", "rVat", "rWht"].forEach(id => { $(id).value = 0; });
+  if (rc) { $("rFr").value = rc.freight; $("rIn").value = rc.insurance; $("rCl").value = rc.clearance; $("rOt").value = rc.other; $("rVat").value = rc.vat; $("rWht").value = rc.wht; }
   ["rFrWho", "rDuWho", "rClWho"].forEach(id => { $(id).value = ""; });
-  $("rLines").innerHTML = recv.length ? recv.map(l => `<div class="rline"><div><label>${esc(l.sku)} ค้าง ${fmt(l.left)}</label></div><div><label>จำนวนรับ</label><input data-qty="${l.line}" type="number" min="0" max="${l.left}" step="0.01" value="${l.left}"></div><div><label>ราคาจริง/หน่วย</label><input data-cost="${l.line}" type="number" min="0" step="0.0001" value="${l.cost}"></div><div><label>ภาษี %</label><input data-duty="${l.line}" class="duty" type="number" min="0" max="100" step="0.01" value="${l.duty}"></div></div>`).join("") : `<p class="note">รับครบแล้ว</p>`;
+  $("rLines").innerHTML = recv.length ? recv.map(l => `<div class="rline"><div><label>${esc(l.sku)} ค้าง ${fmt(l.left)}</label></div><div><label>จำนวนรับ</label><input data-qty="${l.line}" type="number" min="0" max="${l.left}" step="0.01" value="${l.init != null ? l.init : l.left}"></div><div><label>ราคาจริง/หน่วย</label><input data-cost="${l.line}" type="number" min="0" step="0.0001" value="${l.cost}"></div><div><label>ภาษี %</label><input data-duty="${l.line}" class="duty" type="number" min="0" max="100" step="0.01" value="${l.duty}"></div></div>`).join("") : `<p class="note">รับครบแล้ว</p>`;
   preview();
   dR.open();
 }
@@ -452,7 +461,10 @@ $("rLines").addEventListener("input", preview);
 $("rOk").onclick = () => run(dR, async () => {
   const lines = readRecv();
   if (!recvNo || !lines.length) throw new Error("ระบุจำนวนที่รับ");
-  const r = await pro("receive-goods/create", {
+  const reason = redo ? ask("เหตุผลที่แก้ใบรับ " + (redo.doc || redo.id), true) : null;
+  if (redo && !reason) throw new Error("แก้ใบรับต้องใส่เหตุผล");
+  const r = await pro(redo ? "receipt-redo" : "receive-goods/create", {
+    id: redo ? redo.id : undefined, reason: reason || undefined,
     no: recvNo, doc: $("rDoc").value, date: $("rDate").value, invoice: $("rInv").value, fx: +$("rFx").value || 1,
     freight: +$("rFr").value || 0, insurance: +$("rIn").value || 0, clearance: +$("rCl").value || 0, other: +$("rOt").value || 0,
     vat: +$("rVat").value || 0, wht: +$("rWht").value || 0,

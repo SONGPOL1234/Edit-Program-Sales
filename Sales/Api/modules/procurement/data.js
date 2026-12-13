@@ -468,16 +468,15 @@ async function cancelPo(req) {
     .execute('dbo.sp_Pd_CancelPO');
 }
 
-async function receivePo(req) {
-  const b = req.body || {};
-  const no = str(b.no, 20);
+/* พารามิเตอร์ของ sp_Pd_ReceivePO จาก body (ใช้ทั้งรับของและแก้ใบรับ) */
+function receiveRequest(rq, req, b, no) {
   const lines = Array.isArray(b.lines) ? b.lines.map(l => ({
     line: num(l.line, 'บรรทัด', 1), qty: num(l.qty, 'จำนวน', 0), cost: num(l.cost, 'ต้นทุน', 0),
     duty: num(l.duty, 'ภาษีนำเข้า', 0, 100) || 0,
   })).filter(l => l.line && l.qty) : [];
   if (!no || !lines.length) bad('ต้องมีเลขใบสั่งและจำนวนที่รับ');
   const accept = b.acceptVar && has(req.user, 'SALES_MGR', 'GM', 'MD') ? 1 : 0;
-  const r = await (await pool()).request()
+  return rq
     .input('VendorPONo', sql.VarChar(20), no)
     .input('Lines', sql.NVarChar(sql.MAX), JSON.stringify(lines))
     .input('DocNo', sql.VarChar(30), str(b.doc, 30))
@@ -495,10 +494,39 @@ async function receivePo(req) {
     .input('FreightPayee', sql.NVarChar(200), str(b.freightPayee, 200))
     .input('DutyPayee', sql.NVarChar(200), str(b.dutyPayee, 200))
     .input('ClearPayee', sql.NVarChar(200), str(b.clearPayee, 200))
-    .output('ReceiptId', sql.Int)
-    .execute('dbo.sp_Pd_ReceivePO');
+    .output('ReceiptId', sql.Int);
+}
+
+async function receivePo(req) {
+  const b = req.body || {};
+  const r = await receiveRequest((await pool()).request(), req, b, str(b.no, 20)).execute('dbo.sp_Pd_ReceivePO');
   const row = (r.recordset && r.recordset[0]) || {};
   return { id: r.output.ReceiptId || row.ReceiptId, hold: !!row.Hold };
+}
+
+/* แก้วันที่ อัตราแลกเปลี่ยน จำนวน หรือราคาของใบรับ = ยกเลิกใบเดิมแล้วรับใหม่ในธุรกรรมเดียว (พลาดขั้นไหน ใบเดิมยังอยู่)
+   body { id, reason, ...เหมือนรับของ (lines doc date fx freight ...) } · กติกาเดียวกับยกเลิก + รับ (จ่ายแล้ว / เดือนปิด ทำไม่ได้)
+   ใบใหม่เก็บเลขใบเดิมใน Pd_EditHist (Action REDO) */
+async function redoReceipt(req) {
+  const b = req.body || {};
+  const id = num(b.id, 'ใบรับของ', 1);
+  if (!id) bad('ต้องระบุใบรับของ');
+  const why = str(b.reason, 300) || bad('แก้ใบรับต้องใส่เหตุผล');
+  let out;
+  await inTran(async tx => {
+    const old = (await new sql.Request(tx).input('Id', sql.Int, id)
+      .query('SELECT VendorPONo, Status FROM dbo.Pd_PoReceipt WITH (UPDLOCK, HOLDLOCK) WHERE ReceiptId = @Id')).recordset[0];
+    if (!old) bad('ไม่พบใบรับของ');
+    await new sql.Request(tx).input('ReceiptId', sql.Int, id).input('User', sql.NVarChar(50), user50(req))
+      .input('Reason', sql.NVarChar(300), 'แก้ใบรับ : ' + why).execute('dbo.sp_Pd_VoidReceipt');
+    const r = await receiveRequest(new sql.Request(tx), req, b, String(old.VendorPONo).trim()).execute('dbo.sp_Pd_ReceivePO');
+    const row = (r.recordset && r.recordset[0]) || {};
+    out = { id: r.output.ReceiptId || row.ReceiptId, hold: !!row.Hold, from: id };
+    await new sql.Request(tx).input('Row', sql.NVarChar(30), String(out.id)).input('Old', sql.NVarChar(sql.MAX), JSON.stringify({ from: id }))
+      .input('Why', sql.NVarChar(300), why).input('By', sql.NVarChar(100), user50(req))
+      .query(`INSERT dbo.Pd_EditHist (Tbl, RowId, Action, OldJson, Reason, ChangedBy) VALUES ('RECEIPT', @Row, 'REDO', @Old, @Why, @By)`);
+  });
+  return out;
 }
 
 async function payReceipt(req) {
@@ -736,6 +764,7 @@ async function receiptsOf(no) {
     SET NOCOUNT ON;
     SELECT r.ReceiptId, D = CONVERT(CHAR(10), r.ReceiptDate, 23), r.DocNo, r.SupInvoiceNo, Due = CONVERT(CHAR(10), r.DueDate, 23),
            Paid = CONVERT(CHAR(10), r.PaidDate, 23), r.Status, r.GoodsThb, r.VatAmt, r.WhtAmt, r.PaidAmt, r.LandedThb, r.CreatedBy,
+           r.FxRate, r.Freight, r.Insurance, r.Clearance, r.OtherCost,
            Credit = ISNULL((SELECT SUM(c.Amount) FROM dbo.Pd_PoCredit c WHERE c.ReceiptId = r.ReceiptId), 0),
            ChargePaid = (SELECT COUNT(*) FROM dbo.Pd_PoCharge c WHERE c.ReceiptId = r.ReceiptId AND c.PaidDate IS NOT NULL)
     FROM dbo.Pd_PoReceipt r WHERE r.VendorPONo = @No ORDER BY r.ReceiptId;
@@ -751,6 +780,7 @@ async function receiptsOf(no) {
     id: r.ReceiptId, date: t(r.D), doc: t(r.DocNo), invoice: t(r.SupInvoiceNo), due: t(r.Due), paid: t(r.Paid), st: t(r.Status),
     goods: r2(r.GoodsThb), vat: r2(r.VatAmt), wht: r2(r.WhtAmt), paidAmt: r2(r.PaidAmt), landed: r2(r.LandedThb), credit: r2(r.Credit),
     by: t(r.CreatedBy), chargePaid: n(r.ChargePaid) > 0, lines: [],
+    fx: n(r.FxRate) || 1, freight: r2(r.Freight), insurance: r2(r.Insurance), clearance: r2(r.Clearance), other: r2(r.OtherCost),
   }));
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const l of q.recordsets[1]) {
@@ -781,6 +811,6 @@ module.exports = {
   snapshot, stock, demand, scores, payables, printData, present, saleOnly,
   loadOrders, loadReceipts, settingRow, counts, suggestRows, suppliers, quotes, today,
   saveSupplier, createPo, savePo, submitPo, approvePo, sendPo, cancelPo, receivePo, payReceipt, saveSetting,
-  postHold, voidReceipt, returnVendor, addExpense, savePrice, savePr, cancelPr, takePr, orderDemand,
+  postHold, voidReceipt, redoReceipt, returnVendor, addExpense, savePrice, savePr, cancelPr, takePr, orderDemand,
   recallPo, reopenPo, deletePo, deleteExpense, editReceipt, deletePrice, receiptsOf, editHist,
 };

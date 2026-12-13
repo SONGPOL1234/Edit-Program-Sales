@@ -88,6 +88,7 @@ module.exports = function mount(router) {
   }));
   router.post('/receipt-approve', APPROVE, wrap(async (req, res) => { await D.postHold(req); res.json({ ok: true }); }));
   router.post('/receipt-void', RECEIVE, wrap(async (req, res) => { await D.voidReceipt(req); res.json({ ok: true }); }));
+  router.post('/receipt-redo', RECEIVE, wrap(async (req, res) => res.json({ ok: true, ...(await D.redoReceipt(req)) })));
   router.post('/receipt-return', RECEIVE, wrap(async (req, res) => { await D.returnVendor(req); res.json({ ok: true }); }));
   router.post('/receipt-edit', RECEIVE, wrap(async (req, res) => { await D.editReceipt(req); res.json({ ok: true }); }));
 

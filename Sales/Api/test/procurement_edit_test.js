@@ -271,6 +271,27 @@ const r2 = v => Math.round(v * 100) / 100;
     ok(r.status === 400 && /ปิดแล้ว/.test(r.body.error || ''), 'บันทึกจ่ายย้อนในเดือนที่ปิดไม่ได้', r.body);
     await q(`UPDATE dbo.Pd_PoReceipt SET ReceiptDate = CAST(GETDATE() AS DATE) WHERE ReceiptId = @I`, rq => rq.input('I', sql.Int, R4));
 
+    console.log('9b แก้วันที่ / จำนวน / ราคาใบรับ (ยกเลิกแล้วรับใหม่ในธุรกรรมเดียว)');
+    const E = await sentPo(5, 1000);
+    r = await post('procurement/receive-goods/create', { no: E, doc: 'ZZPE-D5', date: today, lines: [{ line: 1, qty: 5, cost: 1000 }] });
+    const R5 = r.body.id;
+    const stock0 = (await q('SELECT OnHand FROM dbo.Pd_Product WHERE ProductId = @P', rq => rq.input('P', sql.Int, productId)))[0].OnHand;
+    r = await post('procurement/receipt-redo', { id: R5, doc: 'ZZPE-D5', date: today, lines: [{ line: 1, qty: 3, cost: 1010 }] });
+    ok(r.status === 400 && /เหตุผล/.test(r.body.error || ''), 'แก้ใบรับต้องมีเหตุผล', r.body);
+    r = await post('procurement/receipt-redo', { id: R5, reason: 'นับผิด', doc: 'ZZPE-D5', date: today, lines: [{ line: 1, qty: 9, cost: 1010 }] });
+    const keep = (await q('SELECT Status FROM dbo.Pd_PoReceipt WHERE ReceiptId = @I', rq => rq.input('I', sql.Int, R5)))[0];
+    ok(r.status === 400 && keep.Status !== 'VOID', 'รับใหม่ไม่ผ่าน (เกินยอดสั่ง) : ใบเดิมยังอยู่ ไม่ถูกยกเลิก', { r: r.body, keep });
+    r = await post('procurement/receipt-redo', { id: R5, reason: 'นับผิด', doc: 'ZZPE-D5', date: today, lines: [{ line: 1, qty: 3, cost: 1010 }] });
+    const R6 = r.body.id;
+    const rows = await q(`SELECT ReceiptId, Status, Qty = (SELECT SUM(Qty) FROM dbo.Pd_PoReceiptLine l WHERE l.ReceiptId = r.ReceiptId) FROM dbo.Pd_PoReceipt r WHERE ReceiptId IN (@A, @B)`,
+      rq => rq.input('A', sql.Int, R5).input('B', sql.Int, R6));
+    const oldR = rows.find(x => x.ReceiptId === R5), newR = rows.find(x => x.ReceiptId === R6);
+    const stock1 = (await q('SELECT OnHand FROM dbo.Pd_Product WHERE ProductId = @P', rq => rq.input('P', sql.Int, productId)))[0].OnHand;
+    const redoH = await q(`SELECT OldJson FROM dbo.Pd_EditHist WHERE Tbl = 'RECEIPT' AND Action = 'REDO' AND RowId = @R`, rq => rq.input('R', sql.NVarChar(30), String(R6)));
+    ok(r.status === 200 && R6 && R6 !== R5 && oldR.Status === 'VOID' && newR && Number(newR.Qty) === 3, 'แก้ใบรับ : ใบเดิมยกเลิก ใบใหม่ 3 ชิ้น เลขเอกสารเดิมใช้ต่อได้', { r: r.body, rows });
+    ok(Number(stock1) === Number(stock0) - 2, 'สต็อกลดตามจำนวนที่แก้ (5 → 3)', { stock0, stock1 });
+    ok(redoH.length === 1 && JSON.parse(redoH[0].OldJson).from === R5, 'ประวัติบอกว่าใบใหม่แก้จากใบไหน', redoH);
+
     console.log('10 ตั้งค่าจัดซื้อ');
     r = await post('procurement/settings', { approve1: 50000, approve2: 200000, costVar: 150, rfqMin: 200000 }, GM);
     ok(r.status === 400, '% ราคาต่างเกิน 100 ไม่ได้', r.body);
