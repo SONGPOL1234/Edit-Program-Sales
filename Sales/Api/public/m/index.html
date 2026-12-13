@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ออกพบลูกค้า</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
 <script src="../shared/nav.js"></script>
@@ -29,6 +33,12 @@
   <span class="asof" id="asof"></span>
 </header>
 <main class="stack">
+  <div class="panel" id="today" hidden>
+    <h2>วันนี้</h2>
+    <div class="quick" id="todayQuick"></div>
+    <div id="todayApp"></div>
+    <p class="note" id="queued" hidden></p>
+  </div>
   <div class="panel">
     <label for="q">ค้นหาลูกค้า</label>
     <input id="q" type="search" placeholder="รหัส ชื่อ หรือเบอร์" autocomplete="off" enterkeyhint="search">
@@ -65,6 +75,67 @@
 </main>
 <script>
 var rows = [], current = null;
+/* ---- บันทึกติดตามตอนไม่มีสัญญาณ : เก็บใน localStorage แล้วส่งตามลำดับเมื่อออนไลน์ ---- */
+var QKEY = "m.followQueue";
+function queue(v) {
+  if (v) { localStorage.setItem(QKEY, JSON.stringify(v)); return v; }
+  try { return JSON.parse(localStorage.getItem(QKEY) || "[]"); } catch (e) { return []; }
+}
+function postFollow(body) {
+  return fetch("/api/quotation/followup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); });
+}
+function showQueue(msg) {
+  var n = queue().length, el = document.getElementById("queued");
+  el.hidden = !n && !msg;
+  el.textContent = msg || ("รอส่ง " + n + " บันทึก (ส่งเองเมื่อมีสัญญาณ)");
+  if (!el.hidden) document.getElementById("today").hidden = false;
+}
+var flushing = false;
+function flushQueue() {
+  if (flushing || !navigator.onLine || !queue().length) return;
+  flushing = true;
+  var sent = 0, failed = [];
+  (function next() {
+    var q = queue();
+    if (!q.length) {
+      flushing = false;
+      showQueue(sent || failed.length ? "ส่งบันทึกที่ค้างแล้ว " + sent + " รายการ" + (failed.length ? " · ส่งไม่ได้ " + failed.length + " : " + failed.join(", ") : "") : "");
+      return;
+    }
+    postFollow(q[0]).then(function (x) {
+      /* ส่งถึงแล้ว : เอาออกจากคิว (ถ้าถูกปฏิเสธ เช่นใบปิดแล้ว แจ้งเลขใบให้บันทึกใหม่) */
+      var rest = queue().slice(1); queue(rest);
+      if (x.ok) sent++; else failed.push(q[0].no + " " + ((x.b && x.b.error) || ""));
+      next();
+    }).catch(function () { flushing = false; showQueue(); });
+  })();
+}
+window.addEventListener("online", function () { if (window.AUTH) flushQueue(); });
+/* ---- วันนี้ : Recall ที่ถึงกำหนด ใบเปิด และเรื่องรออนุมัติ (แจ้งเตือนที่ยังไม่อ่าน) ---- */
+function loadToday() {
+  Promise.all([
+    fetch("/api/crm/my-work").then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+    fetch("/api/notify").then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+  ]).then(function (x) {
+    var w = x[0], n = x[1], chips = [];
+    if (w) {
+      chips.push("<a class=\"chip\" href=\"../recall/\">Recall ถึงกำหนด <b>" + (w.dueRecall || 0) + "</b></a>");
+      chips.push("<a class=\"chip\" href=\"../my-work/\">ใบเปิด <b>" + (w.openQuote || 0) + "</b></a>");
+    }
+    var apps = n && n.rows ? n.rows.filter(function (r) { return !r.read && /APPROVAL$/.test(r.kind); }) : [];
+    var due = n && n.rows ? n.rows.filter(function (r) { return !r.read && !/APPROVAL$/.test(r.kind); }).length : 0;
+    if (due) chips.push("<a class=\"chip\" href=\"../home/\">แจ้งเตือน <b>" + due + "</b></a>");
+    document.getElementById("todayQuick").innerHTML = chips.join("");
+    document.getElementById("todayApp").innerHTML = apps.length
+      ? "<p class=\"note\">รออนุมัติ " + apps.length + " เรื่อง</p>" + apps.slice(0, 10).map(function (r) {
+          return "<a class=\"hit\" href=\"" + esc(r.href || "#") + "\"><b>" + esc(r.title) + "</b><span class=\"note\">" + esc(r.body || "") + "</span></a>";
+        }).join("")
+      : "";
+    document.getElementById("today").hidden = !chips.length && !apps.length && !queue().length;
+    showQueue();
+  });
+}
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
 function money(n) { return Number(n || 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function showHits() {
@@ -145,14 +216,20 @@ document.getElementById("save").onclick = function () {
   var no = document.getElementById("no").value;
   document.getElementById("err").textContent = "";
   if (!no) { document.getElementById("err").textContent = "ลูกค้ารายนี้ยังไม่มีใบให้ผูกการติดตาม"; return; }
-  fetch("/api/quotation/followup", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      no: no, date: document.getElementById("date").value, ch: document.getElementById("ch").value,
-      res: document.getElementById("res").value, next: document.getElementById("next").value || null,
-      note: document.getElementById("note").value
-    })
-  }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (x) {
+  var body = {
+    no: no, date: document.getElementById("date").value, ch: document.getElementById("ch").value,
+    res: document.getElementById("res").value, next: document.getElementById("next").value || null,
+    note: document.getElementById("note").value
+  };
+  postFollow(body).catch(function () {
+    /* ไม่มีสัญญาณ : เก็บไว้ในเครื่อง ส่งเองเมื่อกลับมาออนไลน์ */
+    var q = queue(); q.push(body); queue(q);
+    document.getElementById("note").value = "";
+    document.getElementById("err").textContent = "ไม่มีสัญญาณ : เก็บไว้แล้ว จะส่งเมื่อออนไลน์";
+    showQueue();
+    return null;
+  }).then(function (x) {
+    if (!x) return;
     document.getElementById("err").textContent = x.ok ? "บันทึกแล้ว" : ((x.b && x.b.error) || "บันทึกไม่ได้");
     if (x.ok) {
       document.getElementById("note").value = "";
@@ -161,7 +238,11 @@ document.getElementById("save").onclick = function () {
     }
   });
 };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(function () {});
+showQueue();
 authReady.then(function () {
+  loadToday();
+  flushQueue();
   return fetch("/api/crm/customers").then(function (r) { return r.json(); });
 }).then(function (d) {
   rows = d.rows || [];

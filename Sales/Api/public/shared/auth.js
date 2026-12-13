@@ -40,7 +40,14 @@
       ready(() => paint(u, j.roleText || {}));
       return u;
     })
-    .catch(() => { toLogin(""); return new Promise(() => {}); });
+    .catch(e => {
+      /* ไม่มีสัญญาณ (เปิดจากเครื่องตอนออฟไลน์ เช่น หน้า /m/) : อย่าส่งไปหน้าเข้าระบบซึ่งโหลดไม่ได้ แจ้งแล้วรอ */
+      if (typeof e !== "number" && !navigator.onLine) {
+        ready(() => document.body.insertAdjacentHTML("afterbegin", '<p class="err" style="padding:8px 12px">ไม่มีสัญญาณ : ข้อมูลจะโหลดเมื่อกลับมาออนไลน์</p>'));
+        window.addEventListener("online", () => location.reload(), { once: true });
+      } else toLogin("");
+      return new Promise(() => {});
+    });
 
   function paint(u, roleText) {
     /* ลิงก์ / การ์ดที่ใช้ได้เฉพาะบางบทบาท : data-roles="ACCOUNT SALES_MGR GM MD ADMIN" ผู้ใช้ไม่มีบทบาทนั้นจะไม่เห็น */
