@@ -118,6 +118,32 @@ function mount(router, ctx) {
     });
   }));
 
+  /* ค่าคอมผู้ติดต่อฝั่งลูกค้าของโปรแกรมเดิม (v_CL_Commission, Legacy_Commission.sql) อ่านอย่างเดียว
+     อยู่ใต้ /commission จึงใช้สิทธิ์เดียวกัน (บัญชี / ผู้จัดการ) */
+  router.get('/commission/legacy', wrap(async (req, res) => {
+    const q = await (await pool()).request().query(`
+      SET NOCOUNT ON;
+      IF OBJECT_ID('dbo.v_CL_Commission', 'V') IS NULL BEGIN SELECT TOP 0 CommNo = ''; SELECT TOP 0 CommNo = ''; RETURN; END;
+      SELECT TOP (2000) CommNo, CustomerNo, CustomerName, ContactName, ContactMobile, DocDate = CONVERT(CHAR(10), DocDate, 23), CommMonth,
+             Condition, CommPct, Total, CommAmount, Vat, Grand, BankName, AccountName
+      FROM dbo.v_CL_Commission ORDER BY DocDate DESC, CommNo DESC;
+      SELECT l.CommNo, l.ItemNo, LineDate = CONVERT(CHAR(10), l.LineDate, 23), l.Description, l.Amount
+      FROM dbo.v_CL_CommissionLine l
+      WHERE l.CommNo IN (SELECT TOP (2000) CommNo FROM dbo.v_CL_Commission ORDER BY DocDate DESC, CommNo DESC)
+      ORDER BY l.CommNo, l.ItemNo;`);
+    const round = v => Math.round(n(v) * 100) / 100;
+    const lines = {};
+    (q.recordsets[1] || []).forEach(l => (lines[t(l.CommNo)] = lines[t(l.CommNo)] || []).push({ item: n(l.ItemNo), date: d(l.LineDate), desc: t(l.Description), amount: round(l.Amount) }));
+    res.json({
+      rows: (q.recordsets[0] || []).map(r => ({
+        no: t(r.CommNo), cid: t(r.CustomerNo), cust: t(r.CustomerName), contact: t(r.ContactName), mobile: t(r.ContactMobile),
+        date: d(r.DocDate), month: t(r.CommMonth), cond: t(r.Condition), pct: n(r.CommPct), total: round(r.Total),
+        amount: round(r.CommAmount), vat: round(r.Vat), grand: round(r.Grand), bank: t(r.BankName), account: t(r.AccountName),
+        lines: lines[t(r.CommNo)] || [],
+      })),
+    });
+  }));
+
   router.post('/commission', wrap(async (req, res) => {
     const b = req.body || {};
     /* id = แก้รายการที่ยังรออนุมัติ (เลขเอกสาร / วันที่ / ฐาน / % / หัก ณ ที่จ่าย) */

@@ -930,6 +930,21 @@ router.get('/today', wrap(async (req, res) => {
   });
 }));
 
+/* ใบเสนอราคาค่าอบรมของโปรแกรมเดิม (Subject = Training Fee, v_CL_TrainingQuotation) อ่านอย่างเดียว
+   registered = มีการลงทะเบียนในระบบนี้อ้างใบนี้แล้ว · Sale เห็นเฉพาะลูกค้าตัวเองหรือใบที่ตัวเองดูแล */
+router.get('/legacy-quotes', wrap(async (req, res) => {
+  const q = await (await pool()).request().input('Me', sql.NVarChar(100), scopeOf(req).me).query(`
+    SET NOCOUNT ON;
+    SELECT q.QNNo, q.CustomerID, q.CustomerName, q.ControlBy, SubmitDate = CONVERT(CHAR(10), q.SubmitDate, 23), q.QuoPrice,
+           q.PONo, PODate = CONVERT(CHAR(10), q.PODate, 23), q.Project, q.Registered
+    FROM dbo.v_CL_TrainingQuotation q
+    WHERE @Me IS NULL OR q.CustomerID IN ${MY_CUST} OR ${SK('q.ControlBy')} = @Me
+    ORDER BY q.SubmitDate DESC, q.QNNo DESC;`);
+  res.json({ ok: true, rows: q.recordset.map(r => ({
+    qn: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), sale: t(r.ControlBy), date: d(r.SubmitDate), amount: Math.round(n(r.QuoPrice) * 100) / 100,
+    po: t(r.PONo), poDate: d(r.PODate), project: t(r.Project), status: r.Registered ? 'REG' : r.PONo ? 'PO' : 'QUOTE' })) });
+}));
+
 router.get('/data', wrap(async (req, res) => {
   const sc = scopeOf(req);
   const part = str(req.query.part, 12);

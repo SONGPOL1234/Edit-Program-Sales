@@ -45,5 +45,6 @@ $SalesInstallOrder = @(
     @{ N = 41; File = 'Database\Procurement_Edit.sql' },
     @{ N = 42; File = 'Database\Kpi_SalesCal.sql' },
     @{ N = 43; File = 'Database\Quotation_Portal.sql' },
-    @{ N = 44; File = 'Database\Status_DeptTrack.sql' }
+    @{ N = 44; File = 'Database\Status_DeptTrack.sql' },
+    @{ N = 45; File = 'Database\Legacy_Commission.sql' }
 )
