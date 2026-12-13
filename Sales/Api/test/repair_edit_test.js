@@ -191,6 +191,36 @@ const today = iso(new Date());
     jj = await job(J);
     ok(r.status === 200 && jj.storageMonths === 3 && jj.storageCharge === 300 && (await hist(J, 'STORAGE')).length === 2, 'ครบรอบถัดไปคิดเพิ่มเฉพาะรอบใหม่', { m: jj.storageMonths, c: jj.storageCharge });
 
+    console.log('5b ค่าฝากรอเรียกเก็บ (หน้าบัญชี)');
+    const ACC = ['ACCOUNT', TAG + ' บัญชี'];
+    const sb = async () => ((await get('account/storage-bill', ACC)).body.rows || []).find(x => x.qn === J);
+    let row = await sb();
+    ok(row && row.status === 'HOLD' && row.amount === 300, 'ยังไม่ส่งคืน : อยู่ในรายการเป็น รอส่งคืน 300 บาท', row);
+    r = await get('account/storage-bill', STAFF);
+    ok(r.status === 403, 'เจ้าหน้าที่ดูหน้าค่าฝากรอเรียกเก็บไม่ได้ (บัญชี / ผู้จัดการ)', r.status);
+    await q(`UPDATE dbo.Qt_RepairStage SET Stage = 'BACK', BackDate = CAST(GETDATE() AS DATE) WHERE QNNo = @No`, J);
+    row = await sb();
+    ok(row && row.status === 'DUE', 'ส่งคืนแล้ว : ต้องเรียกเก็บ', row);
+    await p.request().query('EXEC dbo.sp_Sys_RefreshNotify');
+    const nt = (await p.request().input('No', sql.NVarChar(80), J).query(`SELECT n = COUNT(*) FROM dbo.Sys_Notify n JOIN dbo.Sys_User u ON u.LoginName = n.LoginName
+      WHERE n.Kind = 'STORAGE_BILL' AND n.DocRef = @No AND u.DisplayName = N'${ACC[1]}'`)).recordset[0].n;
+    ok(nt === 1, 'แจ้งเตือนบัญชีให้เรียกเก็บค่าฝาก', nt);
+    r = await post('account/storage-bill', { qn: J, invoice: 'IVZZ-' + SN }, ACC);
+    row = await sb();
+    ok(r.status === 200 && row.status === 'BILLED' && row.billedInv === 'IVZZ-' + SN && row.billedBy === ACC[1], 'บัญชีบันทึกเลขใบแจ้งหนี้ค่าฝาก', { r: r.body, row });
+    ok((await job(J)).storageBilledInv === 'IVZZ-' + SN, 'หน้างานซ่อมเห็นเลขใบแจ้งหนี้ค่าฝาก');
+    await q(`UPDATE dbo.Qt_RepairStage SET Stage = 'DONE', StageSince = DATEADD(DAY, -130, SYSDATETIME()) WHERE QNNo = @No`, J);
+    r = await post('repair/storage', { no: J });
+    ok(r.status === 400 && (await job(J)).storageCharge === 300, 'บันทึกเลขแล้วคิดค่าฝากเพิ่มไม่ได้', r.body);
+    r = await post('account/storage-bill', { qn: J, invoice: 'IVZZ-OTHER' }, ACC);
+    ok(r.status === 400, 'บัญชีเปลี่ยนเลขที่บันทึกแล้วไม่ได้', r.body);
+    r = await post('account/storage-bill', { qn: J, invoice: '' }, GM);
+    ok(r.status === 400, 'ผู้จัดการล้างเลขต้องมีเหตุผล', r.body);
+    r = await post('account/storage-bill', { qn: J, invoice: '', reason: 'ใส่ผิดใบ' }, GM);
+    row = await sb();
+    ok(r.status === 200 && !row.billedInv && (await hist(J, 'STORBILL')).length === 1, 'ผู้จัดการล้างเลขพร้อมเหตุผล เก็บค่าเดิม', { r: r.body, row });
+    await q(`UPDATE dbo.Qt_RepairStage SET StageSince = DATEADD(DAY, -95, SYSDATETIME()) WHERE QNNo = @No`, J);
+
     console.log('6 เปิดใบสอบเทียบต่อ');
     const [c1, c2] = await Promise.all([post('repair/cal-quote', { no: J }), post('repair/cal-quote', { no: J })]);
     [c1, c2].forEach(x => { if (x.body.no && !made.includes(x.body.no)) made.push(x.body.no); });
@@ -228,6 +258,7 @@ const today = iso(new Date());
         JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo WHERE h.Remark = N'ค่าซ่อมผู้รับเหมา ' + @No;
         DELETE h FROM dbo.Pd_PurchaseOrder h JOIN @po x ON x.PoNo = h.VendorPONo WHERE h.Remark = N'ค่าซ่อมผู้รับเหมา ' + @No;
         DELETE dbo.Crm_Activity WHERE Subject LIKE N'ซ่อม% ' + @No;
+        DELETE dbo.Sys_Notify WHERE Kind = 'STORAGE_BILL' AND DocRef = @No;
         UPDATE dbo.Qt_Quotation SET QStatus = 'DRAFT', SubmitDate = NULL WHERE QNNo = @No;
         IF EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @No) EXEC dbo.sp_Qt_DeleteDraft @QNNo = @No;`, no)
         .catch(e => console.log('ลบใบทดสอบไม่ได้', no, e.message));

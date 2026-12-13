@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค่าฝากเครื่องรอเรียกเก็บ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ค่าฝากเครื่องรอเรียกเก็บ</h1>
+  <span class="nav"><a href="menu.html">account</a> · <a href="../repair/">งานซ่อม</a> · <a href="invoice.html">ใบแจ้งหนี้ (IV)</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ค่าฝากคิดที่หน้างานซ่อมเมื่อซ่อมเสร็จเกิน 30 วันแล้วลูกค้ายังไม่รับคืน · ใบแจ้งหนี้ยังออกที่โปรแกรมเดิม ระบบนี้จึงใส่บรรทัดให้เองไม่ได้
+    เพิ่มค่าฝากในใบแจ้งหนี้ที่โปรแกรมเดิม แล้วบันทึกเลขใบที่นี่ · <b>ต้องเรียกเก็บ</b> = ส่งเครื่องคืนแล้ว · <b>รอส่งคืน</b> = ยังอยู่ที่บริษัท (ค่าฝากอาจเพิ่มอีก)
+    · บันทึกเลขแล้วคิดค่าฝากเพิ่มไม่ได้ · ล้างหรือเปลี่ยนเลขต้องเป็นผู้จัดการและมีเหตุผล</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3 id="dT">บันทึกเลขใบแจ้งหนี้</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><span class="lmeta" id="dInfo"></span></div>
+      <div class="w4"><label>เลขใบแจ้งหนี้ที่มีค่าฝาก</label><input id="dInv" maxlength="30"></div>
+      <div class="w4" id="dWhyW"><label>เหตุผล (ผู้จัดการ เมื่อเปลี่ยนหรือล้างเลข)</label><input id="dWhy" maxlength="400"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button>
+      <button class="btn danger" id="dClear">ล้างเลข</button><button class="btn primary" id="dSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="storagebill.js"></script>
+</body>
+</html>

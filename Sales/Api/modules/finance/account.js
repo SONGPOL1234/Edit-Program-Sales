@@ -972,6 +972,39 @@ router.get('/export', wrap(async (req, res) => {
   res.send('\uFEFF' + body.join('\r\n'));
 }));
 
+/* ค่าฝากเครื่องซ่อมรอเรียกเก็บ (v_Qt_StorageToBill, Repair_Edit.sql) : ใบแจ้งหนี้ยังออกที่โปรแกรมเดิม
+   บัญชีบันทึกเลขใบแจ้งหนี้ที่ใส่ค่าฝากแล้ว · ล้าง / เปลี่ยนเลขต้องเป็นผู้จัดการ + เหตุผล (proc ตรวจซ้ำ) */
+router.get('/storage-bill', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT QNNo, CustomerID, CustomerName, ControlBy, Stage, InvoiceNo, BackDate = CONVERT(CHAR(10), BackDate, 23),
+           StorageMonths, StorageCharge, StorageBilledInv, BilledAt = CONVERT(CHAR(10), StorageBilledAt, 23), StorageBilledBy, Due
+    FROM dbo.v_Qt_StorageToBill
+    ORDER BY CASE WHEN StorageBilledInv IS NULL THEN 0 ELSE 1 END, Due DESC, BackDate, QNNo;
+  `);
+  res.json({
+    ok: true,
+    rows: q.recordset.map(r => ({
+      qn: text(r.QNNo), cid: text(r.CustomerID), name: text(r.CustomerName), sale: text(r.ControlBy), stage: text(r.Stage),
+      jobInvoice: text(r.InvoiceNo), backDate: text(r.BackDate), months: num(r.StorageMonths),
+      amount: Math.round(num(r.StorageCharge) * 100) / 100, billedInv: text(r.StorageBilledInv),
+      billedAt: text(r.BilledAt), billedBy: text(r.StorageBilledBy),
+      status: r.StorageBilledInv ? 'BILLED' : r.Due ? 'DUE' : 'HOLD',
+    })),
+  });
+}));
+
+router.post('/storage-bill', wrap(async (req, res) => {
+  const b = req.body || {};
+  const qn = str(b.qn, 30) || bad('กรุณาระบุเลขใบงานซ่อม');
+  const inv = str(b.invoice, 30);
+  await (await pool()).request().input('QNNo', sql.NVarChar(30), qn).input('InvoiceNo', sql.NVarChar(30), inv)
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400)).input('UserName', sql.NVarChar(100), userOf(req))
+    .input('IsManager', sql.Bit, isMgr(req) ? 1 : 0)
+    .execute('dbo.sp_Qt_MarkStorageBilled');
+  res.json({ ok: true });
+}));
+
 /* เอกสารที่ระบบนี้บันทึก (books.js) แล้วจึงหน้าอ่านของโปรแกรมเดิม (docs.js) */
 router.use(require('./books').router);
 router.use(require('./docs'));

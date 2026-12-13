@@ -16,8 +16,11 @@
    6. ประวัติข้อมูลรับเครื่อง (INTAKE) ข้อมูลเครื่อง (DEVICE) ชั่วโมงช่าง (HOURS) รูป / ลายเซ็น (PHOTO / SIGN)
       รูปใหม่ไม่ทับไฟล์เดิม · แนบรูปได้เมื่อรับเครื่องแล้ว
    8. ตั้งค่างานซ่อม (เกณฑ์วัน ค่าแรงต่อชั่วโมง ค่าฝากต่อ 30 วัน) ผ่าน sp_Qt_SaveRepairSetting เก็บค่าเดิม
+   9. ค่าฝากรอเรียกเก็บ : ใบแจ้งหนี้ยังออกที่โปรแกรมเดิม ระบบจึงเพิ่มบรรทัดเองไม่ได้ ใช้ v_Qt_StorageToBill (หน้า finance/storagebill.html
+      + แจ้งเตือน STORAGE_BILL ให้บัญชี) แล้วบัญชีบันทึกเลขใบแจ้งหนี้ที่เรียกเก็บด้วย sp_Qt_MarkStorageBilled
+      บันทึกแล้วคิดค่าฝากเพิ่มไม่ได้ (ต้องล้างเลขก่อน ผู้จัดการ + เหตุผล)
 
-   THROW 51600–51615
+   THROW 51600–51618
    ===================================================================== */
 SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;
@@ -43,6 +46,9 @@ IF COL_LENGTH('dbo.Qt_RepairStage', 'StorageMonths') IS NULL
     ALTER TABLE dbo.Qt_RepairStage ADD StorageMonths INT NOT NULL CONSTRAINT DF_Qt_RepairStage_StorageMonths DEFAULT 0;
 IF COL_LENGTH('dbo.Qt_RepairStage', 'StorageCharge') IS NULL
     ALTER TABLE dbo.Qt_RepairStage ADD StorageCharge DECIMAL(18,2) NOT NULL CONSTRAINT DF_Qt_RepairStage_StorageCharge DEFAULT 0;
+/* ค่าฝากเรียกเก็บแล้วในใบแจ้งหนี้เลขใด (ใบแจ้งหนี้ออกที่โปรแกรมเดิม) */
+IF COL_LENGTH('dbo.Qt_RepairStage', 'StorageBilledInv') IS NULL
+    ALTER TABLE dbo.Qt_RepairStage ADD StorageBilledInv NVARCHAR(30) NULL, StorageBilledAt DATETIME2(0) NULL, StorageBilledBy NVARCHAR(100) NULL;
 GO
 
 /* สถานะงานผู้รับเหมาเพิ่ม CANCEL (ข้อจำกัดเดิมไม่มีชื่อ) */
@@ -616,6 +622,8 @@ BEGIN
     IF ISNULL(@fee, 0) <= 0 THROW 50594, N'ยังไม่ได้ตั้งค่าฝากต่อ 30 วัน (ตั้งค่างานซ่อม)', 1;
     DECLARE @n INT = @days / 30 - ISNULL(@months, 0);
     IF @n <= 0 THROW 51608, N'คิดค่าฝากครบตามจำนวนวันแล้ว ยังไม่ถึงรอบ 30 วันถัดไป', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Qt_RepairStage WHERE QNNo = @QNNo AND StorageBilledInv IS NOT NULL)
+        THROW 51616, N'ค่าฝากเรียกเก็บในใบแจ้งหนี้แล้ว ล้างเลขใบแจ้งหนี้ก่อนจึงคิดเพิ่มได้', 1;
     INSERT dbo.Qt_RepairEditHist (QNNo, Tbl, RowId, Action, OldJson, Reason, ChangedBy)
     VALUES (@QNNo, 'JOB', @QNNo, 'STORAGE', (SELECT StorageMonths = @months, StorageCharge = @charge FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             N'ค่าฝาก ' + CONVERT(NVARCHAR(10), @n) + N' รอบ × ' + CONVERT(NVARCHAR(30), @fee), @UserName);
@@ -679,6 +687,53 @@ BEGIN
     SET RecvDays = @RecvDays, CheckDays = @CheckDays, QuoteDays = @QuoteDays, FixDays = @FixDays, PartDays = @PartDays,
         DoneDays = @DoneDays, BillDays = @BillDays, WarrantyDays = @WarrantyDays, LaborRate = @LaborRate, StorageFee = @StorageFee
     WHERE Id = 1;
+    COMMIT;
+END;
+GO
+
+/* ---------------------------------------------------------------------
+   9) ค่าฝากรอเรียกเก็บ : เครื่องส่งคืนแล้ว (หรือออก Invoice งานซ่อมแล้ว) แต่ค่าฝากยังไม่ได้อยู่ในใบแจ้งหนี้ใด
+   --------------------------------------------------------------------- */
+CREATE OR ALTER VIEW dbo.v_Qt_StorageToBill
+AS
+SELECT j.QNNo, j.CustomerID, j.CustomerName, j.ControlBy, j.Stage, j.InvoiceNo, j.BackDate,
+       g.StorageMonths, g.StorageCharge, g.StorageBilledInv, g.StorageBilledAt, g.StorageBilledBy,
+       Due = CASE WHEN j.Stage IN ('BACK', 'BILL') THEN 1 ELSE 0 END   -- 1 = ส่งคืนแล้ว ต้องเรียกเก็บตอนนี้
+FROM dbo.Qt_RepairStage g
+JOIN dbo.v_Qt_RepairJob j ON j.QNNo = g.QNNo
+WHERE g.StorageCharge > 0 AND j.Stage <> 'CANCEL';
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_MarkStorageBilled
+    @QNNo NVARCHAR(30), @InvoiceNo NVARCHAR(30) = NULL, @Reason NVARCHAR(400) = NULL,
+    @UserName NVARCHAR(100) = NULL, @IsManager BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    SET @InvoiceNo = NULLIF(LTRIM(RTRIM(@InvoiceNo)), N'');
+    SET @Reason = NULLIF(LTRIM(RTRIM(@Reason)), N'');
+    BEGIN TRAN;
+    DECLARE @old NVARCHAR(30), @charge DECIMAL(18,2);
+    SELECT @old = StorageBilledInv, @charge = StorageCharge FROM dbo.Qt_RepairStage WITH (UPDLOCK, HOLDLOCK) WHERE QNNo = @QNNo;
+    IF @charge IS NULL THROW 51617, N'ไม่พบงานซ่อม', 1;
+    IF @charge <= 0 THROW 51617, N'งานนี้ไม่มีค่าฝาก', 1;
+    IF @InvoiceNo IS NULL
+    BEGIN
+        IF @old IS NULL THROW 51618, N'ยังไม่ได้บันทึกเลขใบแจ้งหนี้', 1;
+        IF @IsManager = 0 OR @Reason IS NULL THROW 51618, N'ล้างเลขใบแจ้งหนี้ต้องเป็นผู้จัดการและมีเหตุผล', 1;
+    END
+    ELSE IF @old IS NOT NULL AND @old <> @InvoiceNo AND (@IsManager = 0 OR @Reason IS NULL)
+        THROW 51618, N'บันทึกเลขใบแจ้งหนี้ไว้แล้ว เปลี่ยนต้องเป็นผู้จัดการและมีเหตุผล', 1;
+    IF @old IS NOT NULL OR @InvoiceNo IS NULL
+        INSERT dbo.Qt_RepairEditHist (QNNo, Tbl, RowId, Action, OldJson, Reason, ChangedBy)
+        SELECT @QNNo, 'JOB', @QNNo, 'STORBILL',
+               (SELECT StorageBilledInv, StorageBilledAt, StorageBilledBy FROM dbo.Qt_RepairStage WHERE QNNo = @QNNo FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+               @Reason, @UserName;
+    UPDATE dbo.Qt_RepairStage
+    SET StorageBilledInv = @InvoiceNo,
+        StorageBilledAt = CASE WHEN @InvoiceNo IS NULL THEN NULL ELSE SYSDATETIME() END,
+        StorageBilledBy = CASE WHEN @InvoiceNo IS NULL THEN NULL ELSE @UserName END
+    WHERE QNNo = @QNNo;
     COMMIT;
 END;
 GO

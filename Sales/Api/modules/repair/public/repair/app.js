@@ -16,7 +16,7 @@ const NEED_OK = ["FIX", "PART", "DONE", "BILL"];
 const NEED_TECH = ["RECV", "CHECK", "QUOTE", "FIX", "PART", "DONE"];
 const SEND = { WAIT: ["รอส่ง", "warning"], SENT: ["อยู่ที่ผู้รับเหมา", "info"], REPAIR: ["กำลังซ่อม", "amber"], READY: ["พร้อมรับคืน", "teal"], BACK: ["รับคืนแล้ว", "success"], CANCEL: ["ยกเลิกแล้ว", "neutral"] };
 const SEND_OPEN = st => !["BACK", "CANCEL"].includes(st);
-const HIST = { DEVICE: "ข้อมูลเครื่อง", INTAKE: "ข้อมูลรับเครื่อง", HOURS: "ชั่วโมงช่าง", PHOTO: "รูปเครื่อง", SIGN: "ลายเซ็น", PRICE: "ราคา", STORAGE: "ค่าฝาก", COST: "ค่าผู้รับเหมา", CANCEL: "ยกเลิกงานส่ง", EDIT: "ตั้งค่า" };
+const HIST = { DEVICE: "ข้อมูลเครื่อง", INTAKE: "ข้อมูลรับเครื่อง", HOURS: "ชั่วโมงช่าง", PHOTO: "รูปเครื่อง", SIGN: "ลายเซ็น", PRICE: "ราคา", STORAGE: "ค่าฝาก", STORBILL: "ใบแจ้งหนี้ค่าฝาก", COST: "ค่าผู้รับเหมา", CANCEL: "ยกเลิกงานส่ง", EDIT: "ตั้งค่า" };
 const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 let rows = [], limits = {}, curCost = null, curJob = null;
@@ -249,7 +249,9 @@ function openStage(no) {
   $("sPhoto").value = ""; $("sSign").value = "";
   $("bTech").href = "tech.html?no=" + encodeURIComponent(x.no);
   $("sNow").textContent = (x.recorded ? `ตอนนี้ : ${SHOP[x.shop][0]}${x.stageDays != null ? " " + x.stageDays + " วัน" : ""}${x.shopNote ? " · " + x.shopNote : ""}` : "ยังไม่เคยบันทึกสถานะงาน")
-    + (x.storageCharge ? ` · ค่าฝากเครื่องต้องเรียกเก็บเพิ่ม ${fmtM(x.storageCharge)} (${x.storageMonths} รอบ 30 วัน)` : "");
+    + (x.storageCharge ? (x.storageBilledInv
+      ? ` · ค่าฝากเครื่อง ${fmtM(x.storageCharge)} (${x.storageMonths} รอบ 30 วัน) เรียกเก็บแล้วในใบ ${x.storageBilledInv}`
+      : ` · ค่าฝากเครื่องต้องเรียกเก็บเพิ่ม ${fmtM(x.storageCharge)} (${x.storageMonths} รอบ 30 วัน) บัญชีติดตามที่หน้า ค่าฝากเครื่องรอเรียกเก็บ`) : "");
   $("sInst").textContent = "กำลังหาประวัติเครื่อง…";
   stageHint();
   dS.err("");

@@ -64,7 +64,8 @@ const SELECT = `
          OnSite = CONVERT(CHAR(10), j.OnSiteDate, 23), OnArea = j.OnSiteArea,
          j.RepeatOf, RepeatBack = CONVERT(CHAR(10), j.RepeatBack, 23), j.OpenSend,
          j.Symptom, j.Accessories, j.ConditionNote, j.PhotoNote, j.PhotoFile, j.SenderName, j.SignFile,
-         j.FoundNote, j.WarrantyMode, j.WarrantyReason, j.QuoteKind, j.CalQuote, j.StorageMonths, j.StorageCharge
+         j.FoundNote, j.WarrantyMode, j.WarrantyReason, j.QuoteKind, j.CalQuote, j.StorageMonths, j.StorageCharge,
+         StorageBilledInv = (SELECT g.StorageBilledInv FROM dbo.Qt_RepairStage g WHERE g.QNNo = j.QNNo)
   FROM dbo.v_Qt_RepairJob j
   JOIN dbo.Qt_Status s ON s.QStatus = j.QStatus
   WHERE ${SCOPE} AND (@TechMe IS NULL OR ${SK('j.Tech')} = ${SK('@TechMe')})`;
@@ -87,7 +88,7 @@ function mapRow(r) {
     symptom: t(r.Symptom), accessories: t(r.Accessories), condition: t(r.ConditionNote), photoNote: t(r.PhotoNote),
     photo: t(r.PhotoFile), sender: t(r.SenderName), sign: t(r.SignFile), found: t(r.FoundNote),
     warranty: t(r.WarrantyMode), warrantyReason: t(r.WarrantyReason), quoteKind: t(r.QuoteKind), calQuote: t(r.CalQuote),
-    storageMonths: n(r.StorageMonths), storageCharge: m2(r.StorageCharge),
+    storageMonths: n(r.StorageMonths), storageCharge: m2(r.StorageCharge), storageBilledInv: t(r.StorageBilledInv),
     onsite: onSite || onArea ? { date: onSite || '', area: onArea || '' } : null,
   };
 }
