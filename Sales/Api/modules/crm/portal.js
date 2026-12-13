@@ -389,17 +389,19 @@ publicRouter.get('/history', wrap(async (req, res) => {
   }
   if (!cid) bad('ลิงก์ไม่มีลูกค้า');
   const r = await (await pool()).request().input('C', sql.NVarChar(20), cid).query(`
-    SELECT TOP (80) l.CalID, l.Description, l.Model, l.SerialNo,
+    SELECT TOP (80) l.RecallID, l.CalID, l.Description, l.Model, l.SerialNo,
            LastCert = l.LastCertNo, LastCal = CONVERT(CHAR(10), l.LastCalDate, 23),
-           Due = CONVERT(CHAR(10), l.DueDate, 23), l.RecallStatus
+           Due = CONVERT(CHAR(10), l.DueDate, 23), l.RecallStatus,
+           Booked = CASE WHEN EXISTS (SELECT 1 FROM dbo.Cust_PortalBookingItem i JOIN dbo.Cust_PortalBooking b ON b.BookingId = i.BookingId
+                                      WHERE i.RecallID = l.RecallID AND b.Status IN ('NEW', 'CONFIRMED')) THEN 1 ELSE 0 END
     FROM dbo.v_Rc_RecallList l
     WHERE l.CustomerID = @C
     ORDER BY ISNULL(l.DueDate, l.LastCalDate) DESC, l.CalID`);
   res.json({
     cid: t(cid),
     rows: r.recordset.map(x => ({
-      calid: t(x.CalID), desc: t(x.Description), model: t(x.Model), sn: t(x.SerialNo),
-      cert: t(x.LastCert), lastCal: d(x.LastCal), due: d(x.Due), st: t(x.RecallStatus),
+      id: x.RecallID, calid: t(x.CalID), desc: t(x.Description), model: t(x.Model), sn: t(x.SerialNo),
+      cert: t(x.LastCert), lastCal: d(x.LastCal), due: d(x.Due), st: t(x.RecallStatus), booked: !!x.Booked,
     })),
   });
 }));
@@ -430,6 +432,50 @@ publicRouter.get('/hub', wrap(async (req, res) => {
       type: t(x.QuotationType), date: d(x.D), accepted: !!x.Accepted,
     })),
   });
+}));
+
+/* ลูกค้าขอนัดรอบสอบเทียบ (Portal_Booking.sql) : ลิงก์ HUB / QUOTE / TRACK ของลูกค้านั้น */
+async function cidOfLink(link) {
+  if (!['HUB', 'QUOTE', 'TRACK'].includes(link.Purpose)) bad('ลิงก์นี้ขอนัดไม่ได้');
+  if (link.CustomerID) return link.CustomerID;
+  const q = link.QNNo && (await (await pool()).request().input('No', sql.NVarChar(30), link.QNNo)
+    .query('SELECT CustomerID FROM dbo.Qt_Quotation WHERE QNNo = @No')).recordset[0];
+  if (!q || !q.CustomerID) bad('ลิงก์ไม่มีลูกค้า');
+  return q.CustomerID;
+}
+const BOOK_MODES = ['PICKUP', 'DROPOFF', 'ONSITE'];
+
+publicRouter.get('/bookings', wrap(async (req, res) => {
+  const cid = await cidOfLink(await loadLink(str(req.query.token, 32)));
+  const r = await (await pool()).request().input('C', sql.NVarChar(20), cid).query(`
+    SELECT TOP (30) BookingId, PreferDate = CONVERT(CHAR(10), PreferDate, 23), Mode, Status, ConfirmDate = CONVERT(CHAR(10), ConfirmDate, 23),
+           StaffNote, Items, CalIDs, CreatedAt = CONVERT(CHAR(10), CreatedAt, 23)
+    FROM dbo.v_Cust_PortalBooking WHERE CustomerID = @C ORDER BY BookingId DESC`);
+  /* ลูกค้าเห็นเหตุผลเฉพาะตอนยกเลิก (บันทึกอื่นของเจ้าหน้าที่เป็นข้อมูลภายใน) */
+  res.json({ rows: r.recordset.map(x => ({
+    id: x.BookingId, prefer: d(x.PreferDate), mode: t(x.Mode), status: t(x.Status), confirm: d(x.ConfirmDate),
+    note: x.Status === 'CANCELLED' ? t(x.StaffNote) : null, items: x.Items, calids: t(x.CalIDs), created: d(x.CreatedAt),
+  })) });
+}));
+
+publicRouter.post('/booking', wrap(async (req, res) => {
+  const b = req.body || {};
+  const link = await loadLink(str(b.token, 32));
+  const cid = await cidOfLink(link);
+  const ids = Array.isArray(b.ids) ? b.ids.map(Number).filter(x => Number.isInteger(x) && x > 0) : [];
+  if (!ids.length) bad('เลือกเครื่องที่ต้องการนัดอย่างน้อย 1 เครื่อง');
+  const mode = String(b.mode || '').toUpperCase();
+  if (!BOOK_MODES.includes(mode)) bad('เลือกวิธีส่งเครื่อง');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) bad('เลือกวันที่สะดวก');
+  const r = await (await pool()).request()
+    .input('CustomerID', sql.NVarChar(20), cid).input('LinkId', sql.BigInt, link.LinkId)
+    .input('RecallIds', sql.NVarChar(sql.MAX), ids.slice(0, 201).join(','))
+    .input('PreferDate', sql.Date, b.date).input('Mode', sql.VarChar(10), mode)
+    .input('ContactName', sql.NVarChar(100), str(b.contact, 100)).input('Phone', sql.NVarChar(50), str(b.phone, 50))
+    .input('Note', sql.NVarChar(500), str(b.note, 500))
+    .output('BookingId', sql.Int)
+    .execute('dbo.sp_Cust_PortalBook');
+  res.json({ ok: true, id: r.output.BookingId });
 }));
 
 /* OTP อีเมล → ได้ HUB token (พอร์ทัลหลายใบโดยไม่ login เต็มรูปแบบ) */

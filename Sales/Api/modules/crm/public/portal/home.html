@@ -39,7 +39,24 @@
     </div>
     <div class="sec">
       <h3>ประวัติสอบเทียบ / Recall</h3>
+      <p class="note">เลือกเครื่องที่ต้องการส่งสอบเทียบรอบถัดไป แล้วกรอกวันที่สะดวกด้านล่าง</p>
       <div id="hist"><p class="note">กำลังโหลด…</p></div>
+    </div>
+    <div class="sec" id="book" hidden>
+      <h3>ขอนัดรอบสอบเทียบ <span class="note" id="bookN"></span></h3>
+      <div class="form">
+        <div class="w2"><label for="bDate">วันที่สะดวก</label><input id="bDate" type="date"></div>
+        <div class="w2"><label for="bMode">วิธีส่งเครื่อง</label><select id="bMode">
+          <option value="PICKUP">ให้บริษัทไปรับเครื่อง</option><option value="DROPOFF">นำเครื่องมาส่งเอง</option><option value="ONSITE">สอบเทียบที่หน้างาน</option></select></div>
+        <div class="w2"><label for="bContact">ผู้ติดต่อ</label><input id="bContact" maxlength="100" autocomplete="name"></div>
+        <div class="w2"><label for="bPhone">โทร</label><input id="bPhone" maxlength="50" inputmode="tel" autocomplete="tel"></div>
+        <div class="w4"><label for="bNote">หมายเหตุ</label><input id="bNote" maxlength="500" placeholder="เช่น ช่วงเวลา สถานที่รับเครื่อง"></div>
+        <div class="w4"><button type="button" class="btn primary" id="bBook">ส่งคำขอนัด</button> <span class="err" id="bErr"></span><span class="note" id="bMsg"></span></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>คำขอนัดของฉัน</h3>
+      <div id="bookings"><p class="note">ยังไม่มีคำขอนัด</p></div>
     </div>
   </section>
   <p class="note" id="boot">กำลังโหลด…</p>
@@ -72,6 +89,7 @@
 
   async function loadCertsHistory() {
     try {
+      await loadBookings().catch(() => []);
       const [c, h] = await Promise.all([
         fetch("/api/portal/certs?token=" + encodeURIComponent(token)).then(r => r.json().then(b => ({ ok: r.ok, b }))),
         fetch("/api/portal/history?token=" + encodeURIComponent(token)).then(r => r.json().then(b => ({ ok: r.ok, b }))),
@@ -83,8 +101,8 @@
           </tbody></table></div>`
         : `<p class="note">${c.ok ? "ยังไม่มีใบรับรอง" : (c.b.error || "โหลดไม่ได้")}</p>`;
       $("hist").innerHTML = h.ok && (h.b.rows || []).length
-        ? `<div class="gridwrap"><table class="grid"><thead><tr><th>CalID</th><th>รายการ</th><th>สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr></thead><tbody>
-          ${h.b.rows.map(x => `<tr><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc || x.model)} ${esc(x.sn || "")}</td>
+        ? `<div class="gridwrap"><table class="grid"><thead><tr><th></th><th>CalID</th><th>รายการ</th><th>สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr></thead><tbody>
+          ${h.b.rows.map(x => `<tr><td>${x.booked ? `<span class="note">ขอนัดแล้ว</span>` : x.id ? `<input type="checkbox" data-rc="${x.id}" aria-label="เลือก ${esc(x.calid)}">` : ""}</td><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc || x.model)} ${esc(x.sn || "")}</td>
             <td>${esc(x.lastCal || x.cert || "")}</td><td>${esc(x.due || "")}</td><td>${esc(x.st || "")}</td></tr>`).join("")}
           </tbody></table></div>`
         : `<p class="note">${h.ok ? "ยังไม่มีประวัติเครื่อง" : (h.b.error || "โหลดไม่ได้")}</p>`;
@@ -93,6 +111,42 @@
       $("hist").innerHTML = "";
     }
   }
+
+  /* ---- ขอนัดรอบสอบเทียบ ---- */
+  const MODE = { PICKUP: "บริษัทไปรับ", DROPOFF: "นำมาส่งเอง", ONSITE: "ที่หน้างาน" };
+  const BST = { NEW: ["รอเจ้าหน้าที่ติดต่อ", "amber"], CONFIRMED: ["ยืนยันวันนัดแล้ว", "indigo"], DONE: ["เสร็จแล้ว", "success"], CANCELLED: ["ยกเลิก", "neutral"] };
+  async function loadBookings() {
+    const r = await fetch("/api/portal/bookings?token=" + encodeURIComponent(token));
+    const j = await r.json().catch(() => ({}));
+    const rows = r.ok ? j.rows || [] : [];
+    $("bookings").innerHTML = rows.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>เลขที่</th><th>ขอเมื่อ</th><th>วันที่สะดวก</th><th>วิธีส่ง</th><th>เครื่อง</th><th>สถานะ</th><th>วันนัด</th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td>#${x.id}</td><td>${esc(x.created)}</td><td>${esc(x.prefer)}</td><td>${esc(MODE[x.mode] || x.mode)}</td>
+        <td>${x.items} <span class="note">${esc(x.calids || "")}</span></td>
+        <td><span class="badge t-${(BST[x.status] || [])[1] || "neutral"}">${esc((BST[x.status] || [x.status])[0])}</span>${x.note ? `<div class="note">${esc(x.note)}</div>` : ""}</td>
+        <td>${esc(x.confirm || "")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">ยังไม่มีคำขอนัด</p>`;
+    return rows;
+  }
+  function picked() { return [...document.querySelectorAll("#hist input[data-rc]:checked")].map(x => Number(x.dataset.rc)); }
+  $("hist").addEventListener("change", () => {
+    const n = picked().length;
+    $("book").hidden = !n;
+    $("bookN").textContent = n ? n + " เครื่อง" : "";
+  });
+  $("bBook").onclick = async () => {
+    $("bErr").textContent = ""; $("bMsg").textContent = "";
+    try {
+      const r = await fetch("/api/portal/booking", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        token, ids: picked(), date: $("bDate").value, mode: $("bMode").value, contact: $("bContact").value.trim(), phone: $("bPhone").value.trim(), note: $("bNote").value.trim(),
+      }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("bMsg").textContent = "ส่งคำขอ #" + j.id + " แล้ว เจ้าหน้าที่จะติดต่อยืนยันวันนัด";
+      $("bNote").value = "";
+      await loadCertsHistory();
+      $("book").hidden = false;
+    } catch (e) { $("bErr").textContent = e.message; }
+  };
+  { const t = new Date(Date.now() + 3 * 864e5); $("bDate").value = t.toISOString().slice(0, 10); }
 
   async function openWithToken(t) {
     token = t;

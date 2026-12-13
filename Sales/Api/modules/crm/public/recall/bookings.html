@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ลูกค้าขอนัดสอบเทียบ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ลูกค้าขอนัดสอบเทียบ</h1>
+  <span class="nav"><a href="./">Recall</a> · <a href="../customers/">ลูกค้า</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ลูกค้าเลือกเครื่องจากพอร์ทัล (ประวัติสอบเทียบ / Recall) แล้วส่งวันที่สะดวก ระบบแจ้ง Sale ผู้ดูแลและผู้จัดการฝ่ายขายทันที
+    · ยืนยัน : ใส่วันนัดจริง งาน Recall ของเครื่องในคำขอเป็น "นัดแล้ว" · ปิดงาน : รับเครื่อง / สอบเทียบแล้ว
+    · ยกเลิก : ต้องมีเหตุผล ลูกค้าเห็นเหตุผลนี้ในพอร์ทัล</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:560px">
+    <div class="mhead"><h3 id="dT">คำขอนัด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <p class="note" id="dInfo"></p>
+      <div class="form">
+        <div class="w2"><label for="dSt">สถานะ</label><select id="dSt"></select></div>
+        <div class="w2"><label for="dDate">วันนัด</label><input id="dDate" type="date"></div>
+        <div class="w4"><label for="dNote">บันทึก / เหตุผลที่ยกเลิก</label><input id="dNote" maxlength="500"></div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="dSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="bookings.js"></script>
+</body>
+</html>
