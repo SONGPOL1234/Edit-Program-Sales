@@ -99,6 +99,12 @@ async function rawGet(path) {
     if (r.body.tips && r.body.tips[0]) {
       const d = await post('crm/insights/draft', { kind: 'health', tip: r.body.tips[0] }, 'SALE,ADMIN');
       ok(d.status === 200 && d.body.ok && d.body.subject && d.body.body, 'ร่างอีเมลจากกฎ', d.body.source);
+      const u = await get('crm/insights/assistant-usage', 'ADMIN');
+      const last = u.body.rows && u.body.rows[0];
+      ok(u.status === 200 && u.body.ready && last && last.kind === 'health' && ['rules', 'llm', 'fallback'].includes(last.source) && !('body' in last),
+        'บันทึกการใช้ผู้ช่วย (ไม่เก็บเนื้อความ)', last);
+      ok((await get('crm/insights/assistant-usage', 'SALE')).status === 403, 'Sale ดูการใช้ผู้ช่วยไม่ได้');
+      await p.request().query("DELETE dbo.Sys_AssistantLog WHERE UserName LIKE N'ทดสอบอัปเกรด%'");
     } else {
       ok(true, 'ข้าม draft (ไม่มี tip)');
     }

@@ -166,7 +166,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
   - Phase 4 : พอร์ทัลลูกค้าแบบ magic-link `/portal/` · อนุมัติใบออนไลน์ · แนบ PO · ติดตามงานด้วย QR · แบบประเมิน CSAT
   - Phase 5 : [ช่วยตัดสินใจ](modules/crm/public/insights/) ที่ `/insights/` · ผู้ช่วยขายจากกฎ · พยากรณ์ขาย · สุขภาพลูกค้า · Predictive Recall
   - หลัง Phase 5 : พอร์ทัลพิมพ์/PDF · ใบรับรอง · ประวัติสอบเทียบ · HUB หลายใบ · OTP อีเมลลูกค้า · ส่งลิงก์พอร์ทัลอัตโนมัติ · Insights ปุ่มทำต่อและร่างอีเมล · พยากรณ์เทียบเป้า · กำไรสรุปตามลูกค้า/ประเภท/Sale · `/m/` ออกพบลูกค้า
-- ร่างอีเมลผู้ช่วยขายใช้กฎในระบบเป็นค่าเริ่มต้น ถ้าตั้ง `ASSISTANT_LLM_URL` (และ optional `ASSISTANT_LLM_KEY`) จะลองปรับข้อความผ่าน LLM แล้วค่อย fallback เป็นกฎ
+- ร่างอีเมลผู้ช่วยขายใช้กฎในระบบเป็นค่าเริ่มต้น ถ้าตั้ง `ASSISTANT_LLM_URL` (และ optional `ASSISTANT_LLM_KEY`) จะลองปรับข้อความผ่าน LLM แล้วค่อย fallback เป็นกฎ รอได้ `ASSISTANT_LLM_TIMEOUT_MS` (ค่าเริ่ม 8000) ทุกครั้งที่ร่างถูกบันทึกใน `Sys_AssistantLog` (ไม่เก็บเนื้อความ) ดูสถานะและการใช้ที่ `/admin/assistant.html` · ข้อความที่ส่งออกมีชื่อลูกค้า / ผู้ติดต่อ / เลขใบ ตกลงเรื่องข้อมูลกับผู้ให้บริการก่อนเปิด
 - วาง TLS ไว้หน้า server ตามตัวอย่างใน `deploy/Caddyfile` หรือ `deploy/web.config` แล้วตั้ง `TRUST_PROXY=1` อย่าเปิด `HOST=0.0.0.0` ให้เครื่องอื่นเข้าตรงที่พอร์ตของ Node
 - ให้โปรเซสขึ้นเองหลังรีบูต: `tools/install-service.ps1` (NSSM, pm2 หรือ Task Scheduler) log อยู่ที่ `logs/server.log`
 - สำรองฐานและโฟลเดอร์ไฟล์แนบคู่กัน: `tools/backup-sales.ps1 -Register` งาน SQL Agent `Sales - Nightly Backup` สำรองเฉพาะฐาน

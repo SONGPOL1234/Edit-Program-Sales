@@ -53,6 +53,7 @@
 | 45 | `Database/Legacy_Commission.sql` | ค่าคอมผู้ติดต่อฝั่งลูกค้าของ CalLAB อ่านอย่างเดียว `v_CL_Commission` + `v_CL_CommissionLine` (โครงไม่ตรงกับ `Cus_Commission` จึงไม่ย้าย แสดงแยกที่หน้าค่าคอม) | 1 |
 | 46 | `Database/Account_Readiness.sql` | ความพร้อมย้ายเอกสารบัญชีแต่ละชนิด `v_Ac_DocReadiness` : ใบสุดท้ายในโปรแกรมเดิม จำนวน 30 / 365 วันล่าสุด (หน้า ผู้ออกเอกสารบัญชี) | 1 |
 | 47 | `Database/Portal_Booking.sql` | ลูกค้าขอนัดรอบสอบเทียบจากพอร์ทัล `Cust_PortalBooking` + รายการเครื่อง แจ้ง Sale / ผู้จัดการทันที เจ้าหน้าที่ยืนยัน / ปิด / ยกเลิก ที่ Recall > ลูกค้าขอนัด | 1 |
+| 48 | `Database/Assistant_Log.sql` | บันทึกการใช้ผู้ช่วยร่างอีเมล `Sys_AssistantLog` (ไม่เก็บเนื้อความ) ดูที่ ผู้ดูแลระบบ > ผู้ช่วย LLM | 1 |
 | ท้าย | `Database/Grant_App.sql` | (ไม่มีเลขขั้น ตัวติดตั้งรันหลังทุกขั้นก่อน Verify เสมอ) บทบาท `SalesApp` สิทธิ์ขั้นต่ำของบัญชี API : อ่านและเรียก proc ทั้ง dbo · เขียนเฉพาะตารางของระบบนี้ (Qt_ Kpi_ Ac_ Cus_ Cust_ Pd_ Tr_ Rc_ Sys_ Crm_ St_ CL_) ไม่เขียนตาราง CalLAB เดิม ไม่มี DDL · ครั้งแรกเพิ่มบัญชี API ด้วย `ALTER ROLE SalesApp ADD MEMBER ...` (ดูหัวไฟล์) | ทุกขั้น |
 
 **วิธีติดตั้งที่รองรับ** : `Database/Install-Sales.ps1` รันไฟล์ตามลำดับนี้ทุกครั้ง บันทึกลง `Sys_SchemaVersion` แล้วจบด้วย `Verify_Schema.sql`

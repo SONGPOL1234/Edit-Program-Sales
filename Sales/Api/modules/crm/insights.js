@@ -311,9 +311,13 @@ function mount(router, ctx) {
     };
   }
 
+  /* ปรับร่างด้วย LLM ถ้าตั้ง ASSISTANT_LLM_URL (ปลายทางรับ {prompt} ตอบ {subject, body})
+     ASSISTANT_LLM_KEY = Bearer token  ASSISTANT_LLM_TIMEOUT_MS = รอได้นานเท่าไร (ค่าเริ่ม 8000)
+     ส่งออกไปเฉพาะร่างที่ระบบสร้าง (มีชื่อลูกค้า / เลขใบ) ไม่ส่งข้อมูลอื่น  ไม่สำเร็จใช้ร่างจากกฎตามเดิม */
+  const llmTimeout = () => Math.min(Math.max(Number(process.env.ASSISTANT_LLM_TIMEOUT_MS) || 8000, 1000), 60000);
   async function maybeLlmDraft(rule) {
     const url = process.env.ASSISTANT_LLM_URL;
-    if (!url) return rule;
+    if (!url) return { ...rule, why: null };
     try {
       const r = await fetch(url, {
         method: 'POST',
@@ -325,13 +329,25 @@ function mount(router, ctx) {
           prompt: 'Improve this Thai sales email draft. Keep meaning, keep polite Thai. Return JSON {subject,body}.\n'
             + JSON.stringify({ subject: rule.subject, body: rule.body }),
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(llmTimeout()),
       });
-      if (!r.ok) return rule;
+      if (!r.ok) return { ...rule, source: 'fallback', why: 'HTTP ' + r.status };
       const j = await r.json();
-      if (j && j.subject && j.body) return { subject: String(j.subject), body: String(j.body), source: 'llm' };
-    } catch (_) { /* fallback rules */ }
-    return rule;
+      if (j && j.subject && j.body) return { subject: String(j.subject), body: String(j.body), source: 'llm', why: null };
+      return { ...rule, source: 'fallback', why: 'คำตอบไม่มี subject/body' };
+    } catch (e) {
+      return { ...rule, source: 'fallback', why: e && e.name === 'TimeoutError' ? 'หมดเวลา ' + llmTimeout() + ' ms' : String(e && e.message || e).slice(0, 200) };
+    }
+  }
+  /* บันทึกการใช้ (ไม่เก็บเนื้อความ) : ตารางยังไม่ติดตั้งก็ไม่ให้การร่างล้ม */
+  async function logDraft(req, kind, source, ms, why) {
+    try {
+      await (await pool()).request()
+        .input('U', sql.NVarChar(100), (req.user && req.user.name) || null).input('K', sql.VarChar(20), String(kind).slice(0, 20))
+        .input('S', sql.VarChar(10), source).input('Ms', sql.Int, ms).input('E', sql.NVarChar(300), why ? String(why).slice(0, 300) : null)
+        .query(`IF OBJECT_ID('dbo.Sys_AssistantLog') IS NOT NULL
+                INSERT dbo.Sys_AssistantLog (UserName, Kind, Source, Ms, Error) VALUES (@U, @K, @S, @Ms, @E)`);
+    } catch (_) { /* ไม่ให้บันทึกการใช้ทำให้ร่างล้ม */ }
   }
 
   router.get('/insights', wrap(async (req, res) => {
@@ -398,8 +414,32 @@ function mount(router, ctx) {
     const tip = b.tip || b;
     const kind = String(b.kind || tip.draft || tip.kind || 'health').toLowerCase();
     const rule = ruleDraft(kind, tip);
-    const draft = await maybeLlmDraft(rule);
+    const t0 = Date.now();
+    const { why, ...draft } = await maybeLlmDraft(rule);
+    await logDraft(req, kind, draft.source, Date.now() - t0, why);
     res.json({ ok: true, ...draft });
+  }));
+
+  /* สรุปการใช้ผู้ช่วย 30 วัน : ผู้ดูแลระบบ / ผู้จัดการ  บอกว่าตั้ง LLM ไว้หรือไม่ (เฉพาะชื่อโฮสต์ ไม่แสดง key) */
+  router.get('/insights/assistant-usage', wrap(async (req, res) => {
+    const roles = (req.user && req.user.roles) || [];
+    if (!roles.some(r => ['ADMIN', 'SALES_MGR', 'GM', 'MD'].includes(r))) { res.status(403).json({ ok: false, error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดการ' }); return; }
+    let host = null;
+    try { host = process.env.ASSISTANT_LLM_URL ? new URL(process.env.ASSISTANT_LLM_URL).host : null; } catch (_) { host = 'ตั้งค่า URL ไม่ถูกต้อง'; }
+    const r = await (await pool()).request().query(`
+      SET NOCOUNT ON;
+      IF OBJECT_ID('dbo.Sys_AssistantLog') IS NULL BEGIN SELECT ready = 0; RETURN; END
+      SELECT ready = 1;
+      SELECT Source, n = COUNT(*), avgMs = AVG(Ms), users = COUNT(DISTINCT UserName)
+      FROM dbo.Sys_AssistantLog WHERE At >= DATEADD(DAY, -30, SYSDATETIME()) GROUP BY Source;
+      SELECT TOP (200) At = CONVERT(CHAR(16), At, 120), UserName, Kind, Source, Ms, Error
+      FROM dbo.Sys_AssistantLog ORDER BY LogId DESC;`);
+    const ready = !!r.recordsets[0][0].ready;
+    res.json({
+      ok: true, ready, configured: !!process.env.ASSISTANT_LLM_URL, host, keySet: !!process.env.ASSISTANT_LLM_KEY, timeoutMs: llmTimeout(),
+      bySource: ready ? r.recordsets[1].map(x => ({ source: x.Source, n: x.n, avgMs: x.avgMs, users: x.users })) : [],
+      rows: ready ? r.recordsets[2].map(x => ({ at: x.At, user: x.UserName || '', kind: x.Kind, source: x.Source, ms: x.Ms, error: x.Error || '' })) : [],
+    });
   }));
 }
 

@@ -121,6 +121,8 @@ IF OBJECT_ID(N'dbo.v_Ac_DocReadiness') IS NULL
     THROW 50931, N'ยังไม่มีความพร้อมย้ายเอกสารบัญชี : รัน Account_Readiness.sql', 1;
 IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBook') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBookingSet') IS NULL
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
+IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL
+    THROW 50933, N'ยังไม่มีบันทึกการใช้ผู้ช่วย : รัน Assistant_Log.sql', 1;
 
 IF DATABASE_PRINCIPAL_ID(N'SalesApp') IS NULL
    OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%')

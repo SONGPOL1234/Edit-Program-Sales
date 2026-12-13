@@ -71,7 +71,7 @@ $("tips").addEventListener("click", async e => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || r.status);
       box.textContent = "เรื่อง: " + (j.subject || "") + "\n\n" + (j.body || "")
-        + (j.source === "llm" ? "\n\n— ปรับด้วย LLM —" : "\n\n— จากกฎในระบบ —");
+        + (j.source === "llm" ? "\n\n— ปรับด้วย LLM —" : j.source === "fallback" ? "\n\n— LLM ตอบไม่ได้ ใช้ร่างจากกฎในระบบ —" : "\n\n— จากกฎในระบบ —");
     } catch (err) { box.textContent = err.message; }
     return;
   }
