@@ -266,7 +266,7 @@ table.sub th{background:var(--gray-50);color:var(--text-2)}
   background:var(--neutral-bg);color:var(--neutral);border:1px solid transparent}
 .t-danger,.s-LOST,.s-OVER,.OUT,.b-over,.hold,.fu-due,.b-t4{background:var(--danger-bg);color:var(--danger);border-color:var(--danger-line)}
 .t-warning,.s-WAIT,.s-SUBMIT,.s-OPEN,.LOW,.INCOMING,.b-30,.b-warn,.s-RETURNED,.tag.wait{background:var(--warning-bg);color:var(--warning);border-color:var(--warning-line)}
-.t-amber,.s-PARTIAL,.b-60{background:var(--amber-bg);color:var(--amber);border-color:var(--amber-line)}
+.t-amber,.s-PARTIAL,.s-BILLED,.b-60{background:var(--amber-bg);color:var(--amber);border-color:var(--amber-line)}
 .t-success,.s-PO,.s-PAID,.OK,.b-90,.s-INVOICED,.tag{background:var(--success-bg);color:var(--success);border-color:var(--success-line)}
 .t-info,.s-JOB,.s-RECV,.b-info,.fu-next{background:var(--info-bg);color:var(--info);border-color:var(--info-line)}
 .t-teal,.s-INV,.s-CERT{background:var(--teal-bg);color:var(--teal);border-color:var(--teal-line)}

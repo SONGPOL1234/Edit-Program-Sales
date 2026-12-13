@@ -59,6 +59,15 @@ async function data() {
     ok(doneRow && doneRow.IsInLab === 0, 'เครื่องที่ส่งคืนแล้ว', doneRow && doneRow.StatusCode);
     const codes = new Set(d.rows.map(r => r[d.fields.indexOf('StatusCode')]));
     ok(['RECV', 'INLAB', 'CERT', 'RETURNED', 'INVOICED', 'PAID'].every(s => codes.has(s)), 'มีสถานะที่คำนวณจากเอกสาร', [...codes]);
+    {
+      const iB = d.fields.indexOf('BillNo'), iI = d.fields.indexOf('InvoiceNo'), iD = d.fields.indexOf('BillDate');
+      const billed = d.rows.filter(r => r[iB]);
+      const bad = billed.filter(r => !r[iI] || !/^\d{4}-\d{2}-\d{2}$/.test(r[iD] || ''));
+      const p = await pool();
+      const one = billed[0] && (await p.request().input('I', sql.NVarChar(30), billed[0][iI]).input('B', sql.NVarChar(30), billed[0][iB])
+        .query(`SELECT n = COUNT(*) FROM dbo.v_CL_BillLine WHERE InvoiceNo = @I AND BillNo = @B`)).recordset[0].n;
+      ok(iB >= 0 && billed.length > 0 && !bad.length && (one > 0 || billed[0][iB].startsWith('BLN')), 'ขั้นวางบิล : เลขและวันที่ใบวางบิลตรงกับ Invoice', { billed: billed.length, bad: bad.length, one });
+    }
 
     console.log('พักงาน');
     let r = await call('hold', { calid: lab.CalID, rn: lab.ReceiveNo, hold: 'PARTS', remark: 'ทดสอบ API รออะไหล่' });
