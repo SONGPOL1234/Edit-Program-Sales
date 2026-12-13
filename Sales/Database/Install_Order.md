@@ -77,6 +77,8 @@ cd Sales\Database
 ## หลังติดตั้งครั้งแรก
 
 ```sql
+-- ก่อน sync ครั้งแรกบนฐานจริง : รัน Check_CostComm.sql (อ่านอย่างเดียว) ต้องได้ Verdict = PERCENT หรือ NO DATA
+--   ถ้าได้ AMOUNT / FRACTION ห้าม sync ต้นทุน ต้องแก้การแปลง CDComm / PDComm ใน CalLAB_Bridge.sql ก่อน
 EXEC dbo.sp_CL_SyncAll;                 -- ดึงข้อมูลจาก CalLAB ครั้งแรก (รวมทะเบียนเซลล์)
 -- แก้ sales A / sales B เป็นชื่อจริง และเพิ่ม Kpi_SaleAlias ตามที่ sp_Kpi_DataCheck แจ้ง
 EXEC dbo.sp_Kpi_DataCheck;              -- แก้จนไม่มีรายการ HIGH
