@@ -159,12 +159,13 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 ## ก่อนใช้งานจริง
 
 - ติดตั้ง SQL ด้วย [Install-Sales.ps1](../Database/Install-Sales.ps1) อย่ารันไฟล์ทีละไฟล์แล้วย้อนลำดับ สคริปต์นี้รันตามลำดับแล้วตรวจ procedure สำคัญท้ายสุด
-- หลัง schema ใบเสนอราคาเดิมแล้ว รัน Phase 1 ของใบเสนอราคาด้วย `npm run db:quotation-phase1` (สคริปต์ [deploy/quotation-phase1.sql](deploy/quotation-phase1.sql) · ค่าเริ่มต้นใช้เฉพาะฐาน TestKit · ฐานจริงส่งชื่อฐานเป็นอาร์กิวเมนต์) แล้วรีสตาร์ท `npm start` เพื่อเปิดเวอร์ชันใบ ร่างบนเซิร์ฟเวอร์ และการตรวจยอดก่อนพิมพ์
-- Phase 2 ไม่ต้องรันสคริปต์ฐานเพิ่ม: หน้า [ติดตามงาน 360°](modules/crm/public/track/) ที่ `/track/` · ค้นหาทั้งระบบด้วย Ctrl+K · งานของฉันเรียงตามความเร่งด่วน · ใบสอบเทียบมีเปรียบเทียบ Revision และนำเข้า CSV
-- Phase 3 รัน `npm run db:quotation-phase3` (สคริปต์ [deploy/quotation-phase3.sql](deploy/quotation-phase3.sql)) แล้วรีสตาร์ท `npm start` เพื่อเปิดจองสต็อกจาก PO · ศูนย์เอกสาร `/docs/` · กำไรประมาณการเทียบจริง `/finance/profit.html` · workflow เมื่อเปลี่ยนสถานะใบ
-- Phase 4 รัน `npm run db:quotation-phase4` (สคริปต์ [deploy/quotation-phase4.sql](deploy/quotation-phase4.sql)) แล้วรีสตาร์ท `npm start` เพื่อเปิดพอร์ทัลลูกค้าแบบ magic-link `/portal/` · อนุมัติใบออนไลน์ · แนบ PO · ติดตามงานด้วย QR · แบบประเมิน CSAT
-- Phase 5 ไม่ต้องรันสคริปต์ฐานเพิ่ม: หน้า [ช่วยตัดสินใจ](modules/crm/public/insights/) ที่ `/insights/` · ผู้ช่วยขายจากกฎ · พยากรณ์ขาย · สุขภาพลูกค้า · Predictive Recall
-- หลัง Phase 5 รัน `npm run db:quotation-upgrade` (สคริปต์ [deploy/quotation-upgrade.sql](deploy/quotation-upgrade.sql)) แล้วรีสตาร์ท `npm start` เพื่อเปิดพอร์ทัลพิมพ์/PDF · ใบรับรอง · ประวัติสอบเทียบ · HUB หลายใบ · OTP อีเมลลูกค้า · ส่งลิงก์พอร์ทัลอัตโนมัติเมื่อเปลี่ยนสถานะ/ส่งเมล · Insights ปุ่มทำต่อและร่างอีเมล · พยากรณ์เทียบเป้า · กำไรสรุปตามลูกค้า/ประเภท/Sale · `/m/` ออกพบลูกค้า
+- ใบเสนอราคา Phase 1–5 และพอร์ทัลลูกค้าอยู่ในขั้น 43 [Quotation_Portal.sql](../Database/Quotation_Portal.sql) ของ Install-Sales.ps1 แล้ว (เดิมติดตั้งแยกด้วย `npm run db:quotation-*`) ตอนพัฒนารันไฟล์เดียวกับฐาน TestKit ได้ด้วย `npm run db:apply -- Quotation_Portal.sql`
+  - Phase 1 : คู่บริการ เวอร์ชันใบ ร่างบนเซิร์ฟเวอร์ การตรวจยอดก่อนพิมพ์
+  - Phase 2 : [ติดตามงาน 360°](modules/crm/public/track/) ที่ `/track/` · ค้นหาทั้งระบบด้วย Ctrl+K · งานของฉันเรียงตามความเร่งด่วน · เปรียบเทียบ Revision และนำเข้า CSV
+  - Phase 3 : จองสต็อกจาก PO · ศูนย์เอกสาร `/docs/` · กำไรประมาณการเทียบจริง `/finance/profit.html` · workflow เมื่อเปลี่ยนสถานะใบ
+  - Phase 4 : พอร์ทัลลูกค้าแบบ magic-link `/portal/` · อนุมัติใบออนไลน์ · แนบ PO · ติดตามงานด้วย QR · แบบประเมิน CSAT
+  - Phase 5 : [ช่วยตัดสินใจ](modules/crm/public/insights/) ที่ `/insights/` · ผู้ช่วยขายจากกฎ · พยากรณ์ขาย · สุขภาพลูกค้า · Predictive Recall
+  - หลัง Phase 5 : พอร์ทัลพิมพ์/PDF · ใบรับรอง · ประวัติสอบเทียบ · HUB หลายใบ · OTP อีเมลลูกค้า · ส่งลิงก์พอร์ทัลอัตโนมัติ · Insights ปุ่มทำต่อและร่างอีเมล · พยากรณ์เทียบเป้า · กำไรสรุปตามลูกค้า/ประเภท/Sale · `/m/` ออกพบลูกค้า
 - ร่างอีเมลผู้ช่วยขายใช้กฎในระบบเป็นค่าเริ่มต้น ถ้าตั้ง `ASSISTANT_LLM_URL` (และ optional `ASSISTANT_LLM_KEY`) จะลองปรับข้อความผ่าน LLM แล้วค่อย fallback เป็นกฎ
 - วาง TLS ไว้หน้า server ตามตัวอย่างใน `deploy/Caddyfile` หรือ `deploy/web.config` แล้วตั้ง `TRUST_PROXY=1` อย่าเปิด `HOST=0.0.0.0` ให้เครื่องอื่นเข้าตรงที่พอร์ตของ Node
 - ให้โปรเซสขึ้นเองหลังรีบูต: `tools/install-service.ps1` (NSSM, pm2 หรือ Task Scheduler) log อยู่ที่ `logs/server.log`
@@ -319,14 +320,11 @@ npm run test:nav           # แถบนำทางกลาง : ตารา
 npm run test:recall        # เฉพาะ Recall
 npm run test:quotation     # เฉพาะ Quotation
 npm run test:quotation-phase1 # ใบเสนอราคา Phase 1 : คู่บริการ เวอร์ชัน ร่างบนเซิร์ฟเวอร์ ยอดพิมพ์ แล้วลบใบทดสอบ
-npm run db:quotation-phase1 # ติดตั้งคอลัมน์/ตาราง Phase 1 (TestKit โดยค่าเริ่มต้น)
+npm run db:apply -- Quotation_Portal.sql # รันไฟล์ SQL หนึ่งไฟล์ใน Database กับฐาน TestKit (ฐานอื่นต้องใส่ชื่อฐานต่อท้าย)
 npm run test:phase2        # Phase 2 : ติดตามงาน 360° ค้นหาข้ามโมดูล และคะแนนความสำคัญในงานของฉัน
 npm run test:phase3        # Phase 3 : ศูนย์เอกสาร จองสต็อก กำไรประมาณการเทียบจริง และ workflow
-npm run db:quotation-phase3 # ติดตั้งจองสต็อก + ตาราง workflow (TestKit โดยค่าเริ่มต้น)
 npm run test:phase4        # Phase 4 : พอร์ทัลลูกค้า อนุมัติออนไลน์ แนบ PO ติดตามงาน QR และ CSAT
-npm run db:quotation-phase4 # ติดตั้ง Cust_PortalLink / Qt_CustomerAccept (TestKit โดยค่าเริ่มต้น)
 npm run test:phase5        # Phase 5 : ช่วยตัดสินใจ ผู้ช่วยขาย พยากรณ์ สุขภาพลูกค้า Predictive Recall
-npm run db:quotation-upgrade # ติดตั้ง HUB / Cust_PortalOtp หลัง Phase 4 (TestKit โดยค่าเริ่มต้น)
 npm run test:upgrade       # อัปเกรดหลัง Phase 5 : portal PDF/HUB/OTP · insights draft · profit groups
 npm run test:status        # เฉพาะ Status
 npm run test:account       # เฉพาะ Account (อ่านอย่างเดียว)

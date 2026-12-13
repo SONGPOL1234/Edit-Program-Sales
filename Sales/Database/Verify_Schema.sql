@@ -107,5 +107,11 @@ IF OBJECT_ID(N'dbo.Kpi_OnSiteJob') IS NULL OR OBJECT_ID(N'dbo.Kpi_HrMonth') IS N
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Actual')) NOT LIKE N'%sp_Kpi_SalesCalActual%'
     THROW 50926, N'ยังไม่มี KPI เซลล์สอบเทียบ หรือ Sales_KPI.sql / Kpi_Rules.sql ทับจุดต่อ : รัน Kpi_SalesCal.sql', 1;
 
+IF OBJECT_ID(N'dbo.Qt_EditorDraft') IS NULL OR COL_LENGTH(N'dbo.Qt_QuotationItem', N'ServiceType') IS NULL
+   OR OBJECT_ID(N'dbo.Sys_WorkflowEvent') IS NULL OR OBJECT_ID(N'dbo.sp_Pd_SyncReserved') IS NULL
+   OR OBJECT_ID(N'dbo.Cust_PortalLink') IS NULL OR OBJECT_ID(N'dbo.Qt_CustomerAccept') IS NULL OR OBJECT_ID(N'dbo.Cust_PortalOtp') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Cust_PortalLink')) NOT LIKE N'%HUB%'
+    THROW 50927, N'ยังไม่มีใบเสนอราคา Phase 1-5 / พอร์ทัลลูกค้า : รัน Quotation_Portal.sql', 1;
+
 SELECT CheckName = N'schema', Result = N'OK';
 GO

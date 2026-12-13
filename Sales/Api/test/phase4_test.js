@@ -1,6 +1,6 @@
 require('./_auth');
 /* Phase 4 : Customer Portal · Online Approval · QR Tracking · CSAT
-   รัน : npm run test:phase4   (ต้อง npm start และ db:quotation-phase4 แล้ว) */
+   รัน : npm run test:phase4   (ต้อง npm start และติดตั้งขั้น 43 Quotation_Portal.sql แล้ว) */
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000');
 const API = BASE + '/api/';
 const { pool } = require('../db');
@@ -42,7 +42,7 @@ async function rawGet(path) {
              Accept = OBJECT_ID('dbo.Qt_CustomerAccept','U'),
              Sp = OBJECT_ID('dbo.sp_Cust_PortalLink','P')`)).recordset[0];
     if (!schema.Link || !schema.Accept || !schema.Sp) {
-      console.error('ยังไม่ได้ติดตั้ง Phase 4 · รัน npm run db:quotation-phase4 ก่อน');
+      console.error('ยังไม่ได้ติดตั้ง Phase 4 · รัน npm run db:apply -- Quotation_Portal.sql ก่อน');
       process.exitCode = 2;
       return;
     }

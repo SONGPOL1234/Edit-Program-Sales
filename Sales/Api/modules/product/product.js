@@ -553,7 +553,7 @@ router.get('/reserves', wrap(async (req, res) => {
 router.post('/reserve-sync', wrap(async (req, res) => {
   const { syncReserved, logEvent } = require('../crm/workflow');
   const r = await syncReserved();
-  if (r.skipped) bad('ยังไม่ได้ติดตั้ง sp_Pd_SyncReserved — รัน npm run db:quotation-phase3');
+  if (r.skipped) bad('ยังไม่ได้ติดตั้ง sp_Pd_SyncReserved — รันขั้น 43 Database/Quotation_Portal.sql');
   await logEvent('STOCK_SYNC', 'ALL', { updated: Number(r.Updated) || 0 }, userOf(req));
   res.json({ ok: true, updated: Number(r.Updated) || 0, reservedTotal: Number(r.ReservedTotal) || 0 });
 }));

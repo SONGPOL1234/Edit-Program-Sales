@@ -1,6 +1,6 @@
 require('./_auth');
 /* Upgrade after Phase 1–5 : portal PDF/HUB/OTP · insights draft · profit groups
-   รัน : npm run test:upgrade   (ต้อง npm start และ db:quotation-upgrade แล้ว) */
+   รัน : npm run test:upgrade   (ต้อง npm start และติดตั้งขั้น 43 Quotation_Portal.sql แล้ว) */
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000');
 const API = BASE + '/api/';
 const { pool } = require('../db');
@@ -42,12 +42,12 @@ async function rawGet(path) {
              Otp = OBJECT_ID('dbo.Cust_PortalOtp','U'),
              Sp = OBJECT_ID('dbo.sp_Cust_PortalLink','P')`)).recordset[0];
     if (!schema.Link || !schema.Sp) {
-      console.error('ยังไม่ได้ติดตั้ง Phase 4 · รัน npm run db:quotation-phase4 ก่อน');
+      console.error('ยังไม่ได้ติดตั้ง Phase 4 · รัน npm run db:apply -- Quotation_Portal.sql ก่อน');
       process.exitCode = 2;
       return;
     }
     if (!schema.Otp) {
-      console.error('ยังไม่ได้ติดตั้ง upgrade · รัน npm run db:quotation-upgrade ก่อน');
+      console.error('ยังไม่ได้ติดตั้ง upgrade · รัน npm run db:apply -- Quotation_Portal.sql ก่อน');
       process.exitCode = 2;
       return;
     }
