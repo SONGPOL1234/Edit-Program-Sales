@@ -2,11 +2,15 @@
 # ลงทะเบียน : powershell -NoProfile -ExecutionPolicy Bypass -File Register-SalesJobs.ps1
 # รันทีละงาน  : powershell -NoProfile -ExecutionPolicy Bypass -File Register-SalesJobs.ps1 -Job Nightly
 # บัญชี Windows ที่รันงานต้องอยู่ใน Sys_UserRole เป็น SALES_MGR / GM / MD
+# งานทำงานแม้ไม่มีคน login (ค่าเริ่มต้น -LogonType S4U ต้องเปิด PowerShell แบบ Administrator ตอนลงทะเบียน)
+#   สำรองไปไดรฟ์เครือข่าย หรือ SQL Server อยู่เครื่องอื่น : -LogonType Password -Account DOMAIN\svc-sales (ถามรหัสผ่านครั้งเดียว)
 param(
   [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Notify', 'Weekly', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
-  [string]$Database = 'CalLAB_Test'
+  [string]$Database = 'CalLAB_Test',
+  [ValidateSet('S4U', 'Password', 'Interactive')] [string]$LogonType = 'S4U',
+  [string]$Account = "$env:USERDOMAIN\$env:USERNAME"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,13 +41,15 @@ switch ($Job) {
 $ps = (Get-Command powershell.exe).Source
 $self = $PSCommandPath
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+. (Join-Path $Api 'tools\task-logon.ps1')
+$cred = $null
+if ($LogonType -eq 'Password') { $cred = Get-Credential -UserName $Account -Message 'รหัสผ่านของบัญชีที่รันงานตามเวลาของระบบขาย' }
 
 function Register-SalesJob([string]$Name, [string]$Which, $Trigger, [string]$Detail) {
   $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$self`" -Job $Which -Server `"$Server`" -Database $Database"
   $action = New-ScheduledTaskAction -Execute $ps -Argument $arg
-  Register-ScheduledTask -TaskName $Name -Action $action -Trigger $Trigger -Settings $settings -Principal $principal -Force -Description $Detail | Out-Null
-  Write-Output "สร้าง $Name"
+  Register-SalesTask -Name $Name -Action $action -Trigger $Trigger -Settings $settings -Description $Detail -LogonType $LogonType -Account $Account -Credential $cred
+  Write-Output "สร้าง $Name ($LogonType)"
 }
 
 Register-SalesJob 'Sales - Nightly Sync' 'Nightly' (New-ScheduledTaskTrigger -Daily -At '02:00') 'ทุกวัน 02:00 EXEC dbo.sp_CL_SyncAll'
@@ -55,9 +61,10 @@ $month = @'
 <ScheduleByMonth><DaysOfMonth><Day>1</Day></DaysOfMonth><Months><January /><February /><March /><April /><May /><June /><July /><August /><September /><October /><November /><December /></Months></ScheduleByMonth>
 '@
 $xml = [regex]::Replace($xml, '<ScheduleByDay>\s*<DaysInterval>1</DaysInterval>\s*</ScheduleByDay>', $month)
-Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -Force | Out-Null
+if ($cred) { Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -Force -User $cred.UserName -Password $cred.GetNetworkCredential().Password | Out-Null }
+else { Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -Force | Out-Null }
 Write-Output 'ตั้ง Sales KPI - Close Month เป็นวันที่ 1 ของเดือน'
 
 Register-SalesJob 'Sales - Notify' 'Notify' (New-ScheduledTaskTrigger -Daily -At '08:00') 'ทุกวัน 08:00 สร้างแจ้งเตือนในระบบ แล้วส่งอีเมลหรือ LINE ถ้าตั้งค่าไว้'
 Register-SalesJob 'Sales - Weekly Report' 'Weekly' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:30') 'เช้าวันจันทร์ ส่งสรุปผู้บริหาร'
-& (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database
+& (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database -LogonType $LogonType -Account $Account -Credential $cred
