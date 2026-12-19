@@ -406,7 +406,8 @@ CREATE TABLE dbo.Kpi_SalesPersonGroup (
 );
 GO
 /* ตั้งต้น : เซลล์กลุ่ม 2 = sales A, sales B (แก้เป็นชื่อจริงตามระบบ) คนอื่นเป็นกลุ่ม 1 ผ่าน sp_Kpi_SyncSalesPerson */
-IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName IN (N'sales A', N'sales B'))
+/* เฉพาะติดตั้งครั้งแรก (ยังไม่มีเซลล์เลย) : รันซ้ำหลังเปลี่ยนชื่อเป็นชื่อจริงแล้ว ต้องไม่ใส่ชื่อตั้งต้นกลับมา */
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson)
 BEGIN
     INSERT dbo.Kpi_SalesPerson (SaleName) VALUES (N'sales A'), (N'sales B');
     INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom) VALUES (N'sales A', 'G2', '2000-01-01'), (N'sales B', 'G2', '2000-01-01');
