@@ -123,9 +123,11 @@ IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_Porta
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL
     THROW 50933, N'ยังไม่มีบันทึกการใช้ผู้ช่วย : รัน Assistant_Log.sql', 1;
+IF OBJECT_ID(N'dbo.Rt_Contract') IS NULL OR OBJECT_ID(N'dbo.v_Rt_Unit') IS NULL OR OBJECT_ID(N'dbo.sp_Rt_Return') IS NULL
+    THROW 50934, N'ยังไม่มีงานเช่าเครื่องมือ : รัน Rental.sql', 1;
 
 IF DATABASE_PRINCIPAL_ID(N'SalesApp') IS NULL
-   OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%')
+   OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%' OR t.name LIKE N'Rt[_]%')
               AND NOT EXISTS (SELECT 1 FROM sys.database_permissions p WHERE p.major_id = t.object_id
                               AND p.grantee_principal_id = DATABASE_PRINCIPAL_ID(N'SalesApp') AND p.permission_name = N'INSERT'))
     THROW 50928, N'บทบาท SalesApp ยังไม่มี หรือตารางใหม่ยังไม่ได้สิทธิ์เขียน : รัน Grant_App.sql ท้ายสุด', 1;

@@ -24,7 +24,7 @@ GRANT EXECUTE ON SCHEMA::dbo TO SalesApp;
 GO
 
 DECLARE @own TABLE (Prefix SYSNAME PRIMARY KEY);
-INSERT @own VALUES (N'Qt_'), (N'Kpi_'), (N'Ac_'), (N'Cus_'), (N'Cust_'), (N'Pd_'), (N'Tr_'), (N'Rc_'), (N'Sys_'), (N'Crm_'), (N'St_'), (N'CL_');
+INSERT @own VALUES (N'Qt_'), (N'Kpi_'), (N'Ac_'), (N'Cus_'), (N'Cust_'), (N'Pd_'), (N'Tr_'), (N'Rc_'), (N'Sys_'), (N'Crm_'), (N'St_'), (N'CL_'), (N'Rt_');
 
 DECLARE @sql NVARCHAR(MAX) = N'';
 SELECT @sql += N'GRANT INSERT, UPDATE, DELETE ON dbo.' + QUOTENAME(t.name) + N' TO SalesApp;' + CHAR(10)

@@ -35,7 +35,7 @@ const get = (p, role) => fetch(BASE + p, { redirect: 'manual', headers: role ? {
 (async () => {
   console.log('ตารางโมดูลของแถบนำทาง');
   const { MODS, HOME } = mods();
-  ok(MODS.length === 9 && HOME === '/home/', 'แถบนำทางมีเก้าโมดูล', MODS.map(m => m.id));
+  ok(MODS.length === 10 && HOME === '/home/', 'แถบนำทางมีสิบโมดูล', MODS.map(m => m.id));
   const wrong = [];
   for (const folder of modDirs) {
     for (const dir of fs.readdirSync(path.join(ROOT, 'modules', folder, 'public'))) {

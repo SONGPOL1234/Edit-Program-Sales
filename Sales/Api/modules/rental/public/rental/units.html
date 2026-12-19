@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เครื่องให้เช่า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>เครื่องให้เช่า</h1>
+  <span class="nav"><a href="./">สัญญาเช่า</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="reg">ทะเบียนเครื่อง</button><button data-t="cal">ตารางว่าง</button></div>
+  <section id="reg">
+    <div id="list"></div>
+    <p class="note">สถานะ ออกอยู่ ตั้งจากการส่งเครื่องและรับคืนเท่านั้น · ใช้งาน 365 วัน = วันที่อยู่กับลูกค้าใน 365 วันที่ผ่านมา
+      · ใบรับรองต้องไม่หมดก่อนวันคืนของสัญญา จึงจองได้</p>
+  </section>
+  <section id="cal" hidden>
+    <div class="form" style="max-width:420px">
+      <div class="w2"><label for="cFrom">ตั้งแต่</label><input id="cFrom" type="date"></div>
+      <div class="w2"><label for="cDays">ช่วง</label><select id="cDays"><option value="30">30 วัน</option><option value="60" selected>60 วัน</option><option value="90">90 วัน</option></select></div>
+    </div>
+    <div class="availkey"><span><i class="b"></i>จอง</span><span><i class="o"></i>ออกอยู่</span><span><i class="l"></i>เลยวันคืน</span><span><i class="r"></i>คืนแล้ว</span><span><i class="x"></i>ลูกค้าอื่น</span><span><i class="m"></i>ซ่อม / สอบเทียบ</span><span><i class="c"></i>ใบรับรองหมด</span></div>
+    <div class="gridwrap"><table class="avail" id="grid"></table></div>
+    <p class="note">คลิกช่องที่ติดสัญญาเพื่อเปิดสัญญา · ช่องว่างคือเครื่องว่างวันนั้น</p>
+  </section>
+
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3 id="dT">เครื่องให้เช่า</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="form">
+        <div class="w2"><label for="fCode">รหัสเครื่อง</label><input id="fCode" maxlength="30"></div>
+        <div class="w2"><label for="fStatus">สถานะ</label><select id="fStatus"><option value="AVAILABLE">ว่าง</option><option value="MAINT">ซ่อม / สอบเทียบ</option><option value="RETIRED">เลิกใช้</option></select></div>
+        <div class="w4"><label for="fDesc">ชื่อเครื่อง</label><input id="fDesc" maxlength="200"></div>
+        <div class="w2"><label for="fMfr">ผู้ผลิต</label><input id="fMfr" maxlength="100"></div>
+        <div class="w2"><label for="fModel">รุ่น</label><input id="fModel" maxlength="100"></div>
+        <div class="w2"><label for="fSn">S/N</label><input id="fSn" maxlength="100"></div>
+        <div class="w2"><label for="fCal">CalID (ถ้าสอบเทียบในแล็บ)</label><input id="fCal" maxlength="50"></div>
+        <div><label for="fDay">ค่าเช่ารายวัน</label><input id="fDay" type="number" min="0" step="0.01"></div>
+        <div><label for="fMonth">ค่าเช่ารายเดือน</label><input id="fMonth" type="number" min="0" step="0.01"></div>
+        <div><label for="fDep">มัดจำ</label><input id="fDep" type="number" min="0" step="0.01"></div>
+        <div><label for="fDue">ใบรับรองหมด</label><input id="fDue" type="date"></div>
+        <div class="w4"><label for="fNote">หมายเหตุ</label><input id="fNote" maxlength="500"></div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="fSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="units.js"></script>
+</body>
+</html>

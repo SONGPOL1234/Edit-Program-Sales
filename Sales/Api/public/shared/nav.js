@@ -1,6 +1,6 @@
 /* แถบนำทางกลาง : ทุกหน้าโหลดไฟล์นี้ใน <head> ต่อจาก auth.js
    - เติม "เมนู · โมดูลของหน้า" ไว้หน้าลิงก์ใน <span class="nav"> ของแถบหัว  ในหน้าเขียนเฉพาะลิงก์ของหน้านั้นเอง
-   - หน้าเมนูของโมดูล (hub) แสดงทั้งเก้าโมดูล โมดูลปัจจุบันเป็นตัวหนา
+   - หน้าเมนูของโมดูล (hub) แสดงทุกโมดูล โมดูลปัจจุบันเป็นตัวหนา
    - โมดูลที่จำกัดบทบาทซ่อนพร้อมตัวคั่น
    เพิ่มโมดูล เปลี่ยนชื่อ หรือย้ายโฟลเดอร์หน้าจอ แก้ที่ MODS ที่เดียว (dirs = โฟลเดอร์ชั้นแรกของที่อยู่หน้าจอ) */
 (function () {
@@ -15,6 +15,7 @@
     { id: "repair", hub: "/repair/menu.html", dirs: ["repair"] },
     { id: "procurement", hub: "/procurement/menu.html", dirs: ["procurement"] },
     { id: "product", hub: "/product/menu.html", dirs: ["product"] },
+    { id: "rental", hub: "/rental/menu.html", dirs: ["rental"] },
     { id: "kpi", hub: "/kpi/menu.html", roles: MGR, dirs: ["kpi"] },
     { id: "ops", hub: "/ops/", roles: MGR, dirs: ["ops"] },
   ];
