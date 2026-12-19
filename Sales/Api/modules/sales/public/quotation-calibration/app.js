@@ -740,7 +740,7 @@ function custForm(){
       <div><label for="cDeliv">${esc(DELIV[q.fee] || "เข้าสอบเทียบ")}</label><input type="text" id="cDeliv" value="${esc(q.delivery)}"></div>
       <div class="w2"><label for="cDelivTo">ส่งที่</label><input type="text" id="cDelivTo" value="${esc(q.deliverTo)}"></div>
       <div><label for="cBranch">สาขา</label>${sel("cBranch",BRANCH,q.branch)}</div>
-      <div><label for="cSender">ผู้ส่ง</label>${sel("cSender",SENDER,q.sender)}</div>
+      <div class="w2"><label for="cSender">ผู้ส่ง</label>${sel("cSender",SENDER,q.sender)}</div>
       <div><label for="cCn" title="Customer Request No.">เลขคำขอลูกค้า</label><input type="text" id="cCn" value="${esc(q.cn)}"></div>
       <div><label for="cReference">อ้างอิง</label><input type="text" id="cReference" value="${esc(q.reference)}"></div>
       <div class="w2"><label>ชนิดใบ</label><div class="chk"><label><input type="checkbox" id="cRecall" ${q.recall?"checked":""}> จาก Recall</label><label><input type="checkbox" id="cRef" ${q.ref?"checked":""}> อ้างอิง QN เดิม</label>

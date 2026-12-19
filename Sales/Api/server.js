@@ -136,6 +136,7 @@ app.get('/sales/quotation.html', ...moved('/quotation-calibration/#new'));
 app.get('/crm/insights.html', ...moved('/insights/'));
 app.get('/finance/profit-estimate.html', ...moved('/finance/profit.html'));
 app.get('/portal/index.html', ...moved('/portal/home.html'));
+app.get('/customers/commission.html', ...moved('/customers/'));
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'sales', 'public')));
