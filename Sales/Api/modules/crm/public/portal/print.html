@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>พิมพ์ใบเสนอราคา · พอร์ทัลลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/quote-money.js"></script>
+<script src="../shared/pcal.js"></script>
+<style>
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 14px}
+@media print{.toolbar,header .nav,header .asof{display:none!important}header{border:0;padding:0;margin:0}main{padding:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>พิมพ์ใบเสนอราคา</h1>
+  <span class="nav"><a id="back" href="#">กลับพอร์ทัล</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="toolbar" id="bar">
+    <button type="button" class="btn primary" id="bPrint">พิมพ์ / Save as PDF</button>
+    <span class="note" id="msg">กำลังโหลด…</span>
+  </div>
+  <div id="doc"></div>
+</main>
+<script>
+(async function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get("token") || "";
+  const qn = new URLSearchParams(location.search).get("qn") || "";
+  $("back").href = qn ? ("home.html?token=" + encodeURIComponent(token))
+    : ("quote.html?token=" + encodeURIComponent(token));
+  try {
+    await PCal.load();
+    const url = "/api/portal/doc?token=" + encodeURIComponent(token)
+      + (qn ? "&qn=" + encodeURIComponent(qn) : "");
+    const r = await fetch(url);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("asof").textContent = (d.no || "") + (d.date ? " · " + d.date : "");
+    $("msg").textContent = "พร้อมพิมพ์ · ใช้ Print → Save as PDF ของเบราว์เซอร์";
+    $("doc").innerHTML = PCal.render({
+      no: d.no, date: d.date, cn: d.cn, contact: d.contact, cust: d.cust, addr: d.addr,
+      tel: d.telC, email: d.email, sale: d.quoteBy, fee: d.fee, project: d.project,
+      validity: d.validity, delivery: d.delivery, deliverTo: d.deliverTo,
+      payment: d.term || d.credit, special: d.special, specialMode: d.specialMode,
+      specialPct: d.specialPct, curr: d.curr, remark: d.remark, note: d.noteItem,
+      lines: (d.lines || []).filter(l => l.st !== "CANCEL").map(l => ({
+        calid: l.calid, name: l.desc, sn: l.sn, manuf: l.manuf, model: l.model,
+        qty: l.qty, up: l.up, disc: l.disc, anab: l.anab, cert: l.cert,
+        tisi: l.tisi, type: l.type, svc: l.svc, fault: l.fault,
+      })),
+    });
+    $("bPrint").onclick = () => window.print();
+  } catch (e) {
+    $("msg").textContent = e.message;
+    $("asof").textContent = "";
+  }
+})();
+</script>
+</body>
+</html>

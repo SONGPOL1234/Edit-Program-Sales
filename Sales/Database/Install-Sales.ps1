@@ -9,7 +9,7 @@
 
   ชื่อฐานที่ไม่มี test/dev/uat/sandbox ต้องใส่ -Production
   ทุกไฟล์ถูกรันใหม่ทุกครั้ง (สคริปต์รันซ้ำได้) แล้วบันทึกลง dbo.Sys_SchemaVersion
-  จบด้วย Database\Verify_Schema.sql : พลาดข้อตรวจใดข้อหนึ่ง สคริปต์นี้หยุด
+  จบด้วย Database\Grant_App.sql (สิทธิ์บัญชี API) แล้ว Database\Verify_Schema.sql : พลาดข้อตรวจใดข้อหนึ่ง สคริปต์นี้หยุด
 #>
 [CmdletBinding()]
 param(
@@ -121,6 +121,10 @@ foreach ($step in $SalesInstallOrder) {
     Invoke-SqlFile $conn $path
     Save-Version $conn $step.N $step.File (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash $null
 }
+
+# สิทธิ์บัญชี API รันหลังทุกขั้นเสมอ ตารางที่ขั้นใดสร้างใหม่จึงได้สิทธิ์เขียน (ไม่มีเลขขั้น บันทึกเป็น 999)
+Invoke-SqlFile $conn (Join-Path $DbDir 'Grant_App.sql')
+Save-Version $conn 999 'Database\Grant_App.sql' (Get-FileHash -Algorithm SHA256 (Join-Path $DbDir 'Grant_App.sql')).Hash $null
 
 Invoke-SqlFile $conn (Join-Path $DbDir 'Verify_Schema.sql')
 $conn.Close()

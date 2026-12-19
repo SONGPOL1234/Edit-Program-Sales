@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ผู้ช่วย LLM</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ผู้ช่วยร่างอีเมล (LLM)</h1>
+  <span class="nav"><a href="logs.html">Log</a> · <a href="../insights/">ช่วยตัดสินใจ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel" id="cfg"></div>
+  <div id="list"></div>
+  <p class="note">ปุ่ม "ร่างข้อความ" ในหน้า ช่วยตัดสินใจ สร้างร่างจากกฎในระบบเสมอ ถ้าตั้ง <code>ASSISTANT_LLM_URL</code> จะส่งร่างนั้นไปให้ LLM ปรับภาษา
+    (ปลายทางรับ <code>{"prompt": "…"}</code> ตอบ <code>{"subject": "…", "body": "…"}</code>, <code>ASSISTANT_LLM_KEY</code> ส่งเป็น Bearer,
+    <code>ASSISTANT_LLM_TIMEOUT_MS</code> ค่าเริ่ม 8000) ถ้า LLM ตอบไม่ได้ ผู้ใช้ได้ร่างจากกฎแทน
+    · สิ่งที่ส่งออก : ร่างอีเมลซึ่งมีชื่อลูกค้า ผู้ติดต่อ และเลขใบ ต้องตกลงเรื่องข้อมูลกับผู้ให้บริการก่อนเปิดใช้
+    · บันทึกนี้เก็บเฉพาะ ใคร เมื่อไร ชนิด แหล่ง เวลา และข้อผิดพลาด ไม่เก็บเนื้อความ</p>
+</main>
+<script src="assistant.js"></script>
+</body>
+</html>

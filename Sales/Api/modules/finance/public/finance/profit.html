@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>กำไรประมาณการเทียบจริง</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>กำไรประมาณการเทียบจริง</h1>
+  <span class="nav"><a href="./">งานบัญชีวันนี้</a> · <a href="menu.html">เมนูบัญชี</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <p class="note">ประมาณการจากต้นทุนในใบเสนอราคา · กำไรจริงของงานซ่อมมาจากต้นทุนผู้รับเหมา/อะไหล่ที่บันทึกแล้ว · สินค้าใช้ต้นทุนตอนตัดขาย</p>
+  <div class="kpis" id="kpis"></div>
+  <div class="utabs" id="tabs" role="tablist" style="margin:12px 0">
+    <button type="button" class="on" data-tab="jobs">ต่องาน</button>
+    <button type="button" data-tab="cust">ลูกค้า</button>
+    <button type="button" data-tab="type">ประเภท</button>
+    <button type="button" data-tab="sale">Sale</button>
+  </div>
+  <div id="list"></div>
+  <div id="grp" hidden></div>
+</main>
+<script src="profit.js"></script>
+</body>
+</html>

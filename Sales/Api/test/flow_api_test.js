@@ -36,7 +36,9 @@ const doc = async no => (await call('/api/quotation/doc?no=' + enc(no))).body;
   const oldQN = new Set((await p.request().query('SELECT QNNo FROM dbo.Qt_Quotation')).recordset.map(r => r.QNNo));
   const cid = (await p.request().query(`SELECT TOP (1) CustomerNo FROM dbo.Cus_Party
     WHERE IsActive = 1 AND PartyType = 'USER' AND CreditLimit IS NULL ORDER BY CustomerNo`)).recordset[0].CustomerNo;
-  const save = (amount, extra = {}) => call('/api/quotation/save', Object.assign({ custId: cid, custName: TAG, amount, type: 'Product', st: 'DRAFT', sale: USER }, extra));
+  const save = async (amount, extra = {}) => call('/api/quotation/save', Object.assign({
+    custId: cid, custName: TAG, amount, type: 'Product', st: 'DRAFT', sale: USER,
+    version: extra.no ? (await doc(extra.no)).version : undefined }, extra));
 
   try {
     console.log(`ลูกค้า ${cid}`);

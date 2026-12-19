@@ -1,7 +1,7 @@
 /* ทดสอบส่วนที่ไม่ต้องเปิด server และไม่ต้องมีฐาน */
 const assert = require('assert');
 const { homeDesk } = require('../public/home/desk');
-const { saleKey, scopeOf } = require('../modules/crm/scope');
+const { saleKey, scopeOf } = require('../routes/scope');
 const { checkNewPassword, hashPassword, verifyPassword } = require('../routes/auth');
 const { BadRequest } = require('../routes/util');
 const { taxIdOk } = require('../lib/taxId');

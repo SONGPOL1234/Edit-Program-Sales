@@ -414,7 +414,7 @@ module.exports = function mount(router) {
 
   router.get('/forecast', wrap(async (req, res) => {
     const rows = await forecast();
-    res.json({ ok: true, rows: rows.map(({ rows: list, ...rest }) => rest) });
+    res.json({ ok: true, rows: rows.map(({ rows: _list, ...rest }) => rest) });
   }));
   router.get('/forecast/api/:id', wrap(async (req, res) => {
     const row = (await forecast()).find(x => x.id === req.params.id);

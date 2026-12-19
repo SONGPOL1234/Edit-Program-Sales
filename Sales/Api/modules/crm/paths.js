@@ -3,7 +3,7 @@
    ระบบขายไม่มีแคมเปญอีเมล คู่แข่ง การประชุม SLA เอกสารแนบ นัดหมาย อาณาเขต หรือข้อตกลงความลับ */
 const { sql, pool } = require('../../db');
 const { wrap } = require('../../routes/util');
-const { onlyAll } = require('./scope');
+const { onlyAll } = require('../../routes/scope');
 const { deprecate } = require('../../routes/deprecate');
 
 const NONE = 'ระบบขายไม่มีทะเบียนนี้';

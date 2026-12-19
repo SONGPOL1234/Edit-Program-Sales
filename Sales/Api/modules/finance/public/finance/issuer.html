@@ -5,12 +5,13 @@
 <title>ผู้ออกเอกสารบัญชี</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>ผู้ออกเอกสารบัญชี</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">account</a> · <a href="expense.html">ค่าใช้จ่าย</a> · <a href="wht.html">หัก ณ ที่จ่าย</a></span>
+  <span class="nav"><a href="expense.html">ค่าใช้จ่าย</a> · <a href="wht.html">หัก ณ ที่จ่าย</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -23,6 +24,7 @@
       แต่ต้องตกลงกันว่างานไหนออกที่ไหน (งานสอบเทียบที่ผูกเครื่องมือและใบรับยังออกในโปรแกรมเดิม) ไม่งั้นงานเดียวจะถูกบันทึกสองที่
     <br>ขั้นตอน : (1) เลิกใช้หน้าจอนั้นในโปรแกรมเดิม (2) ผู้จัดการตั้งให้ระบบนี้ออก พร้อมวันเริ่ม ซึ่งต้องอยู่หลังใบสุดท้ายของโปรแกรมเดิม
     (3) เลขต่อจากเลขสูงสุดของปีนั้นในโปรแกรมเดิม รูปแบบเดิม เช่น EI0001/26
+    · ช่อง "ความพร้อม" : พร้อมย้าย = โปรแกรมเดิมไม่ได้ออกชนิดนั้นมา 30 วันแล้ว · ยังใช้ในโปรแกรมเดิม = ตกลงกับผู้ใช้ให้เลิกก่อน
     · ช่อง "เดิมออกหลังวันเริ่ม" ต้องเป็น 0 ถ้ามีค่า แปลว่ายังมีคนออกในโปรแกรมเดิม
     · ย้ายกลับโปรแกรมเดิมได้เมื่อเอกสารที่ระบบนี้ออกถูกยกเลิกหมดแล้ว</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:600px">
@@ -31,6 +33,7 @@
       <div class="w2"><label>ผู้ออก</label><select id="dIssuer"><option value="SALES">ระบบนี้</option><option value="CALLAB">โปรแกรมเดิม</option></select></div>
       <div class="w2"><label>วันเริ่มออกจากระบบนี้</label><input id="dFrom" type="date"></div>
       <div class="w4"><label>เหตุผล / เลขที่บันทึกอนุมัติ</label><input id="dNote" maxlength="300"></div>
+      <p class="w4 err" id="dWarn"></p>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="dSave">บันทึก</button></div>
   </div></div>

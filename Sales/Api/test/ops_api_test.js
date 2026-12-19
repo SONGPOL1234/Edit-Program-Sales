@@ -22,6 +22,25 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     const overdue = rows.find(x => x.code === 'overdue');
     ok(overdue && ['OK', 'WARN'].includes(overdue.status) && /เกินกำหนด|ไม่มีใบเกินกำหนด/.test(overdue.detail), 'บัญชีรายงานหนี้เกินกำหนด', overdue);
     ok(rows.every(x => ['OK', 'WARN', 'FAIL'].includes(x.status) && x.detail), 'ทุกแถวมีสถานะและรายละเอียด', rows.filter(x => !x.detail).slice(0, 3));
+    console.log('รายงานแต่ละโมดูล');
+    r = await call('/modules', 'SALE');
+    ok(r.status === 403, 'Sale เปิดรายงานแต่ละโมดูลไม่ได้', r.status);
+    r = await call('/modules?from=2026-12-31&to=2026-01-01', 'SALES_MGR');
+    ok(r.status === 400, 'วันเริ่มหลังวันสิ้นสุด = ไม่ได้', r.body);
+    {
+      const tag = 'ทดสอบเฝ้า แก้ ' + Date.now();
+      await p.request().input('T', sql.NVarChar(100), tag).query(`INSERT dbo.Pd_EditHist (Tbl, RowId, Action, OldJson, Reason, ChangedBy) VALUES ('PO', 'ZZOPS-1', 'REOPEN', NULL, N'ทดสอบ', @T)`);
+      try {
+        r = await call('/modules', 'SALES_MGR');
+        const m = r.body.modules || {};
+        ok(r.status === 200 && ['sales', 'crm', 'finance', 'training', 'repair', 'procurement'].every(k => m[k] && typeof m[k] === 'object'), 'ผู้จัดการฝ่ายขายเห็นตัวเลขครบทุกโมดูล', Object.keys(m));
+        ok(typeof m.finance.cashIn === 'number' && typeof m.sales.qNew === 'number' && typeof m.repair.open === 'number' && typeof m.procurement.po === 'number', 'ตัวเลขเป็นจำนวน', m);
+        const e = (r.body.edits || []).find(x => x.by === tag);
+        ok(e && e.mod === 'procurement' && e.action === 'REOPEN' && e.ref === 'ZZOPS-1' && r.body.editN.procurement >= 1, 'การแก้ / ยกเลิกของโมดูลขึ้นในรายงาน', e);
+        r = await call('/modules?from=2020-01-01&to=2020-01-31', 'GM');
+        ok(r.status === 200 && !(r.body.edits || []).some(x => x.by === tag), 'นอกช่วงที่เลือกไม่ขึ้น', r.body.edits && r.body.edits.length);
+      } finally { await p.request().input('T', sql.NVarChar(100), tag).query('DELETE dbo.Pd_EditHist WHERE ChangedBy = @T'); }
+    }
     r = await call('/history', 'ADMIN');
     ok(r.status === 200 && (r.body.rows || []).length >= rows.length, 'ประวัติมีแถวที่เพิ่งตรวจ', r.body);
     r = await call('/sales-dashboard', 'SALE');
@@ -97,7 +116,7 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     const bankList = await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/bank?year=2026', { headers: { 'X-User': encodeURIComponent('ทดสอบเฝ้า SALES_MGR'), 'X-Roles': 'SALES_MGR' } }).then(async res => ({ status: res.status, body: await res.json() }));
     const line = (bankList.body.rows || []).find(x => x.note === 'ทดสอบเดินบัญชี');
     ok(bankList.status === 200 && line && line.amount === 100 && bankList.body.systemIn > 0, 'เดินบัญชีเทียบกับเงินเข้าในระบบ', { status: bankList.status, in: bankList.body.systemIn, line });
-    if (line) await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/bank-void', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent('ทดสอบเฝ้า SALES_MGR'), 'X-Roles': 'SALES_MGR' }, body: JSON.stringify({ id: line.id }) });
+    if (line) await fetch((process.env.BASE_URL || 'http://127.0.0.1:3000') + '/api/account/bank-void', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User': encodeURIComponent('ทดสอบเฝ้า SALES_MGR'), 'X-Roles': 'SALES_MGR' }, body: JSON.stringify({ id: line.id, reason: 'ทดสอบ' }) });
     await p.request().query(`DELETE dbo.Kpi_SalesPersonGroup WHERE SaleName = N'ทดสอบย้ายกลุ่ม'; DELETE dbo.Kpi_SalesPerson WHERE SaleName = N'ทดสอบย้ายกลุ่ม'`);
     await p.request().query(`INSERT dbo.Kpi_SalesPerson (SaleName, IsActive) VALUES (N'ทดสอบย้ายกลุ่ม', 1); INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom) VALUES (N'ทดสอบย้ายกลุ่ม', 'G1', '2000-01-01')`);
     r = await call('/sale-group', 'SALE', { sale: 'ทดสอบย้ายกลุ่ม', group: 'G2', from: '2026-12-07' });
@@ -162,7 +181,8 @@ const call = (path, roles, post) => fetch(BASE + path, { method: post ? 'POST' :
     await p.request().query(`DELETE dbo.Kpi_SnapshotHist WHERE KpiYear = 2019 AND KpiMonth = 1 AND ReopenReason = N'ทดสอบเปิดเดือน'; DELETE dbo.Kpi_Snapshot WHERE KpiYear = 2019 AND KpiMonth = 1 AND ClosedBy = N'ทดสอบเฝ้า GM'; DELETE dbo.Kpi_MonthGate WHERE KpiYear = 2019 AND KpiMonth = 1 AND (ClosedBy = N'ทดสอบเฝ้า GM' OR ReopenBy = N'ทดสอบเฝ้า GM')`);
     await p.request().query(`IF OBJECT_ID('dbo.Kpi_GroupMoveLog') IS NOT NULL DELETE dbo.Kpi_GroupMoveLog WHERE SaleName = N'ทดสอบย้ายกลุ่ม'`);
     await p.request().query(`DELETE dbo.Kpi_SalesPersonGroup WHERE SaleName = N'ทดสอบย้ายกลุ่ม'; DELETE dbo.Kpi_SalesPerson WHERE SaleName = N'ทดสอบย้ายกลุ่ม'`);
-    await p.request().query(`DELETE dbo.Ac_BankLine WHERE Note = N'ทดสอบเดินบัญชี'`);
+    await p.request().query(`DELETE dbo.Ac_EditHist WHERE Tbl = 'BANK' AND RowId IN (SELECT LineId FROM dbo.Ac_BankLine WHERE Note = N'ทดสอบเดินบัญชี');
+      DELETE dbo.Ac_BankLine WHERE Note = N'ทดสอบเดินบัญชี'`);
     await p.request().query(`DELETE dbo.Ac_KpiEntry WHERE Note = N'ทดสอบบันทึก KPI'`);
     await p.request().query(`DELETE e FROM dbo.Ac_KpiEntry e INNER JOIN dbo.Ac_KpiTopic t ON t.KpiCode = e.KpiCode WHERE t.KpiName = N'ทดสอบหัวข้อประเมิน'; DELETE dbo.Ac_KpiTopic WHERE KpiName = N'ทดสอบหัวข้อประเมิน'`);
     await p.request().query(`DELETE a FROM dbo.Ac_KpiAssign a INNER JOIN dbo.Ac_KpiPerson n ON n.PersonId = a.PersonId WHERE n.PersonName = N'ทดสอบบัญชีรายคน'; DELETE e FROM dbo.Ac_KpiEntry e INNER JOIN dbo.Ac_KpiPerson n ON n.PersonId = e.PersonId WHERE n.PersonName = N'ทดสอบบัญชีรายคน'; DELETE t FROM dbo.Ac_KpiTopic t INNER JOIN dbo.Ac_KpiPerson n ON n.PersonId = t.OwnerPersonId WHERE n.PersonName = N'ทดสอบบัญชีรายคน'; DELETE dbo.Ac_KpiPerson WHERE PersonName = N'ทดสอบบัญชีรายคน'`);

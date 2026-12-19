@@ -8,7 +8,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const fmtD = s => window.fmtDate(s);
 const fmtM = v => (+v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const DAY = 86400000;
-const ST = { RECV: "รับเครื่องแล้ว", INLAB: "กำลังสอบเทียบ", CAL: "สอบเทียบเสร็จ", CERT: "ออก Cert แล้ว", RETURNED: "ส่งคืนแล้ว", INVOICED: "ออก Invoice แล้ว", PAID: "รับชำระแล้ว (RV)" };
+const ST = { RECV: "รับเครื่องแล้ว", INLAB: "กำลังสอบเทียบ", CAL: "สอบเทียบเสร็จ", CERT: "ออก Cert แล้ว", RETURNED: "ส่งคืนแล้ว", INVOICED: "ออก Invoice แล้ว", BILLED: "วางบิลแล้ว", PAID: "รับชำระแล้ว (RV)" };
 
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -24,12 +24,11 @@ function busy(on) { busyN += on ? 1 : -1; document.body.classList.toggle("busy",
 function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; setTimeout(() => { el.style.display = "none"; }, 1800); }
 
 
-let DATA, E = [], byCal = new Map(), SLA = 14, PAY = 30, HOLDS = [], SEND_SINCE = "";
+let DATA, E = [], byCal = new Map(), SLA = 14, HOLDS = [], SEND_SINCE = "";
 function load(D) {
   DATA = D;
   SLA = D.sla || 14;
   SEND_SINCE = D.asof ? new Date(Date.parse(D.asof) - 60 * DAY).toISOString().slice(0, 10) : "";   // ใบรับรองที่ออกใน 60 วัน
-  PAY = D.payDays || 30;
   HOLDS = D.holds || [];
   const F = {};
   D.fields.forEach((f, i) => F[f] = i);
@@ -42,9 +41,12 @@ function load(D) {
     cert: s(r[F.CertNo]), certD: s(r[F.CertDate]), ret: s(r[F.Returned]), inv: s(r[F.InvoiceNo]), invD: s(r[F.InvoiceDate]),
     rv: s(r[F.TaxInvoiceNo]), rvD: s(r[F.TaxInvoiceDate]), st: s(r[F.StatusCode]), hold: s(r[F.HoldCode]), holdText: s(r[F.HoldText]),
     remark: s(r[F.Remarks]), tat: +r[F.TatDays] || 0, inLab: !!r[F.IsInLab], late: !!r[F.IsLate], waitRet: !!r[F.WaitReturn],
-    waitInv: !!r[F.WaitInvoice], waitPay: !!r[F.WaitPay], latest: !!r[F.IsLatest], certSent: s(r[F.CertSent]),
+    waitInv: !!r[F.WaitInvoice], waitPay: !!r[F.WaitPay], latest: !!r[F.IsLatest], certSent: s(r[F.CertSent]), bl: s(r[F.BillNo]), blD: s(r[F.BillDate]),
   }));
   E.forEach(e => {
+    /* วางบิลไม่ได้อยู่ในสถานะที่ซิงก์ (v_St_Status) : ออก Invoice แล้วมีใบวางบิล ยังไม่มี RV = วางบิลแล้ว */
+    if (e.st === "INVOICED" && e.bl) e.st = "BILLED";
+    e.waitBill = !!e.inv && !e.bl && !e.rv;
     e.year = (e.recv || "").slice(0, 4);
     e.search = (e.calid + " " + e.sn + " " + e.asset + " " + e.rn + " " + e.wo + " " + e.qn + " " + e.cert + " " + e.inv + " " + e.rv + " " + e.req + " " + e.cust + " " + e.cid + " " + e.desc + " " + e.model + " " + e.manuf).toUpperCase();
   });
@@ -71,7 +73,7 @@ const lv = ListView($("list"), {
   selects: [{ k: "year", label: "ปีที่รับเครื่อง" }, { k: "type", label: "ประเภทงาน" }, { k: "sale", label: "Sale" }],
   chips: { k: "st", tones: {
     RECV: ["รับเครื่องแล้ว", "info"], INLAB: ["กำลังสอบเทียบ", "indigo"], CAL: ["สอบเทียบเสร็จ", "violet"],
-    CERT: ["ออก Cert แล้ว", "teal"], RETURNED: ["ส่งคืนแล้ว", "warning"], INVOICED: ["ออก Invoice แล้ว", "teal"], PAID: ["รับชำระแล้ว", "neutral"],
+    CERT: ["ออก Cert แล้ว", "teal"], RETURNED: ["ส่งคืนแล้ว", "warning"], INVOICED: ["ออก Invoice แล้ว", "teal"], BILLED: ["วางบิลแล้ว", "amber"], PAID: ["รับชำระแล้ว", "neutral"],
   } },
   kpis: [
     { l: "อยู่ในแล็บ", f: e => e.inLab, s: () => "ยังไม่ส่งคืน", tone: "info" },
@@ -79,6 +81,7 @@ const lv = ListView($("list"), {
     { l: "พักงาน", f: e => e.inLab && !!e.hold, s: () => "รออะไหล่หรือลูกค้า", tone: "warning" },
     { l: "Cert แล้ว ยังไม่ส่งคืน", f: e => e.waitRet, tone: "violet" },
     { l: "ส่งคืนแล้ว ยังไม่ออก Invoice", f: e => e.waitInv, tone: "teal" },
+    { l: "ออก Invoice แล้ว ยังไม่วางบิล", f: e => e.waitBill, tone: "warning" },
     { l: "Invoice เกินกำหนด ยังไม่มี RV", f: e => e.waitPay, tone: "neutral" },
     { l: "Cert แล้วยังไม่บันทึกส่ง", f: e => !!e.cert && !e.certSent && e.certD >= SEND_SINCE, s: () => "ใน 60 วัน", tone: "indigo" },
   ],
@@ -98,6 +101,7 @@ const lv = ListView($("list"), {
     { k: "cert", t: "Cert" },
     { k: "ret", t: "ส่งคืน", type: "date" },
     { k: "inv", t: "Invoice" },
+    { k: "bl", t: "วางบิล", html: e => e.bl ? `${esc(e.bl)}<br><span class="note">${fmtD(e.blD)}</span>` : "", csv: e => e.bl },
   ],
   onRow: e => openE(e),
   onDraw(list) {
@@ -116,14 +120,16 @@ $("list").addEventListener("keydown", ev => {
 function steps(e) {
   const S = [
     ["RECV", "รับเครื่อง", e.recv, e.rn], ["INLAB", "เปิด WO", e.woD, e.wo], ["CAL", "สอบเทียบ", e.cal, ""], ["CERT", "ออก Cert", e.certD, e.cert],
-    ["RETURNED", "ส่งคืนลูกค้า", e.ret, ""], ["INVOICED", "ออก Invoice", e.invD, e.inv], ["PAID", "ใบกำกับ/รับเงิน", e.rvD, e.rv],
+    ["RETURNED", "ส่งคืนลูกค้า", e.ret, ""], ["INVOICED", "ออก Invoice", e.invD, e.inv],
+    /* ลูกค้าบางรายจ่ายโดยไม่วางบิล : รับเงินแล้วถือว่าผ่านขั้นนี้ */
+    ["BILLED", "วางบิล", e.blD || (e.rv ? "-" : ""), e.bl || (e.rv ? "ไม่ได้วางบิล" : "")], ["PAID", "ใบกำกับ/รับเงิน", e.rvD, e.rv],
   ];
   const cur = S.findIndex(s => !s[2]);
   return `<div class="steps">${S.map((s, k) => {
     const done = !!s[2];
     const late = !done && k === cur && e.late && k <= 3;
     return `<div class="step ${done ? "done" : ""} ${k === cur ? "cur" : ""} ${late ? "late" : ""}"><div class="dot">${done ? "✓" : k + 1}</div>
-      <div class="t">${s[1]}</div><div class="dt">${done ? fmtD(s[2]) : (k === cur ? (late ? `ค้าง ${e.tat} วัน` : "ขั้นถัดไป") : "-")}</div>
+      <div class="t">${s[1]}</div><div class="dt">${done ? (s[2] === "-" ? "-" : fmtD(s[2])) : (k === cur ? (late ? `ค้าง ${e.tat} วัน` : "ขั้นถัดไป") : "-")}</div>
       <div class="no">${esc(s[3] || "")}</div></div>`;
   }).join("")}</div>`;
 }
@@ -148,6 +154,7 @@ function openE(e) {
    </div>
    <h4>รอบที่เลือก: ${esc(e.rn)} · รับเครื่อง ${fmtD(e.recv)}${e.req ? ` · Customer Req. No. ${esc(e.req)}` : ""}</h4>
    ${steps(e)}
+   <div id="dDept"></div>
    <div class="info">
     <div><b>Turnaround (รับ → ออก Cert)</b><span class="${e.late ? "age late" : ""}">${e.tat} วัน ${e.certD ? "" : "(ยังไม่เสร็จ)"}</span> · เป้า ${SLA} วัน</div>
     <div><b>Quotation</b>${e.qn ? `${esc(e.qn)} &nbsp;<a href="${LQ(e.qn)}" target="_blank">List ↗</a> · <a href="${LC(e.qn)}" target="_blank">Calibration ↗</a>` : "-"}</div>
@@ -171,6 +178,16 @@ function openE(e) {
   $("bPrint").onclick = () => printRec(e);
   $("mBody").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openE(E[+tr.dataset.i]));
   $("dSave").onclick = () => saveHold(e);
+  loadDept(e);
+}
+/* เวลาแต่ละแผนกจาก tblTracking ของโปรแกรมเดิม : แสดงเมื่อมีบันทึก */
+async function loadDept(e) {
+  let rows;
+  try { rows = (await api(`dept?calid=${encodeURIComponent(e.calid)}&rn=${encodeURIComponent(e.rn)}`)).rows || []; } catch (_) { return; }
+  if (cur !== e || !rows.length) return;
+  const hm = h => h == null ? "-" : h < 24 ? h + " ชม." : (h / 24).toFixed(1) + " วัน";
+  $("dDept").innerHTML = `<h4>เวลาแต่ละแผนก (โปรแกรมเดิม)</h4><table class="sub"><thead><tr><th>แผนก</th><th>เข้า</th><th>ออก</th><th>ใช้เวลา</th><th>ผู้บันทึก</th><th>หมายเหตุ</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.in || "-")}</td><td>${esc(x.out || "-")}</td><td>${hm(x.hours)}</td><td>${esc(x.by)}</td><td>${esc(x.note)}</td></tr>`).join("")}</tbody></table>`;
 }
 function close() { $("modal").classList.remove("show"); cur = null; }
 

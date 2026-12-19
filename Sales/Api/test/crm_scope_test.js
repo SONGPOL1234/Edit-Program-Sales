@@ -79,6 +79,9 @@ const key = s =>String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     ok(r.status === 200 && Array.isArray(r.body.rows), 'ค่าคอมตัวแทน : บัญชีดูได้', r.status);
     r = await call('crm/activities', 'SALES_MGR');
     ok(r.status === 200 && /2027/.test(r.sunset), 'เส้นทางอ่านเพิ่ม : ผู้จัดการดูได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
+    const dep = await call('logs/deprecated', 'ADMIN');
+    const hit = (dep.body.rows || []).find(x => x.key === 'GET /api/crm/activities');
+    ok(dep.status === 200 && hit && hit.n >= 1 && hit.successor === '/crm/', 'รายงานเส้นทางเก่าที่ยังถูกเรียก', dep.body.rows);
     r = await call('crm/customers', 'SALES_MGR');
     ok(r.status === 200 && r.body.seeAll === true && r.body.rows.length === active.length && !r.sunset, 'ลูกค้า 360 : ผู้จัดการเห็นลูกค้าทั้งหมด และเส้นทางนี้ยังไม่เลิกใช้', { api: r.body.rows && r.body.rows.length, db: active.length, sunset: r.sunset });
     if (other) {
@@ -90,7 +93,7 @@ const key = s =>String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     const rc = (await p.request().input('Me', K).query(`
       SET NOCOUNT ON;
       SELECT t.RecallID, t.RecallStatus, e.CustomerID, e.SaleName,
-             Mine = CASE WHEN EXISTS (SELECT 1 FROM ${require('../modules/crm/scope').MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
+             Mine = CASE WHEN EXISTS (SELECT 1 FROM ${require('../routes/scope').MY_CUST} AS m(c) WHERE m.c = e.CustomerID)
                            OR REPLACE(REPLACE(LOWER(e.SaleName), N' ', N''), N'.', N'') = @Me THEN 1 ELSE 0 END
       FROM dbo.Rc_RecallTask t JOIN dbo.Rc_Equipment e ON e.EquipmentID = t.EquipmentID
       WHERE t.RecallStatus NOT IN ('RECEIVED', 'CANCELLED')`)).recordset;

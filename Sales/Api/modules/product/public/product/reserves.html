@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จองสต็อกจาก PO</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>จองสต็อกจาก PO</h1>
+  <span class="nav"><a href="ship.html">ส่งของตัดสต็อก</a> · <a href="today.html">งานวันนี้</a> · <a href="menu.html">เมนูสินค้า</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <p class="note">ยอดจอง = ผลรวมปริมาณในใบสินค้าที่ลูกค้าส่ง PO แล้ว ยังไม่ตัดสต็อก · กดซิงก์เมื่อยอดจองในสต็อกไม่ตรง</p>
+  <div class="inline" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+    <button class="btn primary" id="bSync">ซิงก์ยอดจอง</button>
+    <span class="lmeta" id="syncMsg"></span>
+  </div>
+  <div class="utabs" id="tabs"><button data-t="rows">รายการจองตามใบ</button><button data-t="products">สรุปตาม SKU</button></div>
+  <section id="rows"><div id="rowList"></div></section>
+  <section id="products" hidden><div id="prodList"></div></section>
+</main>
+<script src="reserves.js"></script>
+</body>
+</html>

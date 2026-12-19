@@ -7,7 +7,9 @@
    ติดตามผู้ขาย = สถานะรออะไหล่ · รับเครื่อง = สถานะรับเครื่อง
    การเปิดใบร่างยังใช้ POST /api/quotation/save ชนิด Repair
    การบันทึกสถานะใช้ POST /stage (หรือ /api/crm/repair-stage เดิม)
-   สิทธิ์ : อ่านได้ทุกคน (Sale เห็นเฉพาะลูกค้าตัวเอง)  บันทึกขั้นงาน ส่ง / รับคืนผู้รับเหมา อะไหล่ = เจ้าหน้าที่และผู้จัดการ */
+   สิทธิ์ : อ่านได้ทุกคน (Sale เห็นเฉพาะลูกค้าตัวเอง)  บันทึกขั้นงาน ส่ง / รับคืน / ยกเลิกงานผู้รับเหมา อะไหล่ = เจ้าหน้าที่ ช่าง และผู้จัดการ
+   ทุกเส้นที่บันทึกตรวจขอบเขตใบก่อน (data.assertJob) : ช่างที่ไม่มีบทบาทอื่นบันทึกได้เฉพาะงานตัวเองหรืองานที่ยังไม่มีช่าง
+   ตั้งค่างานซ่อม (POST /settings) = ผู้จัดการ */
 const { wrap } = require('../../routes/util');
 const { deprecate } = require('../../routes/deprecate');
 const { need, MANAGERS } = require('../../routes/auth');
@@ -15,6 +17,7 @@ const D = require('./data');
 const { one, stageLogs, sends, saveSend, setSend } = D;
 const snapshot = D.snapshot;
 const EDIT = need('STAFF', 'TECH', ...MANAGERS);
+const MGR = need(...MANAGERS);
 const old = deprecate('/repair/');
 
 const STEP = [
@@ -129,12 +132,20 @@ module.exports = function mount(router) {
     await setSend(req);
     res.json({ ok: true });
   }));
+  router.post('/send-cancel', EDIT, wrap(async (req, res) => {
+    await D.cancelSend(req);
+    res.json({ ok: true });
+  }));
 
   router.post('/stage', EDIT, wrap(async (req, res) => {
     await D.setStage(req);
     res.json({ ok: true });
   }));
   router.get('/settings', wrap(async (req, res) => {
+    res.json({ ok: true, limits: await D.setting() });
+  }));
+  router.post('/settings', MGR, wrap(async (req, res) => {
+    await D.saveSetting(req);
     res.json({ ok: true, limits: await D.setting() });
   }));
   router.get('/costs', wrap(async (req, res) => {

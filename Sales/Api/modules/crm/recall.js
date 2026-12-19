@@ -4,7 +4,8 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { BadRequest, bad, userOf, str, date, inTran, wrap } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK, assertMine, Forbidden } = require('./scope');
+const { scopeOf, MY_CUST, SK, assertMine, Forbidden, mine } = require('../../routes/scope');
+const { has, MANAGERS } = require('../../routes/auth');
 
 const router = express.Router();
 
@@ -145,7 +146,8 @@ router.get('/data', wrap(async (req, res) => {
     fields: ROW_FIELDS,
     rows: rows.map(x => ROW_FIELDS.map(f => (f === 'IsWeakKey' ? (x[f] ? 1 : 0) : x[f]))),
     hist: hist.map(h => [String(h.RecallID), h.D, h.ToStatus]),
-    logs: [...lg.values()],
+    logs: [...lg.values()].map(L => Object.assign(L, {
+      canEdit: has(req.user, ...MANAGERS) || [userOf(req), req.user && req.user.saleName].filter(Boolean).includes(L.by) })),
     quotes: quotes.map(Q => ({ no: Q.NewQNNo, mode: Q.SplitMode.toLowerCase(), cust: Q.EndUserName, sale: Q.SaleName || '',
       amount: Number(Q.EstAmount), created: Q.Created, keys: qk.get(Q.NewQNNo) || [] })),
     contacts: ct,
@@ -284,6 +286,50 @@ router.post('/logs', wrap(async (req, res) => {
    POST /api/recall/quotes          { ids, mode: qn|rn|item }   ออกใบเสนอราคาร่าง
    POST /api/recall/quotes/cancel   { no }                       ยกเลิกใบร่าง
    --------------------------------------------------------------------- */
+/* บันทึกติดตาม 1 ครั้ง = หลายแถว (1 แถวต่อเครื่อง) : หาแถวทั้งชุดจากแถวแรก แล้วตรวจว่าทุกเครื่องอยู่ในความดูแล */
+async function logGroup(req, id) {
+  if (!Number.isInteger(id) || id <= 0) bad('ไม่พบบันทึกติดต่อ');
+  const r = (await (await pool()).request().input('Id', sql.Int, id).query(`
+    SELECT g.LogID, g.RecallID FROM dbo.Rc_ContactLog b
+    JOIN dbo.Rc_ContactLog g ON g.CreatedAt = b.CreatedAt AND g.ContactDate = b.ContactDate AND g.Result = b.Result AND g.Channel = b.Channel
+     AND ISNULL(g.ContactBy, N'') = ISNULL(b.ContactBy, N'') AND ISNULL(g.ContactPerson, N'') = ISNULL(b.ContactPerson, N'')
+     AND ISNULL(g.Note, N'') = ISNULL(b.Note, N'') AND ISNULL(g.NextFollowUp, '19000101') = ISNULL(b.NextFollowUp, '19000101')
+    WHERE b.LogID = @Id`)).recordset;
+  if (!r.length) bad('ไม่พบบันทึกติดต่อ (อาจถูกยกเลิกไปแล้ว)');
+  await assertRecalls(req, r.map(x => x.RecallID));
+  return r.map(x => x.LogID);
+}
+const logWho = req => ({ user: userOf(req), sale: (req.user && req.user.saleName) || null, mgr: has(req.user, ...MANAGERS) ? 1 : 0 });
+
+/* POST /api/recall/logs-edit   { id, person, ch, next, note, reason }   แก้บันทึกติดตาม (ผลการคุยแก้ไม่ได้ ถ้าผิดให้บันทึกครั้งใหม่) */
+router.post('/logs-edit', wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!CHANNELS.includes(b.ch)) bad('ช่องทางไม่ถูกต้อง');
+  const ids = await logGroup(req, Number(b.id)), w = logWho(req);
+  await inTran(async tx => {
+    for (const id of ids)
+      await new sql.Request(tx).input('LogID', sql.Int, id).input('ContactPerson', sql.NVarChar(150), str(b.person, 150))
+        .input('Channel', sql.VarChar(10), b.ch).input('NextFollowUp', sql.Date, date(b.next, 'นัดครั้งถัดไป'))
+        .input('Note', sql.NVarChar(1000), str(b.note, 1000)).input('User', sql.NVarChar(100), w.user).input('Sale', sql.NVarChar(100), w.sale)
+        .input('IsMgr', sql.Bit, w.mgr).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+        .execute('dbo.sp_Rc_EditContactLog');
+  });
+  res.json({ ok: true, n: ids.length });
+}));
+
+/* POST /api/recall/logs-void   { id, reason }   ยกเลิกบันทึกที่ลงผิด (ยกเว้นผล "ยกเลิกงาน") : ย้ายไปประวัติ */
+router.post('/logs-void', wrap(async (req, res) => {
+  const b = req.body || {};
+  const ids = await logGroup(req, Number(b.id)), w = logWho(req);
+  await inTran(async tx => {
+    for (const id of ids)
+      await new sql.Request(tx).input('LogID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+        .input('User', sql.NVarChar(100), w.user).input('Sale', sql.NVarChar(100), w.sale).input('IsMgr', sql.Bit, w.mgr)
+        .execute('dbo.sp_Rc_VoidContactLog');
+  });
+  res.json({ ok: true, n: ids.length });
+}));
+
 router.post('/quotes', wrap(async (req, res) => {
   const list = ids(req.body.ids), mode = MODES[req.body.mode] || bad('รูปแบบใบเสนอราคาไม่ถูกต้อง');
   await assertRecalls(req, list);
@@ -313,6 +359,61 @@ router.get('/kpi', wrap(async (req, res) => {
   const r = await (await pool()).request().input('AsOf', sql.Date, asof).input('Lost', sql.Int, lost)
     .query('SELECT * FROM dbo.fn_Rc_KPI(ISNULL(@AsOf, CAST(GETDATE() AS DATE)), @Lost)');
   res.json(r.recordset);
+}));
+
+/* ---------------------------------------------------------------------
+   ลูกค้าขอนัดรอบสอบเทียบจากพอร์ทัล (Portal_Booking.sql)
+   GET  /api/recall/bookings?status=   Sale เห็นเฉพาะลูกค้าตัวเอง
+   POST /api/recall/booking  { id, status: CONFIRMED|DONE|CANCELLED, date, note }
+        ยืนยันแล้วงาน Recall ของเครื่องในคำขอเป็น SCHEDULED (ยกเว้นที่รับเครื่องแล้ว)
+   --------------------------------------------------------------------- */
+const BOOK_ST = ['NEW', 'CONFIRMED', 'DONE', 'CANCELLED'];
+router.get('/bookings', wrap(async (req, res) => {
+  const st = req.query.status ? String(req.query.status).toUpperCase() : null;
+  if (st && !BOOK_ST.includes(st)) bad('สถานะไม่ถูกต้อง');
+  const sc = scopeOf(req);
+  const r = await (await pool()).request().input('Me', sql.NVarChar(100), sc.seeAll ? null : sc.me).input('St', sql.VarChar(10), st).query(`
+    SET NOCOUNT ON;
+    IF OBJECT_ID('dbo.v_Cust_PortalBooking') IS NULL BEGIN SELECT TOP 0 BookingId = 0; RETURN; END
+    SELECT TOP (500) BookingId, CustomerID, CustomerName, SaleName, PreferDate = CONVERT(CHAR(10), PreferDate, 23), Mode, ContactName, Phone, Note,
+           Status, ConfirmDate = CONVERT(CHAR(10), ConfirmDate, 23), StaffNote, HandledBy, HandledAt = CONVERT(CHAR(16), HandledAt, 120),
+           CreatedAt = CONVERT(CHAR(16), CreatedAt, 120), Items, CalIDs
+    FROM dbo.v_Cust_PortalBooking
+    WHERE (@St IS NULL OR Status = @St) AND ${mine('CustomerID')}
+    ORDER BY CASE Status WHEN 'NEW' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END, BookingId DESC`);
+  const tt = v => v == null ? '' : String(v).trim();
+  res.json({ rows: r.recordset.filter(x => x.BookingId).map(x => ({
+    id: x.BookingId, cid: tt(x.CustomerID), cust: tt(x.CustomerName), sale: tt(x.SaleName), prefer: tt(x.PreferDate), mode: tt(x.Mode),
+    contact: tt(x.ContactName), phone: tt(x.Phone), note: tt(x.Note), status: tt(x.Status), confirm: tt(x.ConfirmDate) || null,
+    staffNote: tt(x.StaffNote), by: tt(x.HandledBy), at: tt(x.HandledAt), created: tt(x.CreatedAt), items: x.Items, calids: tt(x.CalIDs),
+  })) });
+}));
+
+router.post('/booking', wrap(async (req, res) => {
+  const b = req.body || {};
+  const id = Number(b.id);
+  if (!Number.isInteger(id) || id <= 0) bad('ไม่ระบุคำขอนัด');
+  const status = String(b.status || '').toUpperCase();
+  const own = (await (await pool()).request().input('Id', sql.Int, id).query('SELECT CustomerID FROM dbo.Cust_PortalBooking WHERE BookingId = @Id')).recordset[0];
+  if (!own) bad('ไม่พบคำขอนัด');
+  await assertMine(req, own.CustomerID);
+  const when = b.date ? date(b.date, 'วันนัด') : null;
+  const by = userOf(req);
+  await inTran(async tx => {
+    await new sql.Request(tx).input('BookingId', sql.Int, id).input('Status', sql.VarChar(10), status)
+      .input('ConfirmDate', sql.Date, when).input('StaffNote', sql.NVarChar(500), str(b.note, 500)).input('UserName', sql.NVarChar(100), by)
+      .execute('dbo.sp_Cust_PortalBookingSet');
+    if (status !== 'CONFIRMED') return;
+    const items = await new sql.Request(tx).input('Id', sql.Int, id).query(`
+      SELECT i.RecallID FROM dbo.Cust_PortalBookingItem i JOIN dbo.Rc_RecallTask t ON t.RecallID = i.RecallID
+      WHERE i.BookingId = @Id AND t.RecallStatus NOT IN ('RECEIVED', 'SCHEDULED', 'CANCELLED')`);
+    for (const x of items.recordset) {
+      await new sql.Request(tx).input('RecallID', sql.Int, x.RecallID).input('Action', sql.VarChar(12), 'SCHEDULED')
+        .input('Remark', sql.NVarChar(500), `ลูกค้าขอนัดจากพอร์ทัล #${id} นัดวันที่ ${when}`).input('ChangedBy', sql.NVarChar(100), by)
+        .execute('dbo.sp_Rc_UpdateTask');
+    }
+  });
+  res.json({ ok: true });
 }));
 
 router.BadRequest = BadRequest;   // เดิม server.js ใช้ตัวนี้ (คงไว้ให้โค้ดอื่นที่อ้างถึง)

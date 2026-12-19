@@ -1,13 +1,13 @@
 require('./_auth');   // เข้าระบบแทนผู้ใช้ทดสอบ (ดู test/_auth.js)
 /* ทดสอบ : กติกาใบเสนอราคา (Quotation_Guard.sql + quotation.js)
    สิทธิ์บันทึกตามบทบาท · Sale แก้ / เปิดได้เฉพาะใบของลูกค้าตัวเอง · Control By ตั้งเป็นคนอื่นไม่ได้ · เส้นทางอ่านเพิ่มเฉพาะผู้ที่เห็นทั้งหมด
-   ผู้ขออนุมัติอนุมัติเองไม่ได้ · วงเงินเครดิตตรวจตอนเพิ่มยอดและได้ PO · ทำงานก่อน PO ต้องให้ผู้จัดการกด · ปิดใบหมดอายุ
+   ผู้ขออนุมัติอนุมัติเองไม่ได้ · วงเงินเครดิตตรวจตอนเพิ่มยอดและได้ PO · ทำงานก่อน PO (ลูกค้าประจำ + เหตุผล Sale กดเองได้) · ปิดใบหมดอายุ
    ใบที่สร้างถูกลบ วงเงินคืนค่าเดิมตอนจบ  เฉพาะฐาน TestKit
    รัน : npm run test:quotation-guard     (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */
 const fs = require('fs');
 const path = require('path');
 const { sql, pool } = require('../db');
-const { MY_CUST, saleKey } = require('../modules/crm/scope');
+const { MY_CUST, saleKey } = require('../routes/scope');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const STORE = path.resolve(process.env.FILES_DIR || path.join(__dirname, '..', 'storage'));
 const TAG = 'ทดสอบกติกาใบเสนอราคา';
@@ -15,6 +15,9 @@ let pass = 0, fail = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 400)); } };
 const enc = encodeURIComponent;
 async function call(p, body, user = 'ผู้จัดการทดสอบกติกา', roles = 'GM') {
+  if (body?.no && !('version' in body) && /^\/api\/quotation\/(save|doc|cost)$/.test(p)) {
+    body = { ...body, version: (await call('/api/quotation/doc?no=' + enc(body.no), undefined, user, roles)).body.version };
+  }
   const h = { 'X-User': enc(user + ' ' + roles), 'X-Roles': roles };
   const r = await fetch(BASE + p, body === undefined ? { headers: h } :
     { method: 'POST', headers: Object.assign(h, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
@@ -91,13 +94,13 @@ async function upload(no, user, roles) {
       ok(r.status === 403, 'Sale เปิดข้อมูลลูกค้าคนอื่นสำหรับใบเสนอราคาไม่ได้', r.status);
     }
 
-    console.log('4 ทำงานก่อน PO ต้องให้ผู้จัดการกด');
+    console.log('4 Sale รับงานก่อน PO ได้เมื่อมีเหตุผล');
     if (qMine) {
+      r = await SALE('/api/quotation/status', { no: qMine, st: 'JOB', rn: 'RN-GUARD' });
+      ok(r.status === 400 && /เหตุผล/.test(r.body.error || ''), 'Sale ไม่ใส่เหตุผลไม่ได้', r.body);
       r = await SALE('/api/quotation/status', { no: qMine, st: 'JOB', rn: 'RN-GUARD', advanceReason: TAG, advanceBy: 'ผู้จัดการ' });
-      ok(r.status === 400 && /ผู้จัดการ/.test(r.body.error || ''), 'Sale พิมพ์ชื่อผู้อนุมัติเองไม่ได้', r.body);
-      r = await call('/api/quotation/status', { no: qMine, st: 'JOB', rn: 'RN-GUARD', advanceReason: TAG });
       const h = (await p.request().input('N', sql.NVarChar(30), qMine).query("SELECT TOP 1 Note FROM dbo.Qt_StatusHist WHERE QNNo = @N AND Note LIKE N'ทำงานก่อน PO%' ORDER BY HistID DESC")).recordset[0];
-      ok(r.status === 200 && h && h.Note.includes('ผู้จัดการทดสอบกติกา'), 'ผู้จัดการกดได้ ผู้อนุมัติ = ผู้กด', { r: r.body, h });
+      ok(r.status === 200 && h && h.Note.includes('บันทึกโดย Sale ทดสอบกติกา') && !h.Note.includes('อนุมัติโดย'), 'Sale กดเองได้ ชื่อในประวัติ = ผู้กด ไม่รับชื่อที่พิมพ์เอง', { r: r.body, h });
     }
 
     console.log('5 ผู้ขออนุมัติอนุมัติเองไม่ได้');

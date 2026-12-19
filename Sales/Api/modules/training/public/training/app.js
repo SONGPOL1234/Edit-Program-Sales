@@ -41,7 +41,8 @@ const P = {
 const dPay = ListView.dialog("dlgPay");
 const dCourse = ListView.dialog("dlgCourse"), dTrainer = ListView.dialog("dlgTrainer"), dClass = ListView.dialog("dlgClass");
 const dView = ListView.dialog("dlgView"), dEval = ListView.dialog("dlgEval"), dReg = ListView.dialog("dlgReg");
-const dHist = ListView.dialog("dlgHist"), dLead = ListView.dialog("dlgLead");
+const dHist = ListView.dialog("dlgHist"), dLead = ListView.dialog("dlgLead"), dRegEdit = ListView.dialog("dlgRegEdit");
+const DISC = { P: ["รออนุมัติส่วนลด", "warning"], A: ["ลดราคาแล้ว", "success"], R: ["ไม่อนุมัติส่วนลด", "danger"], X: ["ถอนคำขอส่วนลด", "neutral"] };
 /* แท็บที่ไม่มีสิทธิ์ เอาออกก่อนเริ่มแท็บ (เปิดจากลิงก์ #cost ก็กลับไปภาพรวม) */
 if (!P.cost) document.querySelector('#tabs [data-t="cost"]').remove();
 if (!P.target) document.querySelector('#tabs [data-t="goal"]').remove();
@@ -390,10 +391,10 @@ function openClass(c) {
     </div>` : `<p>รายได้ ${money(c.revenue)} · ผู้เข้า ${c.pax}/${c.seats} คน</p>`}
     <h3>ผู้เข้าอบรม</h3>
     <table class="grid"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>บริษัท</th><th>การเข้า</th><th>คะแนน</th><th>ใบประกาศ</th><th></th></tr></thead><tbody>${rows.map(a => `<tr data-id="${a.id}" data-name="${esc(a.name)}" data-cust="${esc(a.cust || "")}"><td>${esc(a.name)}</td><td><input data-pos value="${esc(a.position || "")}"></td><td>${esc(a.cust || a.cid || "")}</td><td><select data-att><option value=""${a.attended == null ? " selected" : ""}>ยังไม่บันทึก</option><option value="1"${a.attended === true ? " selected" : ""}>มา</option><option value="0"${a.attended === false ? " selected" : ""}>ขาด</option></select></td><td><input data-score type="number" min="0" max="100" step="0.1" value="${a.score ?? ""}" style="width:80px"></td><td>${a.cert ? `<span class="badge t-success">${esc(a.cert)}</span>` : ""}</td><td>${P.edit ? `<button class="btn sm" type="button" data-ev="${a.id}">ประเมิน</button> <button class="btn sm" type="button" data-rename="${a.id}">เปลี่ยนชื่อ</button> <button class="btn sm" type="button" data-move="${a.id}">ย้ายรุ่น</button> <button class="btn sm danger" type="button" data-drop="${a.id}">ถอนตัว</button>${a.cert ? ` <button class="btn sm danger" type="button" data-void="${a.id}">ยกเลิกใบประกาศ</button> <button class="btn sm" type="button" data-mail="${a.id}">ส่งอีเมล</button>` : ""}` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีผู้สมัคร</td></tr>`}</tbody></table>
-    <p class="note">เกณฑ์ผ่าน: เข้าอบรมอย่างน้อย ${D.settings.attend || 80}% ของจำนวนวัน และคะแนนตั้งแต่ ${D.settings.pass} ขึ้นไป ออกใบประกาศได้เมื่ออบรมจบและเช็คชื่อครบ ปิดรุ่นแล้วต้องยกเลิกใบประกาศก่อนแก้คะแนน ถอนตัวก่อน ${D.settings.cancelDays || 7} วันได้เงินคืนเต็ม</p>
+    <p class="note">เกณฑ์ผ่าน: เข้าอบรมอย่างน้อย ${D.settings.attend || 80}% ของจำนวนวัน และคะแนนตั้งแต่ ${D.settings.pass} ขึ้นไป ออกใบประกาศได้เมื่ออบรมจบและเช็คชื่อครบ รุ่นที่จบแล้วแก้ผลหรือชื่อได้เฉพาะคนที่ยกเลิกใบประกาศ แล้วกดออกใบประกาศใหม่ ใบที่วางบิลแล้วยอดล็อก ต้องล้างการวางบิลก่อนย้ายรุ่น ถอนตัว หรือขอส่วนลด ถอนตัวก่อน ${D.settings.cancelDays || 7} วันได้เงินคืนเต็ม</p>
     ${c.days > 1 ? `<h3>เข้าเรียนรายวัน</h3><div id="dayBox" class="note">กำลังโหลด…</div>` : ""}
     <h3>การชำระเงิน</h3>
-    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th>ใบแจ้งหนี้</th><th>ใบเสร็จ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.invoice ? esc(g.invoice) + " · " + esc(ListView.date(g.invDate)) : ""}</td><td>${g.paidDate ? esc(g.receipt || "-") + " · " + esc(ListView.date(g.paidDate)) : ""}</td><td>${payBtn(g)} ${P.reg && g.pay !== "PAID" ? `<button class="btn sm" type="button" data-disc="${g.id}">ขอส่วนลด</button>` : ""} ${P.target && g.discount === "P" ? `<button class="btn sm" type="button" data-okdisc="${g.id}">อนุมัติ ${money(g.ask)}</button>` : ""}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
+    <table class="grid"><thead><tr><th>ลูกค้า</th><th class="r">คน</th><th class="r">ยอด</th><th>สถานะ</th><th>ใบแจ้งหนี้</th><th>ใบเสร็จ</th><th></th></tr></thead><tbody>${pays.map(g => `<tr><td><span class="cid">${esc(g.cid)}</span> ${esc(g.cust || "")}</td><td class="r">${g.pax}</td><td class="r">${money(g.amount)}</td><td>${badge(PAY, g.pay)}</td><td>${g.invoice ? esc(g.invoice) + " · " + esc(ListView.date(g.invDate)) : ""}</td><td>${g.paidDate ? esc(g.receipt || "-") + " · " + esc(ListView.date(g.paidDate)) : ""}</td><td>${regBtns(g)}</td></tr>`).join("") || `<tr><td class="note" colspan="7">ยังไม่มีการลงทะเบียน</td></tr>`}</tbody></table>`;
   $("cvBody").querySelectorAll(P.edit ? "x" : "input, select").forEach(x => { x.disabled = true; });
   dView.err("");
   dView.open();
@@ -600,6 +601,49 @@ async function reload() {
 }
 async function run(dlg, fn) { try { await fn(); if (dlg) dlg.close(); await reload(); } catch (e) { if (dlg) dlg.err(e.message); else alert(e.message); } }
 /* วางบิล / รับเงิน : วางบิลต้องมีเลขและวันที่ใบแจ้งหนี้ (ใบนี้จะเข้าลูกหนี้ของบัญชีและนับเครดิตเทอม) รับเงินต้องมีวันรับเงิน */
+/* ปุ่มของใบลงทะเบียน : ยอดล็อกเมื่อวางบิลแล้ว (ส่วนลด เพิ่มคน ยกเลิกใบ ทำได้เฉพาะใบที่ยังไม่วางบิลของรุ่นที่ยังเปิด) */
+function regBtns(g) {
+  const open = g.pay === "DUE" && g.classSt === "OPEN";
+  const b = (k, t, cls = "") => `<button class="btn sm${cls}" type="button" data-${k}="${g.id}">${esc(t)}</button>`;
+  return [payBtn(g),
+    g.discount ? badge(DISC, g.discount) : "",
+    P.reg && open && g.discount !== "P" ? b("disc", "ขอส่วนลด") : "",
+    P.target && g.discount === "P" ? b("okdisc", "อนุมัติ " + money(g.ask)) : "",
+    P.reg && g.discount === "P" ? b("nodisc", P.target ? "ไม่อนุมัติ" : "ถอนคำขอ", " danger") : "",
+    P.reg && open ? b("regadd", "เพิ่มคน") : "",
+    P.edit && g.classSt !== "CANCEL" ? b("regedit", "แก้ใบ") : "",
+    P.edit && open && g.pax ? b("regcancel", "ยกเลิกใบ", " danger") : "",
+  ].filter(Boolean).join(" ");
+}
+async function openRegEdit(id) {
+  const g = D.regs.find(x => x.id === id);
+  if (!g) return;
+  if ($("reRefer").options.length < 2) {
+    const boot = await api("data?part=boot");
+    $("reRefer").innerHTML = `<option value="">ไม่ระบุ</option>` + (boot.sales || []).map(n => `<option>${esc(n)}</option>`).join("");
+  }
+  $("reId").value = id;
+  $("reInfo").innerHTML = `รุ่น ${esc(g.classNo)} · ${g.pax} คน · ยอด <b>${money(g.amount)}</b> บาท · ${badge(PAY, g.pay)}`;
+  $("reCust").value = g.cid || "";
+  $("reCust").disabled = g.pay !== "DUE";
+  $("reSource").value = g.source || "TEAM";
+  if (g.refer && ![...$("reRefer").options].some(o => o.value === g.refer)) $("reRefer").insertAdjacentHTML("beforeend", `<option>${esc(g.refer)}</option>`);
+  $("reRefer").value = g.refer || "";
+  $("reWhy").value = "";
+  dRegEdit.err("");
+  dRegEdit.open();
+}
+$("bRegEdit").onclick = async () => {
+  const no = viewNo;
+  const g = D.regs.find(x => x.id === +$("reId").value) || {};
+  try {
+    await api("reg-edit", { id: +$("reId").value, customer: $("reCust").disabled ? "" : $("reCust").value.trim(), source: $("reSource").value,
+      ...($("reRefer").value !== (g.refer || "") ? { refer: $("reRefer").value } : {}), reason: $("reWhy").value });
+    dRegEdit.close();
+    await reload();
+    const c = D.classes.find(x => x.no === no); if (c) openClass(c);
+  } catch (e) { dRegEdit.err(e.message); }
+};
 function openPay(id) {
   const g = D.regs.find(x => x.id === id) || D.unpaid.find(x => x.id === id);
   if (!g) return;
@@ -611,6 +655,8 @@ function openPay(id) {
   $("pyPaid").value = g.paidDate || (g.pay === "INV" ? today : "");
   $("pyRec").value = g.receipt || "";
   $("pyVat").value = g.vat || 0; $("pyWht").value = g.wht || 0; $("pyGot").value = 0; $("pyCert").value = "";
+  $("pyId").dataset.was = g.pay || "DUE";
+  $("pyWhy").value = "";
   syncPay();
   dPay.err("");
   dPay.open();
@@ -619,6 +665,8 @@ function syncPay() {
   const st = $("pySt").value;
   $("pyInv").disabled = $("pyInvDate").disabled = st === "";
   $("pyPaid").disabled = $("pyRec").disabled = st !== "PAID";
+  const was = $("pyId").dataset.was;
+  $("pyWhyBox").hidden = !((was === "PAID" && st !== "PAID") || (was === "INV" && st === ""));
 }
 $("pySt").onchange = syncPay;
 $("bPay").onclick = async () => {
@@ -627,7 +675,8 @@ $("bPay").onclick = async () => {
     const st = $("pySt").value;
     await api("pay", { id: +$("pyId").value, status: st, invoice: $("pyInv").value, invoiceDate: $("pyInvDate").value,
       paidDate: st === "PAID" || +$("pyGot").value > 0 ? $("pyPaid").value : "", receipt: st === "PAID" || +$("pyGot").value > 0 ? $("pyRec").value : "",
-      vat: +$("pyVat").value || 0, wht: +$("pyWht").value || 0, received: +$("pyGot").value || 0, cert: $("pyCert").value });
+      vat: +$("pyVat").value || 0, wht: +$("pyWht").value || 0, received: +$("pyGot").value || 0, cert: $("pyCert").value,
+      reason: $("pyWhyBox").hidden ? "" : $("pyWhy").value });
     dPay.close();
     await reload();
     if (open) { const c = D.classes.find(x => x.no === no); if (c) openClass(c); }
@@ -682,9 +731,13 @@ $("bSaveClass").onclick = async () => {
       id: +tr.dataset.id, attended: tr.querySelector("[data-att]").value, score: tr.querySelector("[data-score]").value, position: tr.querySelector("[data-pos]").value,
     }));
     if (rows.length) await api("results", { classNo: no, rows });
-    await api("class-cost", {
-      classNo: no, trainer: +$("zTrainer").value || 0, venue: +$("zVenue").value || 0, food: +$("zFood").value || 0, doc: +$("zDoc").value || 0, other: +$("zOther").value || 0,
-    });
+    const c0 = currentClass() || {};
+    const z = id => $(id) ? +$(id).value || 0 : 0;
+    const cost = { trainer: z("zTrainer"), venue: z("zVenue"), food: z("zFood"), doc: z("zDoc"), other: z("zOther") };
+    const changed = !!$("zTrainer") && (cost.trainer !== c0.costTrainer || cost.venue !== c0.costVenue || cost.food !== c0.costFood || cost.doc !== c0.costDoc || cost.other !== c0.costOther);
+    let reason = "";
+    if (changed && c0.st !== "OPEN") { reason = prompt("รุ่นนี้" + (c0.st === "DONE" ? "จบ" : "ยกเลิก") + "แล้ว เหตุผลที่แก้ต้นทุน"); if (!reason) return; }
+    if (changed) await api("class-cost", { classNo: no, ...cost, reason });
     await reload();
     const c = D.classes.find(x => x.no === no);
     if (c) openClass(c);
@@ -713,6 +766,24 @@ $("bCerts").onclick = () => {
   printDoc("ใบประกาศ " + viewNo, list.map(certHtml).join(""), true);
 };
 $("cvBody").addEventListener("click", async e => {
+  const rg = e.target.closest("[data-nodisc],[data-regadd],[data-regedit],[data-regcancel]");
+  if (rg) {
+    try {
+      if (rg.dataset.regedit) { await openRegEdit(+rg.dataset.regedit); return; }
+      if (rg.dataset.nodisc) { const reason = prompt(P.target ? "เหตุผลที่ไม่อนุมัติส่วนลด" : "เหตุผลที่ถอนคำขอส่วนลด"); if (!reason) return; await api("discount-reject", { id: +rg.dataset.nodisc, reason }); }
+      else if (rg.dataset.regadd) {
+        const names = (prompt("ชื่อผู้เข้าที่เพิ่ม (หลายคนคั่นด้วย ,)") || "").split(",").map(name => ({ name: name.trim() })).filter(x => x.name);
+        if (!names.length) return;
+        await api("reg-add", { id: +rg.dataset.regadd, names });
+      } else {
+        const reason = prompt("เหตุผลที่ยกเลิกทั้งใบ (ถอนก่อนเริ่ม " + (D.settings.cancelDays || 7) + " วันไม่คิดเงิน)");
+        if (!reason) return;
+        await api("reg-cancel", { id: +rg.dataset.regcancel, reason });
+      }
+      await reload(); const c = D.classes.find(x => x.no === viewNo); if (c) openClass(c);
+    } catch (err) { dView.err(err.message); }
+    return;
+  }
   const disc = e.target.closest("[data-disc],[data-okdisc]");
   if (disc) {
     try {

@@ -1,9 +1,9 @@
 /* จัดซื้อของระบบขาย : ผู้ขาย รายการที่ควรสั่ง ใบสั่งซื้อ (ร่าง → อนุมัติ → ส่ง → รับ) เจ้าหนี้ ผลงานผู้ขาย ความต้องการจากใบเสนอราคา
    ตาราง / view / procedure ดู Database/Procurement_Workflow.sql */
 const { sql, pool } = require('../../db');
-const { bad, userOf, str, num, date } = require('../../routes/util');
+const { bad, userOf, str, num, date, inTran } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
-const { scopeOf, saleKey } = require('../crm/scope');
+const { scopeOf, saleKey } = require('../../routes/scope');
 
 const t = v => v == null ? null : String(v).trim() || null;
 const n = v => v == null ? 0 : Number(v);
@@ -97,13 +97,13 @@ async function snapshot() {
 async function stock() {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    SELECT p.Sku, p.ProductName, p.Unit, p.OnHand, p.Reserved, p.Available, p.AvgCost, p.SupplierCode
+    SELECT p.ProductId, p.Sku, p.ProductName, p.Unit, p.OnHand, p.Reserved, p.Available, p.AvgCost, p.SupplierCode
     FROM dbo.Pd_Product p
     WHERE p.Active = 1
     ORDER BY p.Sku;
   `);
   return q.recordset.map(p => ({
-    sku: p.Sku, name: p.ProductName, unit: p.Unit, supplier: t(p.SupplierCode),
+    id: p.ProductId, sku: p.Sku, name: p.ProductName, unit: p.Unit, supplier: t(p.SupplierCode),
     onHand: n(p.OnHand), reserved: n(p.Reserved), available: n(p.Available), cost: n(p.AvgCost),
   }));
 }
@@ -165,7 +165,7 @@ async function payables() {
     kind: t(r.Kind) || 'GOODS',
     date: d(r.ReceiptDate), doc: t(r.DocNo), invoice: t(r.SupInvoiceNo), amount: r2(r.Amount), importCost: r2(r.ImportCost),
     due: d(r.DueDate), paid: d(r.PaidDate), ref: t(r.PayRef), paidBy: t(r.PaidBy),
-    isPaid: !!r.IsPaid, over: !!r.IsOver, daysOver: n(r.DaysOver),
+    isPaid: !!r.IsPaid, over: !!r.IsOver, daysOver: n(r.DaysOver), paidAmt: r2(r.PaidAmt),
   }));
 }
 
@@ -354,13 +354,20 @@ async function today(req) {
   };
 }
 
-async function saveSupplier(req) {
+/* mode : new = สร้าง (รหัสซ้ำไม่ทับ)  edit = แก้ของเดิม  auto = เส้นทางเดิม /api/product/supplier (มีอยู่แล้ว = แก้)
+   ปิดใช้งานผู้ขายที่มีใบสั่งค้างต้องส่ง force */
+async function saveSupplier(req, mode) {
   const b = req.body || {};
   const code = str(b.code, 10);
   const name = str(b.name, 200);
   if (!code || !name) bad('ต้องมีรหัสและชื่อผู้ขาย');
   const email = str(b.email, 150);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) bad('อีเมลผู้ขายไม่ถูกต้อง');
+  let isNew = mode === 'new' ? 1 : 0;
+  if (mode === 'auto') {
+    const x = await (await pool()).request().input('C', sql.VarChar(10), code).query('SET NOCOUNT ON; SELECT 1 AS X FROM dbo.Pd_Supplier WHERE SupplierCode = @C');
+    isNew = x.recordset.length ? 0 : 1;
+  }
   await (await pool()).request()
     .input('SupplierCode', sql.VarChar(10), code)
     .input('SupplierName', sql.NVarChar(200), name)
@@ -373,6 +380,10 @@ async function saveSupplier(req) {
     .input('PaymentDays', sql.SmallInt, num(b.payDays, 'เครดิต (วัน)', 0, 365))
     .input('Address', sql.NVarChar(400), str(b.address, 400))
     .input('Active', sql.Bit, b.active === false || b.active === 0 || b.active === '0' ? 0 : 1)
+    .input('IsNew', sql.Bit, isNew)
+    .input('Force', sql.Bit, b.force ? 1 : 0)
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
     .execute('dbo.sp_Pd_SaveSupplier');
   return code;
 }
@@ -457,16 +468,15 @@ async function cancelPo(req) {
     .execute('dbo.sp_Pd_CancelPO');
 }
 
-async function receivePo(req) {
-  const b = req.body || {};
-  const no = str(b.no, 20);
+/* พารามิเตอร์ของ sp_Pd_ReceivePO จาก body (ใช้ทั้งรับของและแก้ใบรับ) */
+function receiveRequest(rq, req, b, no) {
   const lines = Array.isArray(b.lines) ? b.lines.map(l => ({
     line: num(l.line, 'บรรทัด', 1), qty: num(l.qty, 'จำนวน', 0), cost: num(l.cost, 'ต้นทุน', 0),
     duty: num(l.duty, 'ภาษีนำเข้า', 0, 100) || 0,
   })).filter(l => l.line && l.qty) : [];
   if (!no || !lines.length) bad('ต้องมีเลขใบสั่งและจำนวนที่รับ');
   const accept = b.acceptVar && has(req.user, 'SALES_MGR', 'GM', 'MD') ? 1 : 0;
-  const r = await (await pool()).request()
+  return rq
     .input('VendorPONo', sql.VarChar(20), no)
     .input('Lines', sql.NVarChar(sql.MAX), JSON.stringify(lines))
     .input('DocNo', sql.VarChar(30), str(b.doc, 30))
@@ -484,19 +494,52 @@ async function receivePo(req) {
     .input('FreightPayee', sql.NVarChar(200), str(b.freightPayee, 200))
     .input('DutyPayee', sql.NVarChar(200), str(b.dutyPayee, 200))
     .input('ClearPayee', sql.NVarChar(200), str(b.clearPayee, 200))
-    .output('ReceiptId', sql.Int)
-    .execute('dbo.sp_Pd_ReceivePO');
+    .output('ReceiptId', sql.Int);
+}
+
+async function receivePo(req) {
+  const b = req.body || {};
+  const r = await receiveRequest((await pool()).request(), req, b, str(b.no, 20)).execute('dbo.sp_Pd_ReceivePO');
   const row = (r.recordset && r.recordset[0]) || {};
   return { id: r.output.ReceiptId || row.ReceiptId, hold: !!row.Hold };
 }
 
+/* แก้วันที่ อัตราแลกเปลี่ยน จำนวน หรือราคาของใบรับ = ยกเลิกใบเดิมแล้วรับใหม่ในธุรกรรมเดียว (พลาดขั้นไหน ใบเดิมยังอยู่)
+   body { id, reason, ...เหมือนรับของ (lines doc date fx freight ...) } · กติกาเดียวกับยกเลิก + รับ (จ่ายแล้ว / เดือนปิด ทำไม่ได้)
+   ใบใหม่เก็บเลขใบเดิมใน Pd_EditHist (Action REDO) */
+async function redoReceipt(req) {
+  const b = req.body || {};
+  const id = num(b.id, 'ใบรับของ', 1);
+  if (!id) bad('ต้องระบุใบรับของ');
+  const why = str(b.reason, 300) || bad('แก้ใบรับต้องใส่เหตุผล');
+  let out;
+  await inTran(async tx => {
+    const old = (await new sql.Request(tx).input('Id', sql.Int, id)
+      .query('SELECT VendorPONo, Status FROM dbo.Pd_PoReceipt WITH (UPDLOCK, HOLDLOCK) WHERE ReceiptId = @Id')).recordset[0];
+    if (!old) bad('ไม่พบใบรับของ');
+    await new sql.Request(tx).input('ReceiptId', sql.Int, id).input('User', sql.NVarChar(50), user50(req))
+      .input('Reason', sql.NVarChar(300), 'แก้ใบรับ : ' + why).execute('dbo.sp_Pd_VoidReceipt');
+    const r = await receiveRequest(new sql.Request(tx), req, b, String(old.VendorPONo).trim()).execute('dbo.sp_Pd_ReceivePO');
+    const row = (r.recordset && r.recordset[0]) || {};
+    out = { id: r.output.ReceiptId || row.ReceiptId, hold: !!row.Hold, from: id };
+    await new sql.Request(tx).input('Row', sql.NVarChar(30), String(out.id)).input('Old', sql.NVarChar(sql.MAX), JSON.stringify({ from: id }))
+      .input('Why', sql.NVarChar(300), why).input('By', sql.NVarChar(100), user50(req))
+      .query(`INSERT dbo.Pd_EditHist (Tbl, RowId, Action, OldJson, Reason, ChangedBy) VALUES ('RECEIPT', @Row, 'REDO', @Old, @Why, @By)`);
+  });
+  return out;
+}
+
 async function payReceipt(req) {
   const b = req.body || {};
-  const ids = Array.isArray(b.ids) && b.ids.length ? b.ids.map(x => num(x, 'ใบรับของ', 1)).filter(x => x) : [num(b.id, 'ใบรับของ', 1)];
+  /* id ติดลบ = ค่าขนส่ง / อากร / พิธีการ (ChargeId ใน v_Pd_Payable) */
+  const idOf = x => { const v = num(x, 'ใบรับของ'); if (v != null && (!Number.isInteger(v) || v === 0)) bad('ใบรับของ ไม่ถูกต้อง'); return v; };
+  const ids = Array.isArray(b.ids) && b.ids.length ? b.ids.map(idOf).filter(x => x) : [idOf(b.id)];
   if (!ids.length || ids[0] == null) bad('ต้องระบุใบรับของ');
   const batch = ids.length > 1 ? require('crypto').randomUUID() : null;
-  for (const id of ids) {
-    await (await pool()).request()
+  const isVoid = b.void === true || b.void === 1 || b.void === '1';
+  if (isVoid && !str(b.reason, 300)) bad('ยกเลิกการจ่ายต้องใส่เหตุผล');
+  await inTran(async tx => { for (const id of ids) {
+    await new sql.Request(tx)
       .input('ReceiptId', sql.Int, id)
       .input('SupInvoiceNo', sql.VarChar(30), str(b.invoice, 30))
       .input('DueDate', sql.Date, date(b.due, 'วันครบกำหนด'))
@@ -507,8 +550,9 @@ async function payReceipt(req) {
       .input('InvoiceAmt', sql.Decimal(14, 2), num(b.amount, 'ยอดตามใบแจ้งหนี้', 0))
       .input('PayAmt', sql.Decimal(14, 2), num(b.pay, 'ยอดที่จ่าย', 0))
       .input('PayBatch', sql.VarChar(40), batch)
+      .input('Void', sql.Bit, isVoid ? 1 : 0)
       .execute('dbo.sp_Pd_PayReceipt');
-  }
+  } });
 }
 
 async function postHold(req) {
@@ -604,17 +648,31 @@ async function takePr(req) {
   return (r.recordset[0] || {}).VendorPONo || null;
 }
 
+/* เปิดใบสั่งจากลูกค้าที่รอของ : สร้างใบและผูกเลขใบเสนอราคาในธุรกรรมเดียว */
 async function orderDemand(req) {
   const b = req.body || {};
-  const no = await createPo({ ...req, body: { supplier: str(b.supplier, 10), lines: [{ id: b.id, qty: b.qty, cost: b.cost }] } });
+  const code = str(b.supplier, 10);
+  if (!code) bad('ต้องระบุผู้ขาย');
+  const lines = lineList([{ id: b.id, qty: b.qty, cost: b.cost }], false);
+  if (!lines.length) bad('ต้องระบุสินค้าและจำนวน');
   const qn = str(b.qn, 30);
-  if (qn) {
-    await (await pool()).request()
-      .input('No', sql.VarChar(20), no)
-      .input('Q', sql.NVarChar(30), qn)
-      .query('SET NOCOUNT ON; UPDATE dbo.Pd_PurchaseOrder SET QNNo = @Q WHERE VendorPONo = @No');
-  }
-  return no;
+  return inTran(async tx => {
+    const r = await new sql.Request(tx)
+      .input('SupplierCode', sql.VarChar(10), code)
+      .input('User', sql.NVarChar(50), user50(req))
+      .input('Lines', sql.NVarChar(sql.MAX), JSON.stringify(lines))
+      .output('VendorPONo', sql.VarChar(20))
+      .execute('dbo.sp_Pd_CreatePOFromSuggest');
+    const no = r.output.VendorPONo;
+    if (!no) bad('สินค้านี้ไม่ได้ผูกกับผู้ขายรายนี้');
+    if (qn) {
+      await new sql.Request(tx)
+        .input('No', sql.VarChar(20), no)
+        .input('Q', sql.NVarChar(30), qn)
+        .query('SET NOCOUNT ON; UPDATE dbo.Pd_PurchaseOrder SET QNNo = @Q WHERE VendorPONo = @No');
+    }
+    return no;
+  });
 }
 
 async function saveSetting(req) {
@@ -622,13 +680,137 @@ async function saveSetting(req) {
   await (await pool()).request()
     .input('Approve1Amt', sql.Decimal(14, 2), num(b.approve1, 'วงเงินขั้น 1', 0))
     .input('Approve2Amt', sql.Decimal(14, 2), num(b.approve2, 'วงเงินขั้น 2', 0))
+    .input('CostVarPct', sql.Decimal(6, 2), num(b.costVar, '% ราคาต่าง', 0, 100))
+    .input('RfqMinAmt', sql.Decimal(14, 2), num(b.rfqMin, 'วงเงินขอราคา 3 ราย', 0))
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
     .input('User', sql.NVarChar(50), user50(req))
     .execute('dbo.sp_Pd_SavePurchaseSetting');
+}
+
+/* ---------- แก้ / ถอย / ลบ (Procurement_Edit.sql) ---------- */
+const reasonOf = (b, msg) => str((b || {}).reason, 300) || bad(msg);
+
+async function recallPo(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('VendorPONo', sql.VarChar(20), poNo(b))
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('Reason', sql.NVarChar(300), reasonOf(b, 'ถอนคำขออนุมัติต้องใส่เหตุผล'))
+    .input('CanAll', sql.Bit, has(req.user, ...MANAGERS) ? 1 : 0)
+    .execute('dbo.sp_Pd_RecallPO');
+}
+
+async function reopenPo(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('VendorPONo', sql.VarChar(20), poNo(b))
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('Reason', sql.NVarChar(300), reasonOf(b, 'ถอยใบสั่งกลับเป็นร่างต้องใส่เหตุผล'))
+    .execute('dbo.sp_Pd_ReopenPO');
+}
+
+async function deletePo(req) {
+  const b = req.body || {};
+  await (await pool()).request()
+    .input('VendorPONo', sql.VarChar(20), poNo(b))
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .execute('dbo.sp_Pd_DeleteDraftPO');
+}
+
+async function deleteExpense(req) {
+  const b = req.body || {};
+  const line = num(b.line, 'บรรทัด', 1, 32767);
+  if (!line) bad('ต้องระบุบรรทัด');
+  await (await pool()).request()
+    .input('VendorPONo', sql.VarChar(20), poNo(b))
+    .input('LineNo', sql.SmallInt, line)
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_DeleteExpenseLine');
+}
+
+async function editReceipt(req) {
+  const b = req.body || {};
+  const id = num(b.id, 'ใบรับของ', 1);
+  if (!id) bad('ต้องระบุใบรับของ');
+  await (await pool()).request()
+    .input('ReceiptId', sql.Int, id)
+    .input('DocNo', sql.VarChar(30), str(b.doc, 30))
+    .input('SupInvoiceNo', sql.VarChar(30), str(b.invoice, 30))
+    .input('DueDate', sql.Date, date(b.due, 'วันครบกำหนด'))
+    .input('VatAmt', sql.Decimal(14, 2), num(b.vat, 'ภาษีมูลค่าเพิ่ม', 0) || 0)
+    .input('WhtAmt', sql.Decimal(14, 2), num(b.wht, 'หัก ณ ที่จ่าย', 0) || 0)
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
+    .input('User', sql.NVarChar(50), user50(req))
+    .execute('dbo.sp_Pd_EditReceipt');
+}
+
+async function deletePrice(req) {
+  const b = req.body || {};
+  const id = num(b.id, 'สินค้า', 1);
+  const sup = str(b.supplier, 10);
+  if (!id || !sup) bad('ต้องระบุสินค้าและผู้ขาย');
+  await (await pool()).request()
+    .input('ProductId', sql.Int, id)
+    .input('SupplierCode', sql.VarChar(10), sup)
+    .input('User', sql.NVarChar(50), user50(req))
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
+    .execute('dbo.sp_Pd_DeleteSupplierPrice');
+}
+
+/* ใบรับของของใบสั่งหนึ่งใบ (รวมที่รออนุมัติราคาและที่ยกเลิก) พร้อมบรรทัด คืนผู้ขาย และยอดจ่าย */
+async function receiptsOf(no) {
+  const q = await (await pool()).request().input('No', sql.VarChar(20), no).query(`
+    SET NOCOUNT ON;
+    SELECT r.ReceiptId, D = CONVERT(CHAR(10), r.ReceiptDate, 23), r.DocNo, r.SupInvoiceNo, Due = CONVERT(CHAR(10), r.DueDate, 23),
+           Paid = CONVERT(CHAR(10), r.PaidDate, 23), r.Status, r.GoodsThb, r.VatAmt, r.WhtAmt, r.PaidAmt, r.LandedThb, r.CreatedBy,
+           r.FxRate, r.Freight, r.Insurance, r.Clearance, r.OtherCost,
+           Credit = ISNULL((SELECT SUM(c.Amount) FROM dbo.Pd_PoCredit c WHERE c.ReceiptId = r.ReceiptId), 0),
+           ChargePaid = (SELECT COUNT(*) FROM dbo.Pd_PoCharge c WHERE c.ReceiptId = r.ReceiptId AND c.PaidDate IS NOT NULL)
+    FROM dbo.Pd_PoReceipt r WHERE r.VendorPONo = @No ORDER BY r.ReceiptId;
+    SELECT rl.ReceiptId, rl.[LineNo], rl.Qty, rl.Cost, p.Sku, p.ProductName, l.Description,
+           Back = ISNULL((SELECT SUM(c.Qty) FROM dbo.Pd_PoCredit c WHERE c.ReceiptId = rl.ReceiptId AND c.[LineNo] = rl.[LineNo]), 0)
+    FROM dbo.Pd_PoReceiptLine rl
+    JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = rl.ReceiptId
+    JOIN dbo.Pd_PurchaseOrderLine l ON l.VendorPONo = r.VendorPONo AND l.[LineNo] = rl.[LineNo]
+    LEFT JOIN dbo.Pd_Product p ON p.ProductId = rl.ProductId
+    WHERE r.VendorPONo = @No ORDER BY rl.ReceiptId, rl.[LineNo];
+  `);
+  const rows = q.recordsets[0].map(r => ({
+    id: r.ReceiptId, date: t(r.D), doc: t(r.DocNo), invoice: t(r.SupInvoiceNo), due: t(r.Due), paid: t(r.Paid), st: t(r.Status),
+    goods: r2(r.GoodsThb), vat: r2(r.VatAmt), wht: r2(r.WhtAmt), paidAmt: r2(r.PaidAmt), landed: r2(r.LandedThb), credit: r2(r.Credit),
+    by: t(r.CreatedBy), chargePaid: n(r.ChargePaid) > 0, lines: [],
+    fx: n(r.FxRate) || 1, freight: r2(r.Freight), insurance: r2(r.Insurance), clearance: r2(r.Clearance), other: r2(r.OtherCost),
+  }));
+  const byId = new Map(rows.map(r => [r.id, r]));
+  for (const l of q.recordsets[1]) {
+    const r = byId.get(l.ReceiptId);
+    if (r) r.lines.push({ line: l.LineNo, qty: n(l.Qty), back: n(l.Back), cost: n(l.Cost), sku: t(l.Sku), name: t(l.Description) || t(l.ProductName) });
+  }
+  return rows;
+}
+
+/* ประวัติแก้ (ค่าเดิม) : tbl = SUPPLIER PRICE RECEIPT PO SETTING */
+async function editHist(tbl, id) {
+  const T = ['SUPPLIER', 'PRICE', 'RECEIPT', 'PO', 'SETTING'];
+  const k = String(tbl || '').toUpperCase();
+  if (!T.includes(k)) bad('ไม่รู้จักประเภทประวัติ');
+  const rq = (await pool()).request().input('T', sql.VarChar(10), k);
+  let where = 'Tbl = @T';
+  if (id != null && id !== '') { rq.input('Id', sql.NVarChar(40), String(id).slice(0, 40)); where += ' AND RowId = @Id'; }
+  const q = await rq.query(`SET NOCOUNT ON; SELECT TOP 200 HistId, Tbl, RowId, Action, OldJson, Reason, ChangedBy, At = CONVERT(CHAR(16), ChangedAt, 120)
+    FROM dbo.Pd_EditHist WHERE ${where} ORDER BY HistId DESC`);
+  return q.recordset.map(r => {
+    let old;
+    try { old = r.OldJson ? JSON.parse(r.OldJson) : null; } catch (_) { old = r.OldJson; }
+    return { id: r.HistId, tbl: r.Tbl, row: r.RowId, action: r.Action, old, reason: t(r.Reason), by: t(r.ChangedBy), at: t(r.At) };
+  });
 }
 
 module.exports = {
   snapshot, stock, demand, scores, payables, printData, present, saleOnly,
   loadOrders, loadReceipts, settingRow, counts, suggestRows, suppliers, quotes, today,
   saveSupplier, createPo, savePo, submitPo, approvePo, sendPo, cancelPo, receivePo, payReceipt, saveSetting,
-  postHold, voidReceipt, returnVendor, addExpense, savePrice, savePr, cancelPr, takePr, orderDemand,
+  postHold, voidReceipt, redoReceipt, returnVendor, addExpense, savePrice, savePr, cancelPr, takePr, orderDemand,
+  recallPo, reopenPo, deletePo, deleteExpense, editReceipt, deletePrice, receiptsOf, editHist,
 };

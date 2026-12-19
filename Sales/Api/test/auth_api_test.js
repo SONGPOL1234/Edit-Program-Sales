@@ -37,6 +37,8 @@ const admin = (p, body) => fetch(BASE + p, body === undefined ? {} : { method: '
     ok(r.status === 302 && /^\/login\.html\?next=/.test(r.location || ''), 'หน้าเว็บส่งไปหน้า login', r.location);
     ok((await raw('/login.html')).status === 200, 'เปิดหน้า login ได้');
     ok((await raw('/shared/sales.css')).status === 200, 'โหลดธีมได้ก่อนเข้าระบบ');
+    for (const f of ['/m/manifest.webmanifest', '/m/sw.js', '/m/icon.svg']) ok((await raw(f)).status === 200, 'ติดตั้งแอปออกพบลูกค้าได้ก่อนเข้าระบบ ' + f);
+    ok((await raw('/m/')).status === 302, 'หน้าออกพบลูกค้ายังต้องเข้าระบบ');
     ok((await raw('/api/auth/me')).status === 401, '/me ต้องเข้าระบบ');
 
     console.log('ผู้ดูแลสร้างผู้ใช้');

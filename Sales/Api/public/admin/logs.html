@@ -5,12 +5,13 @@
 <title>บันทึกระบบ (Log)</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>บันทึกระบบ (Log)</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="audit.html">บันทึกการกระทำ</a> · <a href="outbox.html">Outbox</a> · <a href="users.html">ผู้ใช้</a></span>
+  <span class="nav"><a href="audit.html">บันทึกการกระทำ</a> · <a href="outbox.html">Outbox</a> · <a href="assistant.html">ผู้ช่วย LLM</a> · <a href="users.html">ผู้ใช้</a></span>
   <span class="asof" id="asof"></span>
 </header>
 <main>
@@ -30,6 +31,9 @@
   </div>
   <div id="alertBox"></div>
   <div id="list"></div>
+  <h2>เส้นทางเก่าที่ยังถูกเรียก</h2>
+  <p class="note" id="depNote"></p>
+  <div id="dep"></div>
 </main>
 <script src="logs.js"></script>
 </body>

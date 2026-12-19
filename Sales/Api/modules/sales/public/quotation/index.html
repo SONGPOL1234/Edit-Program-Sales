@@ -6,6 +6,7 @@
 <title>รายการใบเสนอราคา</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <style>
 .quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .moremenu{position:relative}
@@ -37,7 +38,7 @@
 <body>
 <header>
   <h1>รายการใบเสนอราคา</h1>
-  <span class="nav">ระบบขาย · <a href="../sales/">ภาพรวมขาย</a> · <a href="../home/">เมนู</a> · <a href="../recall/">Recall</a> · <a href="../quotation-calibration/">เขียนใบ</a> · <a href="../status/">สถานะงาน</a></span>
+  <span class="nav"><a href="../recall/">Recall</a> · <a href="../quotation-calibration/">เขียนใบ</a> · <a href="../status/">สถานะงาน</a></span>
   <span class="asof" id="asof"></span>
 </header>
 <main>
@@ -107,8 +108,9 @@
 <div id="printArea"></div>
 <div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
 
-<script src="../shared/api.js"></script>
-<script src="../shared/pcal.js"></script>
-<script src="app.js"></script>
+<script src="../shared/api.js?v=qt1"></script>
+<script src="../shared/quote-money.js?v=qt1"></script>
+<script src="../shared/pcal.js?v=qt1"></script>
+<script src="app.js?v=qt1"></script>
 </body>
 </html>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ข้อมูล KPI เซลล์สอบเทียบ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.chk{display:flex;flex-wrap:wrap;gap:6px 18px}
+.chk label{display:flex;align-items:center;gap:6px;font-weight:500}
+.mback [hidden]{display:none}
+.hrg input{width:56px;text-align:right}
+.hrg th.r,.hrg td.r{text-align:right;white-space:nowrap}
+.hrg tr.sum td{font-weight:600}
+.hrbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.hrbar input#hrWhy{min-width:280px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ข้อมูล KPI เซลล์สอบเทียบ</h1>
+  <span class="nav"><a href="../crm/">crm</a> · <a href="../customers/quality.html">ความพึงพอใจ / ข้อร้องเรียน</a> · <a href="../ops/#sck" data-roles="SALES_MGR GM MD ADMIN">รายงาน KPI</a></span>
+  <label class="noprint">ปี <select id="year"></select></label>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-t="os">งาน On-site (2.3)</button><button data-t="rm">Road Map QA (3.1)</button><button data-t="ce">Cert ผิด (2.1)</button><button data-t="hr">หยุดงาน / วินัย (Part D/E)</button></div>
+  <section id="os"><div id="osList"></div><p class="note">บันทึกงาน On-site ทุกงาน ติ๊กเมื่อเตรียมเสร็จแต่ละข้อ งานที่ไม่ครบ 5 ข้อนับเป็นงานที่เตรียมไม่ครบในแบบประเมิน · แก้งานที่ผ่านวันออกงานแล้วต้องใส่เหตุผล · เดือนที่ปิดผล KPI แก้ไม่ได้</p></section>
+  <section id="rm" hidden><div id="rmList"></div><p class="note">ผู้จัดการ / QA ตั้งหัวข้อตาม Road Map ของแต่ละคน และเดือนที่ถึงกำหนด แล้วใส่วันที่เมื่ออบรมครบ</p></section>
+  <section id="ce" hidden><div id="ceList"></div><p class="note">ใบรับรองที่ยกเลิกการส่งในปีนี้ (ยกเลิกได้ที่หน้าสถานะเครื่อง) ผู้จัดการระบุว่าผิดจากฝ่ายขายหรือไม่ ยอดเงินเว้นว่าง = ราคาเครื่องในใบรับงาน</p></section>
+
+  <section id="hr" hidden>
+    <div class="panel">
+      <div class="hrbar"><label>เซลล์ <select id="hrSale"></select></label>
+        <label>ลาพักร้อนมีสิทธิ์ <input id="hrVac" type="number" min="0" max="60" step="0.5" style="width:70px"> วัน</label>
+        <span class="lmeta" id="hrSum"></span><span class="sp"></span>
+        <input id="hrWhy" placeholder="เหตุผล (จำเป็นเมื่อแก้เดือนที่บันทึกไว้แล้ว)">
+        <button type="button" class="btn primary" id="bHr">บันทึก</button></div>
+      <div class="gridwrap"><table class="sub hrg" id="hrGrid"></table></div>
+      <p class="err" id="hrErr"></p>
+    </div>
+    <div class="panel" id="hrRule">
+      <div class="hrbar"><b>ตัวคูณตัดคะแนน (ใช้กับทุกคน)</b><span class="sp"></span><input id="hfWhy" placeholder="เหตุผลที่เปลี่ยน"><button type="button" class="btn" id="bHf">บันทึกตัวคูณ</button></div>
+      <div class="gridwrap"><table class="sub hrg" id="hfGrid"></table></div>
+      <p class="err" id="hfErr"></p>
+    </div>
+    <p class="note">ตามแบบประเมิน Part D/E : ตัดคะแนน = จำนวนทั้งปี × ตัวคูณ รวม D + E แล้วเทียบขั้นละ 2.5 คะแนน (ถูกตัดไม่เกิน 2.5 = ระดับ 10 … ไม่เกิน 25 = ระดับ 1 เกิน 25 = 0) คะแนน = ระดับ × 3 เต็ม 30 · ลาพักร้อนและลาบวช / คลอดไม่ตัดคะแนน · เดือนที่ปิดผล KPI แก้ไม่ได้ · ใส่ 0 ทั้งเดือน = ลบเดือนนั้น</p>
+  </section>
+
+  <div class="mback" id="dlgO"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3 id="oTitle">งาน On-site</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>วันที่ออกงาน *</label><input id="oDate" type="date"></div>
+      <div class="w2"><label>รหัสลูกค้า *</label><input id="oCid"></div>
+      <div class="w2"><label>เลขที่ QN</label><input id="oQn"></div>
+      <div class="w2" id="oSaleBox"><label>เซลล์</label><select id="oSale"></select></div>
+      <div class="w4"><label>เตรียมครบแล้ว</label><div class="chk">
+        <label><input type="checkbox" id="cDate"> ยืนยันวันกับลูกค้า</label>
+        <label><input type="checkbox" id="cPin"> ปักหมุดสถานที่</label>
+        <label><input type="checkbox" id="cTrain"> อบรม / เอกสารเข้าพื้นที่</label>
+        <label><input type="checkbox" id="cList"> List รายการเครื่อง</label>
+        <label><input type="checkbox" id="cOther"> อื่น ๆ ตามที่ลูกค้าขอ</label></div></div>
+      <div class="w4"><label>หมายเหตุ</label><input id="oNote"></div>
+      <div class="w4" id="oWhyBox" hidden><label>เหตุผลที่แก้ (จำเป็นถ้าผ่านวันออกงานแล้ว)</label><input id="oWhy"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bOs">บันทึก</button></div>
+  </div></div>
+
+  <div class="mback" id="dlgR"><div class="mbox" style="max-width:640px">
+    <div class="mhead"><h3 id="rTitle">หัวข้อ Road Map</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>เซลล์ *</label><select id="rSale"></select></div>
+      <div class="w2"><label>ถึงกำหนดเดือน *</label><select id="rMonth"></select></div>
+      <div class="w4"><label>หัวข้อ *</label><input id="rTopic"></div>
+      <div class="w2"><label>วันที่อบรมครบ</label><input id="rDone" type="date"></div>
+      <div class="w2"><label>หมายเหตุ</label><input id="rNote"></div>
+      <div class="w4" id="rWhyBox" hidden><label>เหตุผลที่แก้ *</label><input id="rWhy"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bRm">บันทึก</button></div>
+  </div></div>
+
+  <div class="mback" id="dlgC"><div class="mbox" style="max-width:560px">
+    <div class="mhead"><h3>สาเหตุใบรับรองผิด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ใบรับรอง</label><input id="ceInfo" disabled></div>
+      <div class="w2"><label>ผิดจากฝ่ายขายหรือไม่ *</label><select id="ceSales"><option value="true">ใช่ ผิดจากฝ่ายขาย</option><option value="false">ไม่ใช่</option></select></div>
+      <div class="w2"><label>ยอดเงิน ก่อน VAT</label><input id="ceVal" type="number" min="0" step="0.01"></div>
+      <div class="w4" id="ceWhyBox" hidden><label>เหตุผลที่เปลี่ยน *</label><input id="ceWhy"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCe">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="salescal.js"></script>
+</body>
+</html>

@@ -49,13 +49,15 @@ async function call(path, body, user = USER, roles) {
     ok(approved.status === 200, 'ผู้จัดการอนุมัติคำขอของคนอื่นได้', approved.body);
     const after = await call('/api/account/writeoff');
     ok((after.body.rows || []).some(x => x.id === row.id && x.status === 'A' && x.approved), 'สถานะเป็นอนุมัติแล้ว', after.body.rows);
-    const cancel = await call('/api/account/writeoff-cancel', { id: row.id });
+    const cancel = await call('/api/account/writeoff-cancel', { id: row.id, reason: 'ทดสอบถอน' }, 'ผู้จัดการทดสอบ', 'SALES_MGR');
     ok(cancel.status === 200, 'ถอนคำขอที่อนุมัติแล้ว', cancel.body);
     const paid = await call('/api/account/writeoff', { invoice: 'NO-SUCH-IV', reason: 'ไม่มีใบนี้' });
     ok(paid.status === 400, 'ใบที่ไม่มีถูกปฏิเสธ', paid.body);
   } finally {
     await p.request().input('T', sql.NVarChar(200), TITLE).query('DELETE dbo.Cus_ServiceContract WHERE Title = @T');
-    if (invoice) await p.request().input('I', sql.NVarChar(30), invoice).input('U', sql.NVarChar(100), USER).query('DELETE dbo.St_WriteOff WHERE InvoiceNo = @I AND RequestedBy = @U');
+    if (invoice) await p.request().input('I', sql.NVarChar(30), invoice).input('U', sql.NVarChar(100), USER).query(`
+      DELETE dbo.Ac_EditHist WHERE Tbl = 'WRITEOFF' AND RowId IN (SELECT WriteOffId FROM dbo.St_WriteOff WHERE InvoiceNo = @I AND RequestedBy = @U);
+      DELETE dbo.St_WriteOff WHERE InvoiceNo = @I AND RequestedBy = @U`);
   }
   const leftC = (await p.request().input('T', sql.NVarChar(200), TITLE).query('SELECT n = COUNT(*) FROM dbo.Cus_ServiceContract WHERE Title = @T')).recordset[0].n;
   const leftW = invoice ? (await p.request().input('I', sql.NVarChar(30), invoice).input('U', sql.NVarChar(100), USER).query('SELECT n = COUNT(*) FROM dbo.St_WriteOff WHERE InvoiceNo = @I AND RequestedBy = @U')).recordset[0].n : 0;

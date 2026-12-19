@@ -3,7 +3,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, bad, wrap } = require('../../routes/util');
-const { scopeOf, saleKey } = require('../crm/scope');
+const { scopeOf, saleKey } = require('../../routes/scope');
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;
@@ -279,7 +279,7 @@ router.get('/health', wrap(async (req, res) => {
     SELECT SaleName, Early = SUM(CASE WHEN Late = 0 THEN 1 ELSE 0 END), Late = SUM(Late)
     FROM a GROUP BY SaleName
     HAVING SUM(Late) >= 5 AND SUM(Late) > SUM(CASE WHEN Late = 0 THEN 1 ELSE 0 END)`);
-  let checks = [];
+  let checks;
   try {
     const c = await db.request().input('Months', sql.Int, 3).execute('dbo.sp_Kpi_DataCheck');
     checks = (c.recordset || []).slice(0, 30).map(r => ({

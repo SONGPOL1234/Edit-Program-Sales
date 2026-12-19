@@ -29,7 +29,7 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
   const job = async no => (await get('repair/phase3/api/rep-requests/' + encodeURIComponent(no))).body;
   try {
     const me = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
-    const { MY_CUST, saleKey } = require('../modules/crm/scope');
+    const { MY_CUST, saleKey } = require('../routes/scope');
     const mineSet = new Set((await p.request().input('Me', sql.NVarChar(100), saleKey(me)).query(`SELECT CustomerNo FROM ${MY_CUST} x`)).recordset.map(x => String(x.CustomerNo).trim()));
     const cust = (await p.request().query('SELECT CustomerNo, AccountName FROM dbo.Cus_Party WHERE IsActive = 1 ORDER BY CustomerNo')).recordset
       .find(c => !mineSet.has(String(c.CustomerNo).trim()));
@@ -169,7 +169,8 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
   finally {
     for (const no of made) {
       const pos = (await p.request().input('No', sql.NVarChar(30), no).query(`SELECT PoNo FROM dbo.Qt_RepairSend WHERE QNNo = @No AND PoNo IS NOT NULL`)).recordset;
-      await p.request().input('No', sql.NVarChar(30), no).query(`UPDATE dbo.Qt_Quotation SET QStatus = 'DRAFT', SubmitDate = NULL WHERE QNNo = @No; EXEC dbo.sp_Qt_DeleteDraft @QNNo = @No;`)
+      await p.request().input('No', sql.NVarChar(30), no).query(`DELETE dbo.Qt_RepairSend WHERE QNNo = @No; DELETE dbo.Qt_RepairPart WHERE QNNo = @No;
+        UPDATE dbo.Qt_Quotation SET QStatus = 'DRAFT', SubmitDate = NULL WHERE QNNo = @No; EXEC dbo.sp_Qt_DeleteDraft @QNNo = @No;`)
         .catch(e => console.log('ลบใบทดสอบไม่ได้', no, e.message));
       for (const row of pos) {
         await p.request().input('Po', sql.VarChar(20), row.PoNo).query(`

@@ -63,6 +63,12 @@ CREATE TABLE dbo.Kpi_Definition (
     IsActive      BIT           NOT NULL DEFAULT 1
 );
 GO
+/* รันซ้ำ : Kpi_Rules.sql (ขั้น 31) เปลี่ยนหมวดเป็น Balanced Scorecard (FINANCE / CUSTOMER / PROCESS / LEARN) และตั้ง CHECK ใหม่
+   ถอด CHECK ก่อน MERGE ด้านล่างซึ่งยังใช้หมวดเดิม แล้วขั้น 31 จัดหมวดและตั้ง CHECK กลับเมื่อรันทั้งชุด */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_Kpi_Definition_Cat' AND parent_object_id = OBJECT_ID('dbo.Kpi_Definition')
+           AND definition NOT LIKE '%RESULT%')
+    ALTER TABLE dbo.Kpi_Definition DROP CONSTRAINT CK_Kpi_Definition_Cat;
+GO
 /* รันซ้ำได้ : อัปเดตชุด KPI ให้เป็นค่าล่าสุด (v4 เพิ่ม KPI กลุ่ม 2 / v2 เพิ่มความพึงพอใจ/ข้อร้องเรียน และทบทวนคำขอ ตาม ISO/IEC 17025) */
 ;WITH src (KpiCode, Category, KpiName, Unit, Direction, DefaultTarget, DefaultWeight, Formula, SortNo) AS (
   SELECT * FROM (VALUES
@@ -400,7 +406,8 @@ CREATE TABLE dbo.Kpi_SalesPersonGroup (
 );
 GO
 /* ตั้งต้น : เซลล์กลุ่ม 2 = sales A, sales B (แก้เป็นชื่อจริงตามระบบ) คนอื่นเป็นกลุ่ม 1 ผ่าน sp_Kpi_SyncSalesPerson */
-IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName IN (N'sales A', N'sales B'))
+/* เฉพาะติดตั้งครั้งแรก (ยังไม่มีเซลล์เลย) : รันซ้ำหลังเปลี่ยนชื่อเป็นชื่อจริงแล้ว ต้องไม่ใส่ชื่อตั้งต้นกลับมา */
+IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson)
 BEGIN
     INSERT dbo.Kpi_SalesPerson (SaleName) VALUES (N'sales A'), (N'sales B');
     INSERT dbo.Kpi_SalesPersonGroup (SaleName, GroupCode, ValidFrom) VALUES (N'sales A', 'G2', '2000-01-01'), (N'sales B', 'G2', '2000-01-01');

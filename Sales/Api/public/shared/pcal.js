@@ -36,6 +36,8 @@ const PCAL_CSS = `
 .pc .it th{background:#e6e6e6;border:1px solid #000;border-top:0;font-size:11px;padding:1mm;vertical-align:top}
 .pc .it th:first-child{border-left:0}.pc .it th:last-child{border-right:0}
 .pc .it td{border-left:1px solid #000;padding:.6mm 1mm;vertical-align:top}.pc .it td:first-child{border-left:0}
+.pc .it td.desc{white-space:pre-line}
+.pc .it tr.fault td{border-top:0;padding-top:0}
 .pc .n{text-align:right;white-space:nowrap}.pc .c{text-align:center}
 .pc .cb{display:inline-block;width:9px;height:9px;border:1px solid #000;font-size:9px;line-height:9px;text-align:center}
 .pc .vt{font-size:6.5px;line-height:1;font-weight:400}
@@ -58,51 +60,90 @@ const PCAL_CSS = `
 (function(){ const s=document.createElement("style"); s.textContent=PCAL_CSS+"@media print{@page{size:A4;margin:8mm}}"; document.head.appendChild(s); })();
 
 function quoteKind(fee){
+  if (fee==="Product Sale") fee = "Product";
+  if (fee==="Sale + Calibration") fee = "Product + Calibration";
   if (fee==="Repair Fee") return "repair";
   if (fee==="Repair + Calibration") return "repairCal";
   if (fee==="Training Fee") return "train";
-  if (fee==="Product Sale") return "product";
-  if (fee==="Sale + Calibration") return "saleCal";
+  if (fee==="Product") return "product";
+  if (fee==="Product + Calibration") return "saleCal";
   if (fee==="Rental Fee") return "rental";
   return "cal";
 }
-/* o = {no,date,cn,contact,cust,addr,tel,email,sale,fee,kind,lines:[{name,sn,manuf,model,qty,up,disc,anab,sub}],note,remark,validity,delivery,deliverTo,payment,special,curr} */
+/* o = {no,date,cn,contact,cust,addr,tel,email,sale,fee,kind,lines:[{calid,name,sn,manuf,model,qty,up,disc,anab,sub}],note,remark,validity,delivery,deliverTo,payment,special,curr} */
 function renderPCal(o){
   const F=pcalForm(), e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const m=v=>(+v||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
   const d=s=>window.fmtDate?window.fmtDate(s):(s||"");
-  const r2=v=>Math.round(v*100)/100;
   const kind=o.kind||quoteKind(o.fee), cert=kind==="cal"||kind==="repairCal"||kind==="saleCal";
-  const L=o.lines.map(l=>{ const amt=r2((+l.up||0)*(+l.qty||0)*(1-(+l.disc||0)/100));
-    let txt=l.name||"";
-    if (kind==="cal"||kind==="repair"||kind==="repairCal"||kind==="saleCal") txt=`${txt} ,SN #${l.sn||"-"} / ${l.manuf||"-"} / ${l.model||"-"}`;
-    else if (kind!=="train") { const extra=[l.model,l.manuf].filter(x=>x&&x!=="-"); if (extra.length) txt+=" / "+extra.join(" / "); }
-    return Object.assign({},l,{amt,txt,h:Math.max(1,Math.ceil(txt.length/62))}); });
-  const sub=r2(L.reduce((s,l)=>s+l.amt,0)), specPct=r2(+o.specialPct||0), spec=r2(+o.special||0), net=r2(sub-spec), vat=r2(net*F.vat/100), grand=r2(net+vat);
+  const baseName=desc=>{
+    let s=String(desc||"").replace(/\s*·\s*ค่าสอบเทียบ\s*$/,"").replace(/\s*·\s*ค่าซ่อม\s*$/,"").replace(/\s*·\s*สินค้า\s*$/,"").trim();
+    if (s==="ค่าสอบเทียบ"||s==="ค่าซ่อม"||s==="สินค้า") return "";
+    return s;
+  };
+  const svcTag=l=>{
+    if (l.svc==="cal") return "ค่าสอบเทียบ";
+    if (l.svc==="rep") return "ค่าซ่อม";
+    if (l.svc==="prod") return "สินค้า";
+    const raw=String(l.name||"");
+    if (/·\s*ค่าสอบเทียบ\s*$/.test(raw)||/^ค่าสอบเทียบ$/.test(raw.trim())) return "ค่าสอบเทียบ";
+    if (/·\s*ค่าซ่อม\s*$/.test(raw)||/^ค่าซ่อม$/.test(raw.trim())) return "ค่าซ่อม";
+    if (/·\s*สินค้า\s*$/.test(raw)||/^สินค้า$/.test(raw.trim())) return "สินค้า";
+    return "";
+  };
+  const L=o.lines.map(l=>{ const amt=QuoteMoney.line(l);
+    const tag=svcTag(l);
+    let body=tag?baseName(l.name):String(l.name||"");
+    const id=String(l.calid||"").trim();
+    /* DESCRIPTION รวมกลุ่ม: ID / รายการ / ยี่ห้อ / รุ่น / SN */
+    if (cert || kind==="repair")
+      body=[...(cert ? [id||"-"] : []), body||"-", l.manuf, l.model, l.sn||"-"]
+        .filter(v=>v && String(v).trim()!=="-").join(" / ");
+    else if (kind!=="train") { const extra=[l.manuf,l.model].filter(x=>x&&x!=="-"); if (extra.length) body+=" / "+extra.join(" / "); }
+    /* Repair+Calibration : แท็กบริการคนละบรรทัดกับข้อมูลเครื่อง (เหมือนหน้าจอ) */
+    const txt=tag ? tag+"\n"+body : body;
+    const fault=String(l.fault||"").trim();
+    const hTxt=String(txt).split("\n").reduce((s,x)=>s+Math.max(1,Math.ceil(x.length/62)),0);
+    const hFault=fault?String("อาการเสีย: "+fault).split("\n").reduce((s,x)=>s+Math.max(1,Math.ceil(x.length/62)),0):0;
+    return Object.assign({},l,{amt,txt,fault,id,h:hTxt+hFault}); });
+  const {sub, special:spec, pct:specPct, net, vat, grand}=QuoteMoney.totals(o,F.vat);
   /* แบ่งหน้า: นับความสูงเป็นจำนวนบรรทัด */
   const noteH=o.note?String(o.note).split("\n").reduce((s,x)=>s+Math.max(1,Math.ceil(x.length/62)),0)+1:0;
   const cap=+F.rowsPerPage||24, pages=[[]]; let used=1;
   L.forEach((l,i)=>{ if(used+l.h>cap && pages[pages.length-1].length){ pages.push([]); used=1; } pages[pages.length-1].push(Object.assign(l,{i})); used+=l.h; });
   /* หน้าสุดท้ายมีช่องยอดรวม เหลือที่น้อยกว่า: ย้ายรายการท้ายไปหน้าใหม่ถ้าล้น */
   const capLast=cap-6, hOf=pg=>1+pg.reduce((t,l)=>t+l.h,0)+noteH;
-  if(hOf(pages[pages.length-1])>capLast){ const lp=pages[pages.length-1], np=[]; while(lp.length>1 && hOf(lp)>capLast) np.unshift(lp.pop()); pages.push(np); }
+  const last = pages[pages.length-1];
+  if(hOf(last)>capLast && last.length>1){
+    const next=[last.pop()];
+    while(last.length>1 && hOf(next)+last[last.length-1].h<=capLast) next.unshift(last.pop());
+    pages.push(next);
+  }
   const N=pages.length, mob=o.mobile||pcalMobile(F,o.sale)||"-";
   const cb=v=>`<span class="cb">${v?"✔":""}</span>`;
   const cond2=kind==="repair"?["Completion Date","กำหนดซ่อมเสร็จ"]:kind==="repairCal"?["Completion Date","กำหนดซ่อมและสอบเทียบ"]:kind==="train"?["Training Date","วันอบรม"]:kind==="product"?["Delivery Date","กำหนดส่งสินค้า"]:kind==="saleCal"?["Delivery Date","กำหนดส่งสินค้าและสอบเทียบ"]:["Delivery Date","กำหนดส่งมอบ"];
   const cond3=kind==="train"?["Venue","สถานที่อบรม"]:kind==="product"?["Deliver to","สถานที่ส่งสินค้า"]:kind==="cal"?["Goods to be Delivery to","สถานที่ส่งมอบ"]:["Deliver to","สถานที่ส่งมอบ"];
+  /* CERT มีคอลัมน์ CERT · DESCRIPTION รวม ID/รายการ/ยี่ห้อ/รุ่น/SN · ไม่มีคอลัมน์ ID แยก */
   const head=cert
-    ? `<colgroup><col style="width:10mm"><col style="width:5.5mm"><col style="width:5.5mm"><col><col style="width:14mm"><col style="width:24mm"><col style="width:18mm"><col style="width:25mm"></colgroup><thead><tr><th rowspan="2">ITEM</th><th colspan="2" style="padding:0">CERT.<div style="display:flex;border-top:1px solid #000"><div class="vt" style="width:50%;border-right:1px solid #000">1 A<br>7 N<br>0 A<br>2 B<br>5</div><div class="vt" style="width:50%">S<br>U<br>B</div></div></th><th>DESCRIPTION</th><th>QTY</th><th>UNIT PRICE</th><th>DISCOUNT<br><span style="font-weight:400">(%)</span></th><th>AMOUNT</th></tr></thead>`
-    : `<colgroup><col style="width:12mm"><col><col style="width:14mm"><col style="width:24mm"><col style="width:18mm"><col style="width:25mm"></colgroup><thead><tr><th>ITEM</th><th>DESCRIPTION</th><th>QTY</th><th>UNIT PRICE</th><th>DISCOUNT<br><span style="font-weight:400">(%)</span></th><th>AMOUNT</th></tr></thead>`;
+    ? `<colgroup><col style="width:9mm"><col style="width:5mm"><col style="width:5mm"><col><col style="width:12mm"><col style="width:22mm"><col style="width:16mm"><col style="width:22mm"></colgroup><thead><tr><th rowspan="2">ITEM</th><th colspan="2" style="padding:0">CERT.<div style="display:flex;border-top:1px solid #000"><div class="vt" style="width:50%;border-right:1px solid #000">1 A<br>7 N<br>0 A<br>2 B<br>5</div><div class="vt" style="width:50%">S<br>U<br>B</div></div></th><th class="desc">DESCRIPTION</th><th>QTY</th><th>UNIT PRICE</th><th>DISCOUNT<br><span style="font-weight:400">(%)</span></th><th>AMOUNT</th></tr></thead>`
+    : `<colgroup><col style="width:12mm"><col><col style="width:14mm"><col style="width:24mm"><col style="width:18mm"><col style="width:25mm"></colgroup><thead><tr><th>ITEM</th><th class="desc">DESCRIPTION</th><th>QTY</th><th>UNIT PRICE</th><th>DISCOUNT<br><span style="font-weight:400">(%)</span></th><th>AMOUNT</th></tr></thead>`;
   const feeRow=cert
-    ? `<tr><td></td><td></td><td></td><td>${e(o.fee||"Calibration Fee")}</td><td></td><td></td><td></td><td></td></tr>`
-    : `<tr><td></td><td>${e(o.fee||"")}</td><td></td><td></td><td></td><td></td></tr>`;
-  const rowOf=l=>cert
-    ? `<tr><td>${l.i+1}</td><td>${cb(l.anab)}</td><td>${cb(l.sub)}</td><td>${e(l.txt)}</td><td class="c">${l.qty}</td><td class="n">${m(l.up)}</td><td class="c">${+l.disc||0}</td><td class="n">${m(l.amt)}</td></tr>`
-    : `<tr><td>${l.i+1}</td><td>${e(l.txt)}</td><td class="c">${l.qty}</td><td class="n">${m(l.up)}</td><td class="c">${+l.disc||0}</td><td class="n">${m(l.amt)}</td></tr>`;
+    ? `<tr><td></td><td></td><td></td><td class="desc">${e(o.fee||"Calibration Fee")}</td><td></td><td></td><td></td><td></td></tr>`
+    : `<tr><td></td><td class="desc">${e(o.fee||"")}</td><td></td><td></td><td></td><td></td></tr>`;
+  const rowOf=l=>{
+    const main=cert
+      ? `<tr><td>${l.i+1}</td><td>${cb(l.anab)}</td><td>${cb(l.sub)}</td><td class="desc">${e(l.txt)}</td><td class="c">${l.qty}</td><td class="n">${m(l.up)}</td><td class="c">${+l.disc||0}</td><td class="n">${m(l.amt)}</td></tr>`
+      : `<tr><td>${l.i+1}</td><td class="desc">${e(l.txt)}</td><td class="c">${l.qty}</td><td class="n">${m(l.up)}</td><td class="c">${+l.disc||0}</td><td class="n">${m(l.amt)}</td></tr>`;
+    if (!l.fault) return main;
+    const fault=cert
+      ? `<tr class="fault"><td></td><td></td><td></td><td class="desc">อาการเสีย: ${e(l.fault)}</td><td></td><td></td><td></td><td></td></tr>`
+      : `<tr class="fault"><td></td><td class="desc">อาการเสีย: ${e(l.fault)}</td><td></td><td></td><td></td><td></td></tr>`;
+    return main+fault;
+  };
   const noteRow=cert
-    ? `<tr><td></td><td></td><td></td><td class="note">${e(o.note)}</td><td></td><td></td><td></td><td></td></tr>`
-    : `<tr><td></td><td class="note">${e(o.note)}</td><td></td><td></td><td></td><td></td></tr>`;
-  const fill=cert?`<tr class="fl"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`:`<tr class="fl"><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+    ? `<tr><td></td><td></td><td></td><td class="note desc">${e(o.note)}</td><td></td><td></td><td></td><td></td></tr>`
+    : `<tr><td></td><td class="note desc">${e(o.note)}</td><td></td><td></td><td></td><td></td></tr>`;
+  const fill=cert?`<tr class="fl"><td></td><td></td><td></td><td class="desc"></td><td></td><td></td><td></td><td></td></tr>`:`<tr class="fl"><td></td><td class="desc"></td><td></td><td></td><td></td><td></td></tr>`;
   const page=(rows,p)=>{ const last=p===N-1; return `<div class="pg">
    <div class="hd"><div class="lg"><img src="${F.logo||PCAL_LOGO}"></div><div class="co"><b>${e(F.coTh)}</b><div class="en">${e(F.coEn)}</div><div class="ad">${e(F.addr)}</div><div class="ad">${e(F.tel)}</div></div><div class="ac"><img src="${PCAL_ACCR}"></div></div>
    <div class="t2"><div class="tx">เลขที่ประจำตัวผู้เสียภาษีอากร<span>${e(F.tax)}</span></div><h1>ใบเสนอราคา<br>QUOTATION</h1><div></div></div>
@@ -160,16 +201,30 @@ function fromDoc(q){
   const days=(String(q.term||"").match(/\d+/)||[""])[0];
   const pay = q.credit==="Credit" ? (days?"กำหนดชำระเงิน "+days+" วัน":q.term) : q.credit==="Cash"?"เงินสด":q.credit;
   const th = s=>String(s||"").replace(/(\d[\d\s-]*)\s*Days?/i,"$1 วัน");
-  const r2=n=>Math.round((+n||0)*100)/100;
-  const lines=q.lines.filter(l=>l.st!=="CANCEL").map(l=>({name:String(l.desc).replace(/\s{2,}(\S+)$/," ( $1 )"), sn:l.sn, manuf:l.manuf, model:l.model, qty:l.qty, up:l.up,
-      disc:l.disc, anab:l.anab==="ANAB", sub:/sub/i.test(l.type||"")}));
-  const sub=r2(lines.reduce((s,l)=>s+r2((+l.up||0)*(+l.qty||0)*(1-(+l.disc||0)/100)),0));
-  const pct=q.specialMode==="pct" ? Math.min(100, Math.max(0, r2(+q.specialPct||0))) : 0;
-  let special=pct ? r2(sub*pct/100) : r2(+q.special||0);
-  if (special<0) special=0;
-  if (special>sub) special=sub;
+  if (!q.lines?.some(l=>l.st!=="CANCEL")) throw new Error("ไม่มีรายการที่พิมพ์ได้");
+  // QuoPrice retains the original quotation, even when lines were later cancelled.
+  const original=QuoteMoney.totals({...q,lines:q.lines.map(l=>({...l,st:null}))});
+  if (q.amount != null && (QuoteMoney.cents(q.amount)!==QuoteMoney.cents(original.net)
+      || QuoteMoney.cents(q.special)!==QuoteMoney.cents(original.special)))
+    throw new Error("ยอดรายการหรือส่วนลดไม่ตรงกับยอดที่บันทึก กรุณาตรวจใบก่อนพิมพ์");
+  const lines=q.lines.filter(l=>l.st!=="CANCEL").map(l=>{
+    let name = String(l.desc||"");
+    if (name.includes("\n§RC:")) name = name.split("\n§RC:")[0];
+    const fault = l.fault || (name.includes("\nอาการเสีย: ") ? name.split("\nอาการเสีย: ").slice(1).join("\nอาการเสีย: ") : "");
+    if (fault && name.includes("\nอาการเสีย: ")) name = name.split("\nอาการเสีย: ")[0];
+    name = name.replace(/\s{2,}(\S+)$/," ( $1 )");
+    let svc = l.svc || "";
+    if (!svc) {
+      if (/·\s*ค่าซ่อม\s*$/.test(name) || /^ค่าซ่อม$/.test(name.trim())) svc = "rep";
+      else if (/·\s*สินค้า\s*$/.test(name) || /^สินค้า$/.test(name.trim())) svc = "prod";
+      else if (/·\s*ค่าสอบเทียบ\s*$/.test(name) || /^ค่าสอบเทียบ$/.test(name.trim())) svc = "cal";
+    }
+    const calid = String(l.calid || (l.rc && l.rc.calid) || "").trim();
+    return {calid, name, fault, svc, sn:l.sn, manuf:l.manuf, model:l.model, qty:l.qty, up:l.up, disc:l.disc, anab:l.anab==="ANAB", sub:/sub/i.test(l.type||"")};
+  });
+  const {special, pct, mode}=QuoteMoney.totals(q);
   return {no:q.no, rev:q.rev, date:q.date, cn:q.cn, contact:q.contact, cust:q.cust, addr:q.addr||"", tel:q.telC||"", email:q.email||"", sale:q.quoteBy, fee:q.fee, kind:quoteKind(q.fee),
-    lines, note:q.noteItem, remark:q.remark, validity:th(q.validity), delivery:th(q.delivery), deliverTo:q.deliverTo, payment:pay, special, specialPct:pct, curr:q.curr};
+    lines, note:q.noteItem, remark:q.remark, validity:th(q.validity), delivery:th(q.delivery), deliverTo:q.deliverTo, payment:pay, special, specialMode:mode, specialPct:pct, curr:q.curr};
 }
 function print(q, area){
   area.innerHTML = renderPCal(fromDoc(q));

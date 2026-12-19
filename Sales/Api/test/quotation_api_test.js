@@ -11,6 +11,9 @@ let pass = 0, fail = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  PASS', name); } else { fail++; console.log('  FAIL', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
 async function call(path, body, user = USER) {
+  if (body?.no && !('version' in body) && ['save','doc','cost'].includes(path)) {
+    body = { ...body, version: (await call('doc?no=' + encodeURIComponent(body.no), undefined, user)).body.version };
+  }
   const h = { 'X-User': encodeURIComponent(user) };
   const r = await fetch(BASE + path, body === undefined ? { headers: h } :
     { method: 'POST', headers: Object.assign(h, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
@@ -87,7 +90,7 @@ async function cols(p, table) {
     ok(Array.isArray(N) && N.length > 0, 'GET numbers');
     const cand = (await call(`recall-candidates?cid=${encodeURIComponent(cid)}`)).body.filter(x => !x.inQn);
     ok(cand.length >= 6, 'GET recall-candidates', cand.length);
-    const [k1, k2, k3, k4, k5, k6] = cand.map(x => x.id);
+    const [k1, k2, k3, k4, k5] = cand.map(x => x.id);
     const sale = L.sale.find(s => !s.includes(',')) || L.sale[0];
     const H = { date: L.asof, quoteBy: sale, cid, cust: 'Test Customer', contact: 'Khun Test (081-000-0000)', fee: 'Calibration Fee',
       credit: 'Credit', term: 'Credit 30 Days', due: L.asof, special: 100, curr: 'THB', discPerItem: true, addr: 'Addr', telC: '02-000', email: 'a@b.c' };
@@ -153,6 +156,15 @@ async function cols(p, table) {
     t = (await p.request().query(`SELECT NewQNNo, RecallStatus FROM dbo.Rc_RecallTask WHERE RecallID = ${k1}`)).recordset[0];
     ok(r.status === 200 && d.st === 'WAIT' && d.lines.every(l => l.st === 'SUBMIT'), 'ส่งลูกค้าแล้ว -> WAIT', d.st);
     ok(t.NewQNNo === q1 && t.RecallStatus === 'QUOTED', 'งาน Recall -> QUOTED', t);
+    /* ใบที่ส่งแล้ว แก้ราคา / รายการผ่าน Revision (ทำก่อนได้ PO) */
+    r = await call('revision', { no: q1 });
+    d = await doc(q1);
+    ok(r.status === 200 && d.rev === 1 && d.revs.length === 1 && d.revs[0].lines.length === 3, 'New Revision เก็บฉบับเดิม', { rev: d.rev, revs: d.revs.length });
+    r = await call('status', { no: q1, st: 'SUBMIT' });
+    ok(r.status === 400 && /Revision/.test(r.body.error || ''), 'Revision ใหม่ส่งซ้ำก่อนทบทวนอีกครั้งไม่ได้', r.body);
+    r = await call('review', { no: q1, scope: true, points: true, method: true, req: true, cap: true, note: 'ทบทวนหลัง Revision' });
+    ok(r.status === 200 && r.body.result === 'PASS', 'ทบทวนสัญญาหลัง Revision', r.body);
+    d = await doc(q1);
     r = await call('lines', { no: q1, lines: [d.lines[0].ln], st: 'PO', po: 'PO-T1', poDate: L.asof });
     ok(r.status === 400 && /ไฟล์ PO/.test(r.body.error || ''), 'PO รายบรรทัดโดยไม่แนบไฟล์ไม่ได้', r.body);
     r = await upload(q1, 'PO-T1.pdf');
@@ -173,13 +185,9 @@ async function cols(p, table) {
     ok(r.status === 200 && d.logs.length === 1 && d.logs[0].by === USER, 'บันทึกการติดตาม', d.logs);
     r = await call('followup', { no: q1, date: L.asof, ch: 'XX', res: 'CONSIDER' });
     ok(r.status === 400, 'ช่องทางผิด -> 400');
+    /* ได้ PO บางบรรทัดแล้ว (PARTIAL) : ออก Revision ไม่ได้ (Quotation_Lock.sql) */
     r = await call('revision', { no: q1 });
-    d = await doc(q1);
-    ok(r.status === 200 && d.rev === 1 && d.revs.length === 1 && d.revs[0].lines.length === 3, 'New Revision เก็บฉบับเดิม', { rev: d.rev, revs: d.revs.length });
-    r = await call('status', { no: q1, st: 'SUBMIT' });
-    ok(r.status === 400 && /Revision/.test(r.body.error || ''), 'Revision ใหม่ส่งซ้ำก่อนทบทวนอีกครั้งไม่ได้', r.body);
-    r = await call('review', { no: q1, scope: true, points: true, method: true, req: true, cap: true, note: 'ทบทวนหลัง Revision' });
-    ok(r.status === 200 && r.body.result === 'PASS', 'ทบทวนสัญญาหลัง Revision', r.body);
+    ok(r.status === 400 && (await doc(q1)).rev === 1, 'ได้ PO แล้ว ออก Revision ไม่ได้', r.body);
     r = await call('copy', { no: q1 });
     const q2 = r.body.no;
     const c = await doc(q2);

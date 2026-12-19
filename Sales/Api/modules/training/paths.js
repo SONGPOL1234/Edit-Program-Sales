@@ -3,7 +3,7 @@
    /results  /evaluations  /documents  /document  /instructors
    การบันทึกของระบบขายยังอยู่ที่ /course /class /register /trainer /result /certificates /evaluation /lead /pay /target */
 const { wrap } = require('../../routes/util');
-const { onlyAll } = require('../crm/scope');
+const { onlyAll } = require('../../routes/scope');
 
 function miss(res) {
   res.status(404).json({ ok: false, error: 'ไม่พบรายการ' });

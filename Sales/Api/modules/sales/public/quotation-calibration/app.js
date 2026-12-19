@@ -18,22 +18,27 @@ const days = (a,b) => Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"
 const r2 = n => Math.round((+n||0)*100)/100;
 const toast = t => { const e=$("toast"); e.textContent=t; e.style.display="block"; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display="none",3200); };
 
-const FEES = ["Calibration Fee","Repair Fee","Repair + Calibration","Training Fee","Product Sale","Sale + Calibration","Rental Fee"];
+const FEES = ["Calibration Fee","Repair Fee","Training Fee","Product","Repair + Calibration","Product + Calibration"];
+const FEE_ALIAS = {"Product Sale":"Product","Sale + Calibration":"Product + Calibration"};
+const normFee = f => FEE_ALIAS[f] || f;
 function quoteKind(fee){
+  fee = normFee(fee);
   if (fee==="Repair Fee") return "repair";
   if (fee==="Repair + Calibration") return "repairCal";
   if (fee==="Training Fee") return "train";
-  if (fee==="Product Sale") return "product";
-  if (fee==="Sale + Calibration") return "saleCal";
+  if (fee==="Product") return "product";
+  if (fee==="Product + Calibration") return "saleCal";
   if (fee==="Rental Fee") return "rental";
   return "cal";
 }
-const FEE_TH = {"Calibration Fee":"ค่าสอบเทียบ","Repair Fee":"ค่าซ่อม","Repair + Calibration":"ซ่อม + สอบเทียบ","Training Fee":"ค่าอบรม","Product Sale":"ขายสินค้า","Sale + Calibration":"ขาย + สอบเทียบ","Rental Fee":"ค่าเช่า"};
+const FEE_TH = {"Calibration Fee":"ค่าสอบเทียบ","Repair Fee":"ค่าซ่อม","Training Fee":"ค่าอบรม","Product":"สินค้า","Repair + Calibration":"ซ่อม + สอบเทียบ","Product + Calibration":"สินค้า + สอบเทียบ","Product Sale":"สินค้า","Sale + Calibration":"สินค้า + สอบเทียบ","Rental Fee":"ค่าเช่า"};
 const DELIV = {
+  "Product": "ส่งสินค้า",
   "Product Sale": "ส่งสินค้า",
   "Training Fee": "วันอบรม",
   "Repair Fee": "ซ่อมเสร็จ",
   "Repair + Calibration": "ซ่อมและสอบเทียบ",
+  "Product + Calibration": "ส่งสินค้าและเข้าสอบเทียบ",
   "Sale + Calibration": "ส่งสินค้าและเข้าสอบเทียบ",
 };
 const BRANCH = ["Main Office","Branch 1"];
@@ -78,7 +83,16 @@ async function loadLookups(){
   $("qnList").innerHTML = NUMS.slice(0,5000).map(n=>`<option value="${esc(n)}">`).join("");
 }
 const UIST = s => s==="WAIT" ? "SUBMIT" : s;   // สถานะจาก API ใช้ WAIT = ส่งแล้ว รอ PO
-async function getDoc(no){ const d = await api("doc?no="+encodeURIComponent(no)); d.st = UIST(d.st); return d; }
+async function getDoc(no){
+  const d = await api("doc?no="+encodeURIComponent(no));
+  d.st = UIST(d.st);
+  if (d.fee) d.fee = normFee(d.fee);
+  const fee = normFee(d.fee);
+  if (fee === "Repair + Calibration") d.lines = expandPairLines(d.lines, "repairCal");
+  else if (fee === "Product + Calibration") d.lines = expandPairLines(d.lines, "saleCal");
+  else (d.lines || []).forEach(l => { unpackLineMeta(l); });
+  return d;
+}
 const CUSTINFO = new Map();
 async function custInfo(cid){
   if (!cid) return null;
@@ -87,8 +101,211 @@ async function custInfo(cid){
 }
 const LINE_TYPES = ["In-Lab","On-site","SUB","-"];
 const TYPE_TONE = {"In-Lab":"t-indigo","On-site":"t-info","SUB":"t-warning"};
-const blankLine = o => Object.assign({ln:null,k:null,rc:null,desc:"",manuf:"-",model:"-",sn:"",disc:0,qty:1,up:0,last:null,tisi:"Not",anab:"ANAB",type:"-",cert:"Not",st:"SUBMIT",po:"",poDate:"",fc:"",inv:"",invDate:"",rn:"",lost:"",custId:""}, o);
-function newItem(o){ const kind = quoteKind(Q && Q.fee); const cal = kind==="cal"||kind==="repairCal"||kind==="saleCal"; return blankLine(Object.assign({type: cal ? "In-Lab" : "-"}, o)); }
+const FAULT_SEP = "\nอาการเสีย: ";
+const FEE_MARK = "\n§RC:";
+function splitFault(desc){
+  const s = String(desc == null ? "" : desc);
+  const i = s.indexOf(FAULT_SEP);
+  if (i < 0) return { desc: s, fault: "" };
+  return { desc: s.slice(0, i), fault: s.slice(i + FAULT_SEP.length) };
+}
+function unpackLineMeta(l){
+  if (l.svc || l.fault) return {};
+  const feeAt = String(l.desc || "").indexOf(FEE_MARK);
+  let raw = String(l.desc || ""), upCal = null, upRep = null;
+  if (feeAt >= 0) {
+    const [a, b] = raw.slice(feeAt + FEE_MARK.length).split("|");
+    raw = raw.slice(0, feeAt);
+    upCal = r2(+a || 0); upRep = r2(+b || 0);
+  }
+  const p = splitFault(raw);
+  l.desc = p.desc;
+  l.fault = p.fault;
+  return { upCal, upRep };
+}
+function newPairId(){ return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+const SVC_LABEL = { cal: "ค่าสอบเทียบ", rep: "ค่าซ่อม", prod: "สินค้า" };
+const isSvc = s => s === "cal" || s === "rep" || s === "prod";
+const pairKindOf = fee => { const k = quoteKind(fee); return (k === "repairCal" || k === "saleCal") ? k : ""; };
+function pairMateSvc(svc, kind){
+  if (svc === "cal") return kind === "saleCal" ? "prod" : "rep";
+  if (svc === "rep" || svc === "prod") return "cal";
+  return "";
+}
+function baseName(desc){
+  let s = String(desc || "")
+    .replace(/\s*·\s*ค่าสอบเทียบ\s*$/,"")
+    .replace(/\s*·\s*ค่าซ่อม\s*$/,"")
+    .replace(/\s*·\s*สินค้า\s*$/,"")
+    .trim();
+  if (s === "ค่าสอบเทียบ" || s === "ค่าซ่อม" || s === "สินค้า") return "";
+  return s;
+}
+function withSvcLabel(name, svc){
+  const b = baseName(name);
+  const tag = SVC_LABEL[svc] || "";
+  if (!tag) return b;
+  return b ? b + " · " + tag : tag;
+}
+const blankLine = o => Object.assign({ln:null,k:null,rc:null,calid:"",desc:"",fault:"",svc:"",pair:"",manuf:"",model:"",sn:"",disc:0,qty:1,up:0,last:null,tisi:"Not",anab:"ANAB",type:"-",cert:"Not",st:"SUBMIT",po:"",poDate:"",fc:"",inv:"",invDate:"",rn:"",lost:"",custId:""}, o);
+function lineId(l){ return String(l.calid || (l.rc && l.rc.calid) || "").trim(); }
+function newItem(o){
+  const kind = quoteKind(Q && Q.fee);
+  const cal = kind==="cal"||kind==="repairCal"||kind==="saleCal";
+  const svc = o && o.svc;
+  const type = o && o.type != null ? o.type : (svc === "rep" || svc === "prod" ? "-" : (cal ? "In-Lab" : "-"));
+  return blankLine(Object.assign({type}, o));
+}
+/* คู่บรรทัด: Repair+Cal = ค่าซ่อมแล้วค่าสอบเทียบ · Product+Cal = สินค้า+ค่าสอบเทียบ */
+function addPairItem(base){
+  base = base || {};
+  const kind = quoteKind(Q.fee);
+  const pair = newPairId();
+  const name = baseName(base.desc || "");
+  const shared = {
+    pair, manuf: base.manuf && base.manuf !== "-" ? base.manuf : "", model: base.model && base.model !== "-" ? base.model : "", sn: base.sn || "",
+    k: base.k != null ? base.k : null, rc: base.rc || null, calid: base.calid || (base.rc && base.rc.calid) || "",
+    qty: base.qty || 1, disc: base.disc || 0,
+  };
+  if (kind === "saleCal") {
+    const upProd = base.upProd != null ? r2(+base.upProd || 0) : r2(+base.up || 0);
+    const upCal = base.upCal != null ? r2(+base.upCal || 0) : 0;
+    Q.lines.push(newItem(Object.assign({}, shared, {
+      k: null, svc: "prod", desc: withSvcLabel(name, "prod"), up: upProd, last: base.last != null ? base.last : upProd || null,
+      type: "-", anab: "Not", tisi: "Not", cert: "Not", fault: "",
+    })));
+    Q.lines.push(newItem(Object.assign({}, shared, {
+      svc: "cal", desc: withSvcLabel(name, "cal"), up: upCal, last: null,
+      type: base.type || "In-Lab", anab: base.anab || "ANAB", tisi: base.tisi || "Not", cert: base.cert || "Not", fault: "",
+    })));
+  } else {
+    const upCal = base.upCal != null ? r2(+base.upCal || 0) : r2(+base.up || 0);
+    const upRep = base.upRep != null ? r2(+base.upRep || 0) : 0;
+    Q.lines.push(newItem(Object.assign({}, shared, {
+      k: null, svc: "rep", desc: withSvcLabel(name, "rep"), up: upRep, last: null,
+      type: "-", anab: "Not", tisi: "Not", cert: "Not", fault: base.fault || "",
+    })));
+    Q.lines.push(newItem(Object.assign({}, shared, {
+      svc: "cal", desc: withSvcLabel(name, "cal"), up: upCal, last: base.last != null ? base.last : upCal || null,
+      type: base.type || "In-Lab", anab: base.anab || "ANAB", tisi: base.tisi || "Not", cert: base.cert || "Not", fault: "",
+    })));
+  }
+  return Q.lines.length - 1;
+}
+function inferSvcFromDesc(desc){
+  const s = String(desc || "");
+  if (/·\s*ค่าซ่อม\s*$/.test(s) || /^ค่าซ่อม$/.test(s.trim())) return "rep";
+  if (/·\s*สินค้า\s*$/.test(s) || /^สินค้า$/.test(s.trim())) return "prod";
+  if (/·\s*ค่าสอบเทียบ\s*$/.test(s) || /^ค่าสอบเทียบ$/.test(s.trim())) return "cal";
+  return "";
+}
+function syncGear(a, b){
+  if (!b.manuf && a.manuf) b.manuf = a.manuf;
+  if (!b.model && a.model) b.model = a.model;
+  if (!b.sn && a.sn) b.sn = a.sn;
+  if (!b.calid && a.calid) b.calid = a.calid;
+}
+/* คืนแท็ก svc/pair + ข้อความ · แท็กบริการ (ช่องรายการโชว์แค่ชื่อ → อ่านฟอร์มแล้วแท็กหายได้) */
+function ensurePairMeta(lines, kind){
+  kind = kind || pairKindOf(Q && Q.fee);
+  if (!kind || !lines || !lines.length) return lines || [];
+  const sameGear = (a,b) => baseName(a.desc) === baseName(b.desc)
+    && ["calid","sn","model","manuf","custId"].every(k=>!a[k] || !b[k] || a[k]===b[k]);
+  lines.forEach(l => {
+    if (!l.svc) l.svc = inferSvcFromDesc(l.desc);
+    if (l.svc && l.svc !== "cal") l.svc = kind === "saleCal" ? "prod" : "rep";
+    if (isSvc(l.svc)) l.desc = withSvcLabel(baseName(l.desc), l.svc);
+  });
+  lines.forEach((l, i) => {
+    if (!l.svc || l.pair) return;
+    const want = pairMateSvc(l.svc, kind);
+    if (!want) return;
+    const mate = lines.find((x, j) => j !== i && !x.pair && x.svc === want && sameGear(l,x));
+    const pair = newPairId();
+    l.pair = pair;
+    if (mate) mate.pair = pair;
+  });
+  /* บรรทัดกำพร้า — จับเป็นคู่ติดกัน */
+  for (let i = 0; i < lines.length; i++) {
+    const a = lines[i];
+    if (a.svc) continue;
+    const b = lines[i + 1];
+    const pair = newPairId();
+    const nameA = baseName(a.desc);
+    if (b && !b.svc && sameGear(a,b)) {
+      const nameB = baseName(b.desc) || nameA;
+      if (kind === "saleCal") {
+        a.svc = "prod"; a.pair = pair; a.desc = withSvcLabel(nameA, "prod");
+        a.type = "-"; a.anab = "Not"; a.tisi = "Not"; a.cert = "Not";
+        b.svc = "cal"; b.pair = pair; b.desc = withSvcLabel(nameB, "cal");
+        if (!b.type || b.type === "-") { b.type = "In-Lab"; if (b.anab === "Not") b.anab = "ANAB"; }
+      } else {
+        a.svc = "rep"; a.pair = pair; a.desc = withSvcLabel(nameA, "rep");
+        a.type = "-"; a.anab = "Not"; a.tisi = "Not"; a.cert = "Not";
+        b.svc = "cal"; b.pair = pair; b.desc = withSvcLabel(nameB, "cal");
+        if (!b.type || b.type === "-") { b.type = "In-Lab"; if (b.anab === "Not") b.anab = "ANAB"; }
+      }
+      syncGear(a, b);
+      i++;
+    } else {
+      a.svc = kind === "saleCal" ? "prod" : "rep";
+      a.pair = pair;
+      a.desc = withSvcLabel(nameA, a.svc);
+      if (a.svc === "cal" && (!a.type || a.type === "-")) { a.type = "In-Lab"; if (a.anab === "Not") a.anab = "ANAB"; }
+      if (a.svc === "prod" || a.svc === "rep") { a.type = "-"; a.anab = "Not"; a.tisi = "Not"; a.cert = "Not"; }
+    }
+  }
+  return lines;
+}
+/* Repair+Cal: เรียงในแต่ละคู่ให้ค่าซ่อมอยู่ก่อน ค่าสอบเทียบ */
+function sortRepairCalPairOrder(lines){
+  const used = new Set(), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (used.has(i)) continue;
+    const l = lines[i];
+    if (!l.pair) { out.push(l); used.add(i); continue; }
+    const idxs = [];
+    lines.forEach((x, j) => { if (x.pair === l.pair) idxs.push(j); });
+    idxs.forEach(j => used.add(j));
+    const members = idxs.map(j => lines[j]);
+    out.push(...members.filter(x => x.svc === "rep"), ...members.filter(x => x.svc === "cal"), ...members.filter(x => x.svc !== "rep" && x.svc !== "cal"));
+  }
+  lines.length = 0;
+  lines.push(...out);
+  return lines;
+}
+function expandPairLines(lines, kind){
+  const out = [];
+  for (const raw of lines || []) {
+    const l = blankLine(raw);
+    const fees = unpackLineMeta(l);
+    if (!l.svc) l.svc = inferSvcFromDesc(l.desc);
+    if (kind === "repairCal" && fees.upCal != null && !l.svc) {
+      const pair = newPairId();
+      const name = baseName(l.desc);
+      out.push(blankLine(Object.assign({}, l, {
+        ln: null, k: null, pair, svc: "rep", desc: withSvcLabel(name, "rep"), up: fees.upRep, fault: l.fault || "",
+        type: "-", anab: "Not", tisi: "Not", cert: "Not",
+      })));
+      out.push(blankLine(Object.assign({}, l, {
+        pair, svc: "cal", desc: withSvcLabel(name, "cal"), up: fees.upCal, fault: "",
+      })));
+      continue;
+    }
+    out.push(l);
+  }
+  ensurePairMeta(out, kind);
+  if (kind === "repairCal") sortRepairCalPairOrder(out);
+  return out;
+}
+function lineNeedsFault(l, f){
+  return !!f.fault && (!f.pairLines || l.svc === "rep");
+}
+function pairIndexes(i){
+  const l = Q.lines[i];
+  if (!l || !l.pair) return [i];
+  return Q.lines.map((x, j) => x.pair === l.pair ? j : -1).filter(j => j >= 0);
+}
 function blankQuote(){
   return { no:"", isNew:true, rev:0, st:"DRAFT", legacy:false, date:ASOF, cn:"", branch:BRANCH[0], sender:SENDER[0], quoteBy:(window.AUTH&&AUTH.name)||"", appr:APPR[0],
     recall:false, ref:false, refNo:"", fee:FEES[0], project:FEES[0], referSale:"", validity:"30 Days", delivery:"7 - 14 Days", deliverTo:"",
@@ -99,24 +316,12 @@ function blankQuote(){
 }
 
 /* ---------- state ---------- */
-let Q = null, edit = false, editRow = -1, selRows = new Set(), lastNo = "";
+let Q = null, edit = false, costEdit = false, editRow = -1, selRows = new Set(), lastNo = "";
 const fold = { cost:false, notes:false };
-function lineTotal(l){ return r2(l.up*l.qty*(1-(+l.disc||0)/100)); }
-function lineSub(q){ return r2((q.lines||[]).reduce((s,l)=>s+lineTotal(l),0)); }
-function docDisc(q){
-  const sub = lineSub(q);
-  if (q && q.specialMode==="pct") {
-    let pct = r2(+q.specialPct || 0);
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
-    return { sub, mode:"pct", pct, baht:r2(sub * pct / 100) };
-  }
-  let baht = r2(q && q.special || 0);
-  if (baht < 0) baht = 0;
-  if (baht > sub) baht = sub;
-  return { sub, mode:"baht", pct:0, baht };
-}
-function totals(q){ const d = docDisc(q); const net = r2(d.sub-d.baht); const vat = r2(net*(PCal.form().vat||0)/100); return {sub:d.sub, net, vat, grand:r2(net+vat), special:d.baht, mode:d.mode, pct:d.pct}; }
+const lineTotal = QuoteMoney.line;
+const lineSub = q => QuoteMoney.totals(q).sub;
+function docDisc(q){ const d=QuoteMoney.totals(q); return {...d, baht:d.special}; }
+function totals(q){ return QuoteMoney.totals(q, PCal.form().vat); }
 function applySpecial(raw, mode){
   mode = mode==="pct" ? "pct" : "baht";
   let n = r2(+raw || 0);
@@ -147,20 +352,37 @@ const cheap = l => +l.last > 0 && l.up < +l.last * 0.9;
 async function open(no, opts){
   opts = opts || {};
   busy(true);
-  try { const q = await getDoc(no); Q = q; lastNo = q.no; }
+  try {
+    const q = await getDoc(no);
+    flushDraft();
+    Q = q; lastNo = q.no;
+    edit = !!opts.edit; costEdit = false; editRow = -1; selRows.clear();
+    await maybeRestore(opts.skipRestore);
+    if (Q !== q) return false;
+  }
   catch(e) { toast(e.message); return false; }
   finally { busy(false); }
-  edit = !!opts.edit; editRow = -1; maybeRestore(); selRows.clear();
   if (location.hash !== "#qn="+encodeURIComponent(Q.no)) history.replaceState(null, "", "#qn="+encodeURIComponent(Q.no));
   render(); return true;
 }
-const leaveOk = () => !edit || confirm("ยังไม่ได้บันทึกการแก้ไข ต้องการออกจากใบนี้หรือไม่?");
+const leaveOk = () => !(edit || costEdit) || confirm("ยังไม่ได้บันทึกการแก้ไข ต้องการออกจากใบนี้หรือไม่?");
 $("bOpen").onclick = ()=>{ const n=$("openNo").value.trim().toUpperCase(); if(n && leaveOk()) open(n); };
 $("openNo").addEventListener("keydown", e=>{ if(e.key==="Enter") $("bOpen").click(); });
 const step = d => { if(!Q||Q.isNew||!leaveOk()) return; const i=NUMS.indexOf(Q.no); if(i<0) return; const j=i+d; if(j>=0&&j<NUMS.length) open(NUMS[j]); };
 $("bPrev").onclick = ()=>step(1); $("bNext").onclick = ()=>step(-1);
 $("bNew").onclick = ()=>newQuote();
-function startEdit(o){ o = o || {}; readForm(); edit = true; if (o.row != null) editRow = o.row; if (o.fold) fold[o.fold] = true; selRows.clear(); render(); }
+/* กติกาแก้ใบ (lock จาก server) : STATUS = ได้ PO ขึ้นไป / ปิดแล้ว  LEGACY = ใบจากโปรแกรมเดิม  REV = ส่งแล้ว ต้องออก Revision ก่อน */
+const LOCK_MSG = {
+  STATUS: "ใบนี้ได้ PO / รับงาน / ปิดแล้ว แก้หัวใบ ราคา รายการ และต้นทุนไม่ได้ (บันทึกสถานะ การติดตาม และไฟล์ได้)",
+  LEGACY: "ใบจากโปรแกรมเดิม หัวใบและรายการแก้ที่โปรแกรมเดิม ที่นี่แก้ได้เฉพาะต้นทุน สถานะ และการติดตาม",
+  REV: "ใบนี้ส่งลูกค้าแล้ว ถ้าจะแก้ราคาหรือรายการ ให้ออก Revision ก่อน (ต้นทุนแก้ได้เลย)",
+};
+const docLock = () => (Q && !Q.isNew && Q.lock) || "";
+function startCost(){ readForm(); costEdit = true; fold.cost = true; render(); const c = $("sCost"); if (c) c.scrollIntoView({behavior:"smooth"}); }
+function startEdit(o){ o = o || {};
+  const lk = docLock();
+  if (lk) { if (o.fold === "cost" && lk !== "STATUS") startCost(); else toast(LOCK_MSG[lk]); return; }
+  readForm(); edit = true; if (o.row != null) editRow = o.row; if (o.fold) fold[o.fold] = true; selRows.clear(); render(); }
 
 /* ---------- ตรวจก่อนส่ง ---------- */
 function sendWhy(q){
@@ -226,11 +448,16 @@ function renderHead(){
   const badges = [`<span class="badge s-${st}">${esc(QST[st]||st)}</span>`, `<span class="badge t-info">${esc(FEE_TH[q.fee]||q.fee)}</span>`];
   if (q.recall) badges.push(`<span class="badge src-R">จาก Recall</span>`);
   if (q.legacy) badges.push(`<span class="badge s-DRAFT" title="หัวใบและสถานะรายการดึงจากโปรแกรมเดิมทุกคืน">จากโปรแกรมเดิม</span>`);
+  if (saved && q.lock) badges.push(`<span class="badge s-DRAFT" title="${esc(LOCK_MSG[q.lock])}">${q.lock === "REV" ? "ส่งแล้ว · แก้ผ่าน Revision" : q.lock === "LEGACY" ? "แก้ได้เฉพาะต้นทุน" : "ล็อกการแก้ไข"}</span>`);
   if (saved && q.openDisc) badges.push(`<a class="badge s-LOST" href="${reviewHref()}#disc" style="text-decoration:none" title="ต้องตกลงกับลูกค้าก่อนรับงาน">ไม่ตรงกับสัญญา ${q.openDisc} เรื่อง</a>`);
   let acts = "";
-  if (!edit && saved) {
+  if (!edit && !costEdit && saved) {
     const send = label => `<button class="btn primary" data-a="send" ${why ? `disabled title="${esc(why)}"` : ""}>${label}</button>`;
-    const primary = st === "DRAFT" ? `<button class="btn" data-a="edit">แก้ไข</button>${send("ส่งให้ลูกค้า")}`
+    const lk = q.lock, canRev = !q.legacy && lk !== "STATUS";
+    const primary = lk === "STATUS" ? ""
+      : lk === "LEGACY" ? `<button class="btn" data-a="cost">แก้ต้นทุน</button>`
+      : lk === "REV" ? `<button class="btn" data-a="cost">แก้ต้นทุน</button><button class="btn primary" data-a="revise" title="เก็บฉบับที่ส่งไว้ในประวัติ แล้วเปิดฉบับใหม่ให้แก้">ออก Revision เพื่อแก้</button>`
+      : st === "DRAFT" ? `<button class="btn" data-a="edit">แก้ไข</button>${send("ส่งให้ลูกค้า")}`
       : st === "SUBMIT" && q.unsentRev ? `<button class="btn" data-a="edit">แก้ไข</button>${send("ส่งฉบับแก้ไข")}`
       : `<button class="btn primary" data-a="edit">แก้ไข</button>`;
     acts = `<button class="btn" data-a="print">พิมพ์</button>
@@ -238,10 +465,11 @@ function renderHead(){
       <details class="dd"><summary class="btn">อื่น ๆ ▾</summary><div class="ddm">
         <button data-a="mail">ส่งอีเมล</button>
         <button data-a="copy">คัดลอกเป็นใบใหม่</button>
-        <button data-a="revise" title="เก็บฉบับเดิมไว้ในประวัติแล้วเพิ่มเลข Revision">ออก Revision</button>
+        ${canRev ? `<button data-a="revise" title="เก็บฉบับเดิมไว้ในประวัติแล้วเพิ่มเลข Revision">ออก Revision</button>` : ""}
         <hr>
         ${isCal(q) ? `<a href="${reviewHref()}">ทบทวนสัญญา</a>` : ""}
         <a href="${apprHref()}">ขออนุมัติ / ดูการอนุมัติ</a>
+        ${q.canWithdraw ? `<button data-a="withdraw" title="เช่น จะแก้ราคาก่อนแล้วค่อยขอใหม่">ถอนคำขออนุมัติ</button>` : ""}
         ${st==="DRAFT" && !q.legacy ? `<hr><button data-a="delete" class="danger">ลบใบร่าง</button>` : ""}
       </div></details>${primary}`;
   }
@@ -254,11 +482,14 @@ function renderHead(){
     <div class="did"><div class="dline"><h2 class="dno">${esc(q.no || "ใบใหม่")}</h2>${q.no ? `<span>Rev. ${q.rev}</span>` : `<span class="lmeta">ได้เลขเมื่อบันทึก</span>`}${badges.join("")}</div>
       <div class="dmeta">${meta}</div></div>
     <div class="dacts"><div class="dtotal"><div class="l">รวมทั้งสิ้น (รวม VAT ${PCal.form().vat}%)</div><div class="v">${fmtM(t.grand)} <small class="lmeta">${esc(q.curr)}</small></div></div>${acts}</div>
-  </div><ol class="steps">${stepsOf(q).map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join("")}</ol>`;
+  </div>${saved && q.lock && !edit ? `<div class="hint info" style="margin:8px 0 0">${esc(LOCK_MSG[q.lock])}</div>` : ""}<ol class="steps">${stepsOf(q).map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join("")}</ol>`;
 }
 $("head").addEventListener("click", async e=>{ const b=e.target.closest("[data-a]"); if(!b || b.disabled) return; const a=b.dataset.a;
   const dd = b.closest("details"); if (dd) dd.open = false;
   if (a==="edit") startEdit();
+  else if (a==="cost") startCost();
+  else if (a==="withdraw"){ const why = prompt("ถอนคำขออนุมัติของ " + Q.no + "\nเหตุผล (ไม่บังคับ)", ""); if (why === null) return;
+    if (!(await call("approve-withdraw", {no:Q.no, reason:why.trim()}))) return; await open(Q.no); toast("ถอนคำขออนุมัติแล้ว แก้ใบแล้วขอใหม่ได้"); }
   else if (a==="send"){ const err=validate(); if(err){ toast(err); return; }
     const again = !!Q.unsentRev;
     if (!(await call("status", {no:Q.no, st:"SUBMIT"}))) return;
@@ -268,7 +499,7 @@ $("head").addEventListener("click", async e=>{ const b=e.target.closest("[data-a
     if (!(await call("revision", {no:Q.no}))) return; await open(Q.no, {edit:true}); toast("Revision "+Q.rev+" แก้ไขแล้วกดบันทึก"); }
   else if (a==="delete"){ if(!confirm("ลบใบร่าง "+Q.no+" ทั้งใบ?")) return;
     if (!(await call("delete", {no:Q.no}))) return; const no = Q.no; await loadLookups(); toast("ลบ "+no+" แล้ว"); lastNo = ""; if (NUMS.length) open(NUMS[0]); else newQuote(); }
-  else if (a==="print"){ PCal.print(Q, $("printArea")); }
+  else if (a==="print"){ await printQuote(); }
   else if (a==="mail"){ mailDlg(); }
 });
 document.addEventListener("click", e=>{ document.querySelectorAll("details.dd[open]").forEach(d=>{ if(!d.contains(e.target)) d.open=false; }); });
@@ -276,52 +507,176 @@ document.addEventListener("click", e=>{ document.querySelectorAll("details.dd[op
 /* ---------- แถบบันทึก ---------- */
 function renderSaveBar(){
   const bar = $("saveBar");
-  bar.hidden = !edit;
-  if (!edit) return;
-  bar.innerHTML = `<div><span class="badge t-warning">${Q.isNew ? "ใบใหม่ ยังไม่บันทึก" : "กำลังแก้ไข ยังไม่บันทึก"}</span>
-    <span class="lmeta" style="flex:1">ร่างเก็บไว้ในเครื่องนี้อัตโนมัติ ถ้าปิดหน้าไปจะกู้คืนได้ภายใน 7 วัน</span>
+  bar.hidden = !(edit || costEdit);
+  if (bar.hidden) return;
+  bar.innerHTML = `<div><span class="badge t-warning">${Q.isNew ? "ใบใหม่ ยังไม่บันทึก" : costEdit ? "กำลังแก้ต้นทุน ยังไม่บันทึก" : "กำลังแก้ไข ยังไม่บันทึก"}</span>
+    <span class="lmeta" id="draftStatus" role="status" style="flex:1">${esc(draft?.status || "เก็บร่างอัตโนมัติ 7 วัน")}</span>
     <button class="btn" data-a="undo">ยกเลิกการแก้</button><button class="btn primary" data-a="save">บันทึก</button></div>`;
 }
 $("saveBar").addEventListener("click", async e=>{ const b=e.target.closest("[data-a]"); if(!b) return;
-  if (b.dataset.a==="undo"){ if (Q.isNew) { clearDraft(""); if (lastNo) await open(lastNo); else { Q = blankQuote(); edit = true; render(); } } else { clearDraft(Q.no); await open(Q.no); } }
-  else if (b.dataset.a==="save"){ readForm(); const err=validate(); if(err){ toast(err); return; }
-    const wasNew = Q.isNew;
-    const r = await call("doc", payload()); if(!r) return;
-    if (wasNew) await loadLookups();
-    if (await open(r.no)) { clearDraft(r.no); clearDraft(""); toast(wasNew ? "สร้าง "+r.no+" แล้ว" : "บันทึกแล้ว"); } }
+  if (b.dataset.a==="undo"){
+    const no = Q.no || lastNo;
+    await clearDraft();
+    edit = costEdit = false;
+    if (no) await open(no, {skipRestore:no===Q.no}); else await newQuote();
+  }
+  else if (b.dataset.a==="save" && costEdit){ if (await saveCost()) toast("บันทึกต้นทุนแล้ว"); }
+  else if (b.dataset.a==="save"){ const wasNew = Q.isNew; if (await saveDoc()) toast(wasNew ? "สร้าง "+Q.no+" แล้ว" : "บันทึกแล้ว"); }
 });
-function newQuote(){ if(!leaveOk()) return; Q = blankQuote(); maybeRestore(); edit=true; editRow=-1; selRows.clear(); history.replaceState(null, "", "#new"); render(); }
+async function newQuote(){
+  if(!leaveOk()) return;
+  flushDraft();
+  const q = Q = blankQuote();
+  edit=true; costEdit=false; editRow=-1; selRows.clear();
+  busy(true);
+  try { await maybeRestore(); } finally { busy(false); }
+  if (Q !== q) return;
+  history.replaceState(null, "", "#new"); render();
+}
 function validate(){ if(!Q.cust) return "กรุณาเลือกลูกค้า"; if(!Q.lines.length) return "ยังไม่มีรายการ"; if(!Q.quoteBy) return "กรุณาเลือกผู้เสนอ"; return ""; }
+/* บันทึกหัวใบ+รายการ · คืน true เมื่อสำเร็จ (เปิดใบล่าสุดแล้ว) */
+async function saveDoc(){
+  readForm();
+  const err = validate(); if (err) { toast(err); return false; }
+  const wasNew = Q.isNew;
+  const r = await call("doc", payload()); if (!r) return false;
+  await clearDraft();
+  edit = false; Q.no = r.no; Q.isNew = false; Q.version = r.version;
+  if (wasNew) await loadLookups().catch(e=>toast(e.message));
+  return !!(await open(r.no, {skipRestore:true}));
+}
+async function saveCost(){
+  readForm();
+  const r = await call("cost", { no: Q.no, version:Q.version, cost: Q.cost, costNew: !Q.hasCost });
+  if (!r) return false;
+  await clearDraft();
+  costEdit = false;
+  return !!(await open(Q.no, {skipRestore:true}));
+}
+/* พิมพ์: บันทึก/โหลดข้อมูลล่าสุดจากฐานก่อน แล้วค่อยเปิดหน้าพิมพ์ */
+async function printQuote(){
+  if (costEdit) {
+    if (!(await saveCost())) return;
+  } else if (edit || Q.isNew) {
+    if (!(await saveDoc())) return;
+  } else if (Q.no) {
+    if (!(await open(Q.no, {skipRestore:true}))) return;
+  } else {
+    toast("บันทึกใบก่อนจึงจะพิมพ์ได้"); return;
+  }
+  try { PCal.print(Q, $("printArea")); } catch(e) { toast(e.message); }
+}
+const headerKeys = ["date","cn","branch","sender","quoteBy","appr","recall","ref","refNo","fee","project","referSale","validity","delivery","deliverTo","cid","cust","contact",
+  "addr","telC","email","reference","credit","due","term","discPerItem","special","specialMode","specialPct","curr","cnFile","poFile","remark","noteItem"];
 function payload(){
+  if (pairKindOf(Q.fee)) ensurePairMeta(Q.lines);
   const d = docDisc(Q); Q.special = d.baht; Q.specialMode = d.mode; Q.specialPct = d.mode==="pct" ? d.pct : 0;
-  const h = {}; ["date","cn","branch","sender","quoteBy","appr","recall","ref","refNo","fee","project","referSale","validity","delivery","deliverTo","cid","cust","contact",
-    "addr","telC","email","reference","credit","due","term","discPerItem","special","specialMode","specialPct","curr","cnFile","poFile","remark","noteItem"].forEach(k=>h[k]=Q[k]);
-  return { no:Q.isNew?null:Q.no, h, cost:Q.cost, costNew:!Q.hasCost,
-    lines:Q.lines.map(l=>({ln:l.ln, k:l.k, desc:l.desc, manuf:l.manuf, model:l.model, sn:l.sn, disc:l.disc, qty:l.qty, up:l.up, last:l.last, tisi:l.tisi, anab:l.anab, type:l.type, cert:l.cert, custId:l.custId && l.custId!==Q.cid ? l.custId : ""})) };
+  const h = Object.fromEntries(headerKeys.map(k=>[k,Q[k]]));
+  return { no:Q.isNew?null:Q.no, version:Q.version, h, cost:Q.cost, costNew:!Q.hasCost,
+    lines:Q.lines.map(l=>{
+      const f = kindFlags();
+      return {ln:l.ln, k:l.k, calid:lineId(l), desc:l.svc ? baseName(l.desc) : l.desc,
+        svc:f.pairLines ? l.svc : "", pair:f.pairLines ? l.pair : "", fault:lineNeedsFault(l,f) ? l.fault : "",
+        manuf:l.manuf, model:l.model, sn:l.sn, disc:l.disc, qty:l.qty, up:l.up, last:l.last, tisi:l.tisi, anab:l.anab, type:l.type, cert:l.cert, custId:l.custId && l.custId!==Q.cid ? l.custId : ""};
+    }) };
 }
 
-/* ---------- ร่างในเครื่อง ---------- */
-function draftKey(no){ return "qt-draft:" + (no || "new"); }
-function clearDraft(no){ try { localStorage.removeItem(draftKey(no)); } catch (e) { /* ไม่เป็นไร */ } }
+/* ---------- ร่าง 7 วัน แยกฐาน / ผู้ใช้ / ใบ ---------- */
+let draft = null;
+function draftState(d, text){
+  d.status = text;
+  if (d === draft && $("draftStatus")) $("draftStatus").textContent = text;
+}
+function draftBody(){
+  const fields = Object.fromEntries(headerKeys.map(k=>[k,Q[k]]));
+  return JSON.stringify({q:{...fields, no:Q.no, version:Q.version, cost:Q.cost, lines:Q.lines}, costOnly:costEdit});
+}
 function stashDraft(){
-  if (!edit || !Q) return;
-  clearTimeout(stashDraft.t);
-  stashDraft.t = setTimeout(() => {
-    try { localStorage.setItem(draftKey(Q.isNew ? "" : Q.no), JSON.stringify({ at: Date.now(), q: Q })); } catch (e) { /* ที่เก็บของเบราว์เซอร์เต็ม */ }
-  }, 700);
+  const d = draft;
+  if (!d || d.closed || d.owner !== Q || (!edit && !costEdit) || !d.ready) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(flushDraft, 700);
 }
-const offered = new Set();
-function maybeRestore(){
-  const key = Q && Q.no && !Q.isNew ? Q.no : "new";
-  if (offered.has(key)) return;
-  offered.add(key);
-  let raw; try { raw = localStorage.getItem(draftKey(key === "new" ? "" : key)); } catch (e) { return; }
-  if (!raw) return;
-  let d; try { d = JSON.parse(raw); } catch (e) { return; }
-  if (!d || !d.q || Date.now() - d.at > 7 * 86400000) return;
-  if (!confirm("มีร่างที่ยังไม่ได้บันทึก ต้องการกู้คืนหรือไม่?")) return;
-  Q = d.q; edit = true;
+function flushDraft(){
+  const d = draft;
+  if (!d?.timer || d.owner !== Q) return;
+  clearTimeout(d.timer); d.timer = null;
+  if (!edit && !costEdit) return;
+  readForm();
+  const body = draftBody();
+  if (body === d.last) return;
+  d.last = body;
+  const data = {...JSON.parse(body), at:Date.now(), draftVersion:d.version};
+  let local = false;
+  try { localStorage.setItem(d.key, JSON.stringify(data)); local = true; } catch(e) { /* storage unavailable */ }
+  draftState(d, "กำลังเก็บร่าง…");
+  // Queue snapshots, not mutable Q: a slow response must not touch a different quotation.
+  d.pending = d.pending.then(async ()=>{
+    if (d.closed) return;
+    try {
+      const r = await api("editor-draft", {...data, no:d.no, draftVersion:d.version});
+      d.version = r.draftVersion;
+      if (d.last !== body) return;
+      try { localStorage.removeItem(d.key); } catch(e) { /* optional fallback */ }
+      draftState(d, "เก็บร่างบนเซิร์ฟเวอร์แล้ว · กู้คืนได้ 7 วัน");
+    } catch(e) {
+      if (d.last !== body) return;
+      d.last = null;
+      draftState(d, (local ? "เก็บร่างในเครื่องเท่านั้น" : "เก็บร่างไม่ได้") +
+        (e.status === 409 ? " · "+e.message : " · เชื่อมต่อใหม่เพื่อลองอีกครั้ง"));
+    }
+  });
 }
+async function clearDraft(){
+  const d = draft;
+  if (!d) return;
+  d.closed = true; clearTimeout(d.timer); d.timer = null;
+  try { localStorage.removeItem(d.key); } catch(e) { /* optional fallback */ }
+  await d.pending;
+  if (d.version) {
+    try { await api("editor-draft", {no:d.no, clear:true, draftVersion:d.version}); }
+    catch(e) { toast("ลบร่างบนเซิร์ฟเวอร์ไม่ได้ · "+e.message); }
+  }
+}
+async function maybeRestore(skip){
+  const no = Q.no || "", key = `qt-draft:${DB}:${window.AUTH.login}:${no || "new"}`;
+  const prior = draft;
+  const d = draft = {no, key, owner:Q, last:draftBody(), pending:Promise.resolve(), ready:false};
+  if (prior?.key === key) await prior.pending;
+  let remote, local;
+  try { remote = await api("editor-draft?no="+encodeURIComponent(no)); }
+  catch(e) { d.status = "ยังโหลดร่างจากเซิร์ฟเวอร์ไม่ได้"; }
+  if (d !== draft) return;
+  d.ready = true;
+  try {
+    local = JSON.parse(localStorage.getItem(key));
+    if (local && Date.now()-local.at > 7*86400000) { localStorage.removeItem(key); local = null; }
+  } catch(e) { /* optional fallback */ }
+  d.version = remote?.draftVersion || null;
+  const saved = local?.q && (!remote || local.at > remote.at) ? local : remote;
+  if (!saved || skip) return;
+  const q = saved.q;
+  if (q.no !== no || q.version !== Q.version || (saved.costOnly ? docLock()==="STATUS" : docLock())) {
+    toast("พบร่างเก่า แต่ใบถูกเปลี่ยนหรือถูกล็อกแล้ว จึงเปิดฉบับล่าสุด");
+    return;
+  }
+  if (!confirm("พบร่างเมื่อ "+new Date(saved.at).toLocaleString("th-TH")+" ต้องการกู้คืนหรือไม่?")) return;
+  if (saved.costOnly) { Q.cost = q.cost; costEdit = true; edit = false; fold.cost = true; }
+  else {
+    for (const k of headerKeys) if (k in q) Q[k] = q[k];
+    Q.cost = q.cost;
+    const pk = pairKindOf(Q.fee);
+    Q.lines = pk ? expandPairLines(q.lines, pk) : q.lines;
+    edit = true;
+  }
+  d.status = "กู้คืนร่างแล้ว · ยังไม่ได้บันทึกใบ";
+  if (saved === remote) d.last = draftBody();
+}
+document.addEventListener("input", stashDraft);
+document.addEventListener("change", stashDraft);
+window.addEventListener("online", stashDraft);
+window.addEventListener("pagehide", flushDraft);
+document.addEventListener("visibilitychange", ()=>{ if (document.hidden) flushDraft(); });
 
 /* ---------- render ---------- */
 function render(){
@@ -334,6 +689,10 @@ const lineMode = () => !edit && !Q.isNew && qStatus(Q) !== "DRAFT";
 
 function renderMain(){
   const q = Q;
+  if (pairKindOf(q.fee)) {
+    ensurePairMeta(q.lines);
+    if (quoteKind(q.fee) === "repairCal" && editRow < 0) sortRepairCalPairOrder(q.lines);
+  }
   $("docMain").innerHTML = `${q.legacy && edit ? `<div class="hint">ใบนี้มาจากโปรแกรมเดิม (CalLAB) · ระบบดึงหัวใบและสถานะรายการจากโปรแกรมเดิมทุกคืน ถ้าแก้ที่นี่ ค่าที่โปรแกรมเดิมมีจะเขียนทับในคืนนั้น ให้แก้ที่โปรแกรมเดิมด้วย</div>` : ""}
     ${q.recall ? recallBox() : ""}
     <section class="sect" id="sCust">${edit ? custForm() : custView()}</section>
@@ -381,7 +740,7 @@ function custForm(){
       <div><label for="cDeliv">${esc(DELIV[q.fee] || "เข้าสอบเทียบ")}</label><input type="text" id="cDeliv" value="${esc(q.delivery)}"></div>
       <div class="w2"><label for="cDelivTo">ส่งที่</label><input type="text" id="cDelivTo" value="${esc(q.deliverTo)}"></div>
       <div><label for="cBranch">สาขา</label>${sel("cBranch",BRANCH,q.branch)}</div>
-      <div><label for="cSender">ผู้ส่ง</label>${sel("cSender",SENDER,q.sender)}</div>
+      <div class="w2"><label for="cSender">ผู้ส่ง</label>${sel("cSender",SENDER,q.sender)}</div>
       <div><label for="cCn" title="Customer Request No.">เลขคำขอลูกค้า</label><input type="text" id="cCn" value="${esc(q.cn)}"></div>
       <div><label for="cReference">อ้างอิง</label><input type="text" id="cReference" value="${esc(q.reference)}"></div>
       <div class="w2"><label>ชนิดใบ</label><div class="chk"><label><input type="checkbox" id="cRecall" ${q.recall?"checked":""}> จาก Recall</label><label><input type="checkbox" id="cRef" ${q.ref?"checked":""}> อ้างอิง QN เดิม</label>
@@ -400,12 +759,24 @@ function bindCust(){
   fillLists();
   $("cCid").onchange = ()=>pickCustomer(custIdx.get($("cCid").value.trim().toUpperCase()));
   $("cCust").onchange = ()=>pickCustomer(CUST.indexOf($("cCust").value.trim()));
-  $("cFee").onchange = ()=>{ readForm(); render(); };
+  $("cFee").onchange = ()=>{
+    readForm();
+    if (pairKindOf(Q.fee)) ensurePairMeta(Q.lines);
+    else Q.lines.forEach(l=>{ if(l.svc) { l.desc=baseName(l.desc); l.pair=l.svc=""; } });
+    render();
+  };
   $("cRecall").onchange = e=>{ readForm(); if(e.target.checked){ if(!Q.cid){ e.target.checked=false; Q.recall=false; toast("เลือกลูกค้าก่อน แล้วติ๊ก Recall"); return; } openRecall(); } else { Q.recall=false; render(); } };
   $("cRef").onchange = e=>{ $("cRefNo").style.display = e.target.checked?"":"none"; };
   $("cRefNo").onchange = async ()=>{ const no=$("cRefNo").value.trim().toUpperCase(); if(!no) return; readForm();
     let r; try { busy(true); r = await getDoc(no); } catch(e) { toast("ไม่พบ QN อ้างอิง "+no); return; } finally { busy(false); }
-    Q.lines = Q.lines.concat(r.lines.map(l=>blankLine({desc:l.desc,manuf:l.manuf,model:l.model,sn:l.sn,disc:l.disc,qty:l.qty,up:l.up,last:l.up,tisi:l.tisi,anab:l.anab,type:l.type,cert:l.cert,custId:l.custId||""})));
+    const pairs = new Map();
+    Q.lines = Q.lines.concat(r.lines.map(l=>{
+      const paired = l.pair && pairKindOf(Q.fee);
+      if (paired && !pairs.has(l.pair)) pairs.set(l.pair,newPairId());
+      return blankLine({calid:l.calid||"",desc:l.svc && !paired ? baseName(l.desc) : l.desc,
+        svc:paired ? l.svc : "", pair:paired ? pairs.get(l.pair) : "", fault:l.fault||"",
+        manuf:l.manuf,model:l.model,sn:l.sn,disc:l.disc,qty:l.qty,up:l.up,last:l.up,tisi:l.tisi,anab:l.anab,type:l.type,cert:l.cert,custId:l.custId||""});
+    }));
     toast(`คัดลอก ${r.lines.length} รายการจาก ${r.no}`); render(); };
 }
 function loadCustReqs(){
@@ -440,7 +811,7 @@ async function pickCustomer(ci){
 }
 /* อ่านค่าจากฟอร์มที่เปิดอยู่ (ส่วนที่ไม่ได้เปิดไม่แตะ) */
 function readForm(){
-  if (!edit) return; const g=id=>$(id)?$(id).value:undefined, set=(k,v)=>{ if(v!==undefined) Q[k]=v; };
+  if (!edit && !costEdit) return; const g=id=>$(id)?$(id).value:undefined, set=(k,v)=>{ if(v!==undefined) Q[k]=v; };
   if ($("qSpecial")) applySpecial($("qSpecial").value, $("qSpecialMode").value);
   if ($("cDate")){
     set("date",g("cDate")); set("cn",g("cCn")); set("branch",g("cBranch")); set("sender",g("cSender")); set("quoteBy",g("cQuoteBy")); set("appr",g("cAppr"));
@@ -451,6 +822,33 @@ function readForm(){
   }
   if ($("cRemark")) { set("remark",g("cRemark")); set("noteItem",g("cNote")); }
   document.querySelectorAll("#sCost [data-c]").forEach(el=>{ const k=el.dataset.c; Q.cost[k] = el.type==="number" ? (+el.value||0) : el.value; });
+  /* ดึงค่าจากช่องรายการที่กำลังแก้ (เช่น ID) ก่อนบันทึก — ไม่รอแค่ change/blur */
+  if (edit) {
+    document.querySelectorAll("#sItems tr[data-i] [data-f]").forEach(el=>{
+      const tr = el.closest("tr[data-i]"); if (!tr) return;
+      const l = Q.lines[+tr.dataset.i]; if (!l) return;
+      const fk = el.dataset.f;
+      if (fk === "ab") { setAb(l, el.value); return; }
+      l[fk] = ["disc","qty","up"].includes(fk) ? (+el.value||0) : el.value;
+      if (fk==="disc") { if (l.disc<0) l.disc=0; if (l.disc>100) l.disc=100; Q.discPerItem=true; }
+      if (fk==="custId") l.custId = String(l.custId||"").trim()===Q.cid ? "" : String(l.custId||"").trim();
+      if (fk==="calid") l.calid = String(l.calid||"").trim();
+    });
+    if (editRow >= 0) {
+      const l = Q.lines[editRow];
+      if (l && l.pair) {
+        ["manuf","model","sn","qty","calid"].forEach(fk=>{
+          Q.lines.forEach(x=>{ if (x.pair===l.pair && x!==l) x[fk]=l[fk]; });
+        });
+        /* ช่องรายการมีแค่ชื่อเครื่อง — ใส่แท็กกลับ + ซิงก์ชื่อให้คู่ */
+        if (isSvc(l.svc)) {
+          const name = baseName(l.desc);
+          Q.lines.forEach(x => { if (x.pair === l.pair && isSvc(x.svc)) x.desc = withSvcLabel(name, x.svc); });
+        }
+      }
+    }
+    if (pairKindOf(Q.fee)) ensurePairMeta(Q.lines);
+  }
 }
 
 /* ---------- Recall ---------- */
@@ -492,23 +890,70 @@ async function openRecall(){
   try { xs = await api(`recall-candidates?cid=${encodeURIComponent(Q.cid)}&from=${addDays(ASOF,-180)}&to=${addDays(ASOF,120)}`); }
   catch(e) { toast(e.message); return; } finally { busy(false); }
   const inQ = new Set(Q.lines.filter(l=>l.k!=null).map(l=>+l.k));
-  showModal(`<h3>เลือกเครื่องที่ครบกำหนดจาก Recall · ${esc(Q.cust)}</h3>`, `<div class="mcont"><div class="hint info">ระบบจะเติม <b>ชื่อเครื่อง + Cal. ID, ยี่ห้อ, รุ่น, S/N, ราคาครั้งก่อน</b> และตั้งผู้เสนอตาม Sale ที่ดูแลเครื่อง</div>
-    ${xs.length?`<div class="gridwrap" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="rAll" ${edit?"":"disabled"} aria-label="เลือกทั้งหมด"></th><th>Cal. ID</th><th>ชื่อเครื่อง</th><th>ยี่ห้อ</th><th>รุ่น</th><th>S/N</th><th>ครบกำหนด</th><th>สถานะ</th><th>RN เดิม</th><th>QN เดิม</th><th class="r">ราคาครั้งก่อน</th></tr></thead><tbody>
-    ${xs.map((x,i)=>{ const u = x.inQn && x.inQn!==Q.no ? x.inQn : "", mine = inQ.has(+x.id), d=days(ASOF,x.due), dis=u||mine||!edit;
-      return `<tr><td><input type="checkbox" data-k="${i}" ${dis?"disabled":""} ${mine?"checked":""} aria-label="เลือก ${esc(x.calid)}"></td><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc)}</td><td>${esc(x.manuf)}</td><td>${esc(x.model)}</td><td>${esc(x.sn)}</td><td>${fmtD(x.due)}</td>
-      <td>${u?`<span class="badge src-R">อยู่ใน ${esc(u)}</span>`:mine?'<span class="badge s-PO">อยู่ในใบนี้</span>':d<0?`<span class="badge s-LOST">เกิน ${-d} วัน</span>`:`<span class="badge s-WAIT">อีก ${d} วัน</span>`}</td><td>${esc(x.rn)}</td><td>${esc(x.oldqn)}</td><td class="r">${fmtM(x.price)}</td></tr>`; }).join("")}</tbody></table></div>`
+  const checked = new Set([...inQ].filter(id => xs.some(x => +x.id === id)));
+  const matchRc = (x, q) => {
+    if (!q) return true;
+    const hay = [x.calid, x.desc, x.manuf, x.model, x.sn, x.rn, x.oldqn, x.sale, x.inQn, x.due, x.st].join("\u0001").toLowerCase();
+    return q.toLowerCase().split(/\s+/).filter(Boolean).every(t => hay.includes(t));
+  };
+  const rowHtml = (x, i) => {
+    const u = x.inQn && x.inQn !== Q.no ? x.inQn : "", mine = inQ.has(+x.id), d = days(ASOF, x.due), dis = u || mine || !edit;
+    return `<tr><td><input type="checkbox" data-k="${i}" ${dis?"disabled":""} ${checked.has(+x.id)||mine?"checked":""} aria-label="เลือก ${esc(x.calid)}"></td><td><b>${esc(x.calid)}</b></td><td>${esc(x.desc)}</td><td>${esc(x.manuf)}</td><td>${esc(x.model)}</td><td>${esc(x.sn)}</td><td>${fmtD(x.due)}</td>
+      <td>${u?`<span class="badge src-R">อยู่ใน ${esc(u)}</span>`:mine?'<span class="badge s-PO">อยู่ในใบนี้</span>':d<0?`<span class="badge s-LOST">เกิน ${-d} วัน</span>`:`<span class="badge s-WAIT">อีก ${d} วัน</span>`}</td><td>${esc(x.rn)}</td><td>${esc(x.oldqn)}</td><td class="r">${fmtM(x.price)}</td></tr>`;
+  };
+  showModal(`<h3>เลือกเครื่องที่ครบกำหนดจาก Recall · ${esc(Q.cust)}</h3>`, `<div class="mcont"><div class="hint info">ระบบจะเติม <b>ชื่อเครื่อง + Cal. ID, ยี่ห้อ, รุ่น, SN, ราคาครั้งก่อน</b> และตั้งผู้เสนอตาม Sale ที่ดูแลเครื่อง</div>
+    ${xs.length?`<div class="addbar" style="padding:8px 0;border:0"><input type="search" id="rQ" placeholder="ค้นหา QN, RN, Cal. ID, ชื่อเครื่อง, ยี่ห้อ, รุ่น, SN …" aria-label="ค้นหาเครื่องจาก Recall"><span id="rHit" class="lmeta"></span></div>
+    <div class="gridwrap" style="max-height:420px"><table><thead><tr><th><input type="checkbox" id="rAll" ${edit?"":"disabled"} aria-label="เลือกทั้งหมดที่เห็น"></th><th>Cal. ID</th><th>ชื่อเครื่อง</th><th>ยี่ห้อ</th><th>รุ่น</th><th>SN</th><th>ครบกำหนด</th><th>สถานะ</th><th>RN เดิม</th><th>QN เดิม</th><th class="r">ราคาครั้งก่อน</th></tr></thead><tbody id="rBody"></tbody></table></div>`
       : `<div class="empty">ลูกค้ารายนี้ไม่มีเครื่องที่ครบกำหนดในช่วง -180 ถึง +120 วัน</div>`}</div>
     <div class="mfoot"><span id="rSum" class="lmeta"></span><span class="sp"></span>${edit?"":`<span class="lmeta">กดแก้ไขก่อน จึงจะเพิ่มเครื่องลงใบนี้ได้</span>`}<button class="btn" data-close>ปิด</button>${edit?`<button class="btn primary" id="rOk">เพิ่มรายการ</button>`:""}</div>`);
-  const picked = ()=>[...document.querySelectorAll("#mBody input[data-k]:checked:not(:disabled)")].map(e=>xs[+e.dataset.k]);
-  const sum=()=>{ const c=picked(); $("rSum").textContent=c.length?`เลือก ${c.length} เครื่อง · ${fmtM(c.reduce((s,x)=>s+x.price,0))} บาท`:""; };
-  $("mBody").onchange = e=>{ if(e.target.id==="rAll") document.querySelectorAll("#mBody input[data-k]:not(:disabled)").forEach(c=>c.checked=e.target.checked); sum(); };
+  if (!xs.length) return;
+  const paint = () => {
+    const q = ($("rQ").value || "").trim();
+    const rows = xs.map((x, i) => ({ x, i })).filter(({ x }) => matchRc(x, q));
+    $("rBody").innerHTML = rows.length
+      ? rows.map(({ x, i }) => rowHtml(x, i)).join("")
+      : `<tr><td colspan="11" class="empty">ไม่พบเครื่องที่ตรงกับ “${esc(q)}”</td></tr>`;
+    $("rHit").textContent = q ? `แสดง ${fmtN(rows.length)} / ${fmtN(xs.length)}` : `ทั้งหมด ${fmtN(xs.length)} เครื่อง`;
+    const all = $("rAll");
+    if (all) {
+      const boxes = [...document.querySelectorAll("#rBody input[data-k]:not(:disabled)")];
+      all.checked = boxes.length > 0 && boxes.every(c => c.checked);
+      all.indeterminate = boxes.some(c => c.checked) && !all.checked;
+    }
+    sum();
+  };
+  const picked = () => [...checked].map(id => xs.find(x => +x.id === id)).filter(x => x && !inQ.has(+x.id) && !(x.inQn && x.inQn !== Q.no));
+  const sum = () => { const c = picked(); $("rSum").textContent = c.length ? `เลือก ${c.length} เครื่อง · ${fmtM(c.reduce((s, x) => s + x.price, 0))} บาท` : ""; };
+  $("mBody").onchange = e => {
+    if (e.target.id === "rAll") {
+      document.querySelectorAll("#rBody input[data-k]:not(:disabled)").forEach(c => {
+        c.checked = e.target.checked;
+        const id = +xs[+c.dataset.k].id;
+        if (e.target.checked) checked.add(id); else checked.delete(id);
+      });
+      sum();
+      return;
+    }
+    if (e.target.matches("input[data-k]")) {
+      const id = +xs[+e.target.dataset.k].id;
+      if (e.target.checked) checked.add(id); else checked.delete(id);
+      paint();
+    }
+  };
+  $("rQ").oninput = paint;
   if ($("rOk")) $("rOk").onclick = ()=>{ const c=picked();
     if(!c.length){ closeModal(); if(!Q.lines.some(l=>l.k!=null)){ Q.recall=false; render(); } return; }
-    Q.recall=true; Q.lines = Q.lines.concat(c.map(x=>newItem({k:x.id, rc:{calid:x.calid, due:x.due, rn:x.rn, oldqn:x.oldqn}, desc:(x.desc+"  "+x.calid).trim(), manuf:x.manuf, model:x.model, sn:x.sn, up:r2(x.price), last:r2(x.price)})));
+    Q.recall=true;
+    c.forEach(x=>{
+      const base = {k:x.id, rc:{calid:x.calid, due:x.due, rn:x.rn, oldqn:x.oldqn}, calid:x.calid || "", desc:x.desc || "", manuf:x.manuf, model:x.model, sn:x.sn, up:r2(x.price), last:r2(x.price)};
+      if (kindFlags().pairLines) addPairItem(base);
+      else Q.lines.push(newItem(base));
+    });
     const cnt={}; c.forEach(x=>{ if(x.sale) cnt[x.sale]=(cnt[x.sale]||0)+1; }); const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]; if(top) Q.quoteBy=top;
     if (Q.fee==="Calibration Fee" && (!Q.project||Q.project==="Calibration Fee")) Q.project = "Calibration Fee - Recall "+c.length+" เครื่อง";
     closeModal(); toast(`เพิ่ม ${c.length} เครื่องจาก Recall แล้ว`); render(); };
-  sum();
+  paint();
+  $("rQ").focus();
 }
 
 /* ---------- รายการ ---------- */
@@ -520,13 +965,21 @@ function priceGap(l){
   if (!diff) return `<span class="age">ครั้งก่อน ${fmtM(last)}</span>`;
   return `<span class="age${cheap(l) ? " late" : ""}">ครั้งก่อน ${fmtM(last)} · ${diff > 0 ? "+" : ""}${diff}%</span>`;
 }
-function kindFlags(){ const kind = quoteKind(Q.fee); return { cal: kind==="cal"||kind==="repairCal"||kind==="saleCal", gear: kind==="cal"||kind==="repair"||kind==="repairCal"||kind==="saleCal", modelCol: kind==="product"||kind==="rental" }; }
-function calChips(l){
-  const out = [];
-  if (l.type && l.type !== "-") out.push(`<span class="badge ${TYPE_TONE[l.type]||"t-neutral"}">${esc(l.type==="SUB"?"SUB ส่งภายนอก":l.type)}</span>`);
-  const extra = [l.anab==="ANAB"?"ANAB":"", l.tisi==="TISI"?"TISI":"", l.cert!=="Not"?l.cert:""].filter(Boolean);
-  if (extra.length) out.push(`<span class="badge t-neutral">${esc(extra.join(" · "))}</span>`);
-  return out.join(" ");
+function kindFlags(){
+  const kind = quoteKind(Q.fee);
+  const pairLines = kind==="repairCal"||kind==="saleCal";
+  const cal = kind==="cal"||kind==="repairCal"||kind==="saleCal";
+  return {
+    cal,
+    /* ID (CalID) เฉพาะใบสอบเทียบ · ไม่ใช้กับ Product / Training Fee / Repair Fee */
+    idCol: cal,
+    gear: kind==="cal"||kind==="repair"||kind==="repairCal"||kind==="saleCal",
+    modelCol: kind==="product"||kind==="rental",
+    fault: kind==="repair"||kind==="repairCal",
+    pairLines,
+    /* คอลัมน์แท็กบริการ อยู่ระหว่าง # กับ รายการ */
+    svcCol: pairLines,
+  };
 }
 function statusKpis(){
   const L = Q.lines, sumOf = sts => L.filter(l=>sts.includes(l.st)).reduce((s,l)=>s+lineTotal(l),0), n = sts => L.filter(l=>sts.includes(l.st)).length;
@@ -539,17 +992,58 @@ function statusKpis(){
     <div class="kpi" style="--k:var(--danger)"><div class="l">ไม่ได้งาน / ยกเลิก</div><div class="v">${fmtM(sumOf(["LOST","CANCEL"]))}</div><div class="s">${n(["LOST","CANCEL"])} บรรทัด</div></div>
   </div>`;
 }
+const AB_OPTS = ["ANAB", "TISI", "Not"];
+function abOf(l){
+  if (l.anab === "ANAB") return "ANAB";
+  if (l.tisi === "TISI") return "TISI";
+  return "Not";
+}
+function setAb(l, v){
+  if (v === "ANAB") { l.anab = "ANAB"; l.tisi = "Not"; }
+  else if (v === "TISI") { l.anab = "Not"; l.tisi = "TISI"; }
+  else { l.anab = "Not"; l.tisi = "Not"; }
+}
+function lineCols(f){
+  let n = 7; /* # รายการ จำนวน ราคา ส่วนลด รวม ปุ่ม */
+  if (f.idCol) n += 1; /* คอลัมน์ ID */
+  if (f.svcCol) n += 1; /* คอลัมน์แท็กบริการ */
+  if (f.gear) n += 3; else if (f.modelCol) n += 1;
+  if (f.cal) n += 3; /* ประเภท AB เอกสาร */
+  return n;
+}
+function svcBadge(l){
+  if (l.svc === "cal") return `<span class="svc-tag badge t-info">ค่าสอบเทียบ</span>`;
+  if (l.svc === "rep") return `<span class="svc-tag badge t-warning">ค่าซ่อม</span>`;
+  if (l.svc === "prod") return `<span class="svc-tag badge t-teal">สินค้า</span>`;
+  return "";
+}
+function faultSpan(f){ return 1 + (f.gear ? 3 : f.modelCol ? 1 : 0); } /* รายการ → S/N */
+function faultRow(i, f, inner, stat, skipNum){
+  const span = faultSpan(f); /* รายการ → S/N */
+  const total = lineCols(f) + (stat ? 5 : 0);
+  const svcPad = f.svcCol ? "<td class=\"svc-cell\"></td>" : "";
+  const idPad = f.idCol ? "<td class=\"id-cell\"></td>" : "";
+  if (skipNum) {
+    /* # (และ checkbox ถ้ามี) ถูก rowspan จากแถว tag แล้ว — เว้นแท็ก(+ID) แล้วเริ่มที่รายการ */
+    const skipped = 1 + (stat ? 1 : 0) + (f.svcCol ? 1 : 0) + (f.idCol ? 1 : 0);
+    const after = total - skipped - span;
+    return `<tr class="fault-row" data-i="${i}">${svcPad}${idPad}<td class="wrap" colspan="${span}">${inner}</td>${after > 0 ? `<td colspan="${after}"></td>` : ""}</tr>`;
+  }
+  const after = total - (stat ? 1 : 0) - 1 - (f.svcCol ? 1 : 0) - (f.idCol ? 1 : 0) - span;
+  return `<tr class="fault-row" data-i="${i}">${stat ? "<td></td>" : ""}<td></td>${svcPad}${idPad}<td class="wrap" colspan="${span}">${inner}</td>${after > 0 ? `<td colspan="${after}"></td>` : ""}</tr>`;
+}
 function lineView(l, i, f, stat){
-  const q = Q;
-  const dev = f.gear ? [l.manuf, l.model, l.sn && "S/N " + l.sn].filter(v=>v && v!=="-") : f.modelCol ? [l.model].filter(v=>v && v!=="-") : [];
-  const cust = l.custId && l.custId !== q.cid ? ` <span class="cid">${esc(l.custId)}</span>` : "";
-  const calid = l.rc && l.rc.calid ? ` <span class="badge src-R">${esc(l.rc.calid)}</span>` : "";
-  return `<tr class="row${selRows.has(i)?" sel":""}" data-i="${i}">
-    ${stat ? `<td><input type="checkbox" data-s="${i}" ${selRows.has(i)?"checked":""} aria-label="เลือกบรรทัด ${i+1}"></td>` : ""}
-    <td>${i+1}</td>
-    <td class="wrap"><b>${esc(l.desc) || `<span class="lmeta">(ยังไม่ใส่ชื่อ)</span>`}</b>${calid}${cust}${dev.length?`<div class="lmeta">${esc(dev.join(" · "))}</div>`:""}</td>
-    ${f.cal ? `<td>${calChips(l)}</td>` : ""}
-    <td class="r">${fmtN(l.qty)}</td>
+  const dash = v => (v && v !== "-") ? esc(v) : `<span class="lmeta">—</span>`;
+  const badge = svcBadge(l);
+  const name = badge ? baseName(l.desc) : l.desc;
+  const hasFault = lineNeedsFault(l, f) && l.fault;
+  const after = lineCols(f) + (stat ? 5 : 0) - 2; /* ที่เหลือหลัง # + เซลล์แรกของแถวแท็ก */
+  const idCell = f.idCol ? `<td class="id-cell">${lineId(l) ? esc(lineId(l)) : `<span class="lmeta">—</span>`}</td>` : "";
+  const gearVal = v => (v && v !== "-") ? esc(v) : "";
+  const gear = f.gear ? `<td>${gearVal(l.manuf)}</td><td>${gearVal(l.model)}</td><td>${dash(l.sn)}</td>` : f.modelCol ? `<td>${gearVal(l.model)}</td>` : "";
+  const cal = f.cal ? `<td>${l.type && l.type !== "-" ? `<span class="badge ${TYPE_TONE[l.type]||"t-neutral"}">${esc(l.type==="SUB"?"SUB":l.type)}</span>` : `<span class="lmeta">—</span>`}</td>
+      <td>${abOf(l)==="Not" ? "—" : esc(abOf(l))}</td><td>${l.cert && l.cert!=="Not"?esc(l.cert):"—"}</td>` : "";
+  const rest = `<td class="r">${fmtN(l.qty)}</td>
     <td class="r">${fmtM(l.up)}${priceGap(l)}</td>
     <td class="r">${+l.disc ? l.disc + "%" : ""}</td>
     <td class="r"><b>${fmtM(lineTotal(l))}</b></td>
@@ -557,30 +1051,68 @@ function lineView(l, i, f, stat){
       <td>${esc(l.po)}${l.poDate?`<span class="age">${fmtD(l.poDate)}</span>`:""}</td>
       <td>${esc(l.rn)}${l.inv?`<div>${esc(l.inv)}<span class="age">${fmtD(l.invDate)}</span></div>`:""}</td>
       <td>${l.st==="SUBMIT" && l.fc ? fmtD(l.fc) : ""}</td>` : ""}
-    <td>${edit ? `<div class="ln-acts"><button class="btn sm" data-row="${i}">แก้</button></div>` : `<button class="btn sm ghost" data-ph="${i}" title="ประวัติราคาของรุ่นนี้">ราคาเดิม</button>`}</td></tr>`;
+    <td>${edit ? `<div class="ln-acts"><button class="btn sm" data-row="${i}">แก้</button></div>` : `<button class="btn sm ghost" data-ph="${i}" title="ประวัติราคาของรุ่นนี้">ราคาเดิม</button>`}</td>`;
+  const svcEmpty = f.svcCol ? `<td class="svc-cell"></td>` : "";
+  let main;
+  if (badge && f.svcCol) {
+    const rs = hasFault ? 3 : 2;
+    main = `<tr class="tag-row row${selRows.has(i)?" sel":""}" data-i="${i}">${stat ? `<td rowspan="${rs}"><input type="checkbox" data-s="${i}" ${selRows.has(i)?"checked":""} aria-label="เลือกบรรทัด ${i+1}"></td>` : ""}
+      <td rowspan="${rs}">${i+1}</td><td class="svc-cell">${badge}</td>${after ? `<td colspan="${after}"></td>` : ""}</tr>
+      <tr class="row${selRows.has(i)?" sel":""}" data-i="${i}">${svcEmpty}${idCell}<td class="wrap"><b>${esc(name) || `<span class="lmeta">ชื่อเครื่อง / รายการ</span>`}</b></td>${gear}${cal}${rest}</tr>`;
+  } else {
+    main = `<tr class="row${selRows.has(i)?" sel":""}" data-i="${i}">
+      ${stat ? `<td><input type="checkbox" data-s="${i}" ${selRows.has(i)?"checked":""} aria-label="เลือกบรรทัด ${i+1}"></td>` : ""}
+      <td>${i+1}</td>${svcEmpty}${idCell}
+      <td class="wrap"><b>${esc(name) || `<span class="lmeta">(ยังไม่ใส่ชื่อ)</span>`}</b></td>${gear}${cal}${rest}</tr>`;
+  }
+  if (!hasFault) return main;
+  return main + faultRow(i, f, `<div class="lmeta" style="white-space:pre-line">อาการเสีย: ${esc(l.fault)}</div>`, stat, !!(badge && f.svcCol));
 }
 function lineEdit(l, i, f){
-  const q = Q;
   const locked = l.ln!=null && l.st!=="SUBMIT";
-  const dev = f.gear ? `<div class="dev"><input type="text" data-f="manuf" value="${esc(l.manuf)}" placeholder="ยี่ห้อ" aria-label="ยี่ห้อ"><input type="text" data-f="model" value="${esc(l.model)}" placeholder="รุ่น" aria-label="รุ่น"><input type="text" data-f="sn" value="${esc(l.sn)}" placeholder="S/N" aria-label="หมายเลขเครื่อง"></div>`
-    : f.modelCol ? `<div class="dev"><input type="text" data-f="model" value="${esc(l.model)}" placeholder="รุ่น" aria-label="รุ่น"></div>` : "";
-  const opt = (k, arr) => `<select data-f="${k}" aria-label="${k}">${(arr.includes(l[k])?arr:[l[k]].concat(arr)).map(o=>`<option ${o===l[k]?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
-  return `<tr class="editing" data-i="${i}">
-    <td>${i+1}</td>
-    <td class="wrap"><input type="text" data-f="desc" value="${esc(l.desc)}" placeholder="ชื่อเครื่อง / รายการ" aria-label="รายการ">${dev}
-      <div class="dev"><input type="text" data-f="custId" list="cidListG" value="${esc(l.custId||"")}" placeholder="รหัสลูกค้าของบรรทัดนี้ (ว่าง = ${esc(q.cid||"ตามหัวใบ")})" aria-label="รหัสลูกค้าของบรรทัดนี้" style="grid-column:span 3"></div></td>
-    ${f.cal ? `<td><div style="display:grid;gap:4px;min-width:150px">${opt("type", LINE_TYPES)}<div class="inline">${opt("anab",["ANAB","Not"])}${opt("tisi",["Not","TISI"])}</div>${opt("cert",["Not","Cert.","Report"])}</div></td>` : ""}
-    <td class="r"><input type="number" class="num" data-f="qty" value="${l.qty}" aria-label="จำนวน"></td>
-    <td class="r"><input type="number" class="num2" step="0.01" data-f="up" value="${l.up}" aria-label="ราคาต่อหน่วย">${priceGap(l)}<button class="btn sm ghost" data-ph="${i}">ประวัติราคา</button></td>
+  const opt = (k, arr, label) => `<select data-f="${k}" aria-label="${label||k}">${(arr.includes(l[k])?arr:[l[k]].concat(arr)).map(o=>`<option ${o===l[k]?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
+  const showCal = f.cal && l.svc !== "rep" && l.svc !== "prod";
+  const badge = svcBadge(l);
+  const name = badge ? baseName(l.desc) : l.desc;
+  const hasFault = lineNeedsFault(l, f);
+  const after = lineCols(f) - 2;
+  const svcEmpty = f.svcCol ? `<td class="svc-cell"></td>` : "";
+  const idCell = f.idCol ? `<td class="id-cell"><input type="text" data-f="calid" value="${esc(lineId(l))}" placeholder="ID" aria-label="ID"></td>` : "";
+  const gearIn = v => esc(v && v !== "-" ? v : "");
+  const gearCells = f.gear ? `<td><input type="text" data-f="manuf" value="${gearIn(l.manuf)}" placeholder="ยี่ห้อ" aria-label="ยี่ห้อ"></td>
+      <td><input type="text" data-f="model" value="${gearIn(l.model)}" placeholder="รุ่น" aria-label="รุ่น"></td>
+      <td><input type="text" data-f="sn" value="${esc(l.sn)}" placeholder="SN" aria-label="หมายเลขเครื่อง"></td>`
+    : f.modelCol ? `<td><input type="text" data-f="model" value="${gearIn(l.model)}" placeholder="รุ่น" aria-label="รุ่น"></td>` : "";
+  const nonCalHint = l.svc === "prod" ? "บรรทัดสินค้า · ไม่ใช้ตัวเลือกสอบเทียบ" : "บรรทัดค่าซ่อม · ไม่ใช้ตัวเลือกสอบเทียบ";
+  const calCells = f.cal ? (showCal
+    ? `<td>${opt("type", LINE_TYPES, "ประเภทสอบเทียบ")}</td>
+      <td><select data-f="ab" aria-label="AB">${AB_OPTS.map(o=>`<option ${o===abOf(l)?"selected":""}>${esc(o)}</option>`).join("")}</select></td>
+      <td>${opt("cert",["Not","Cert.","Report"], "เอกสาร")}</td>`
+    : `<td colspan="3"><span class="lmeta">${nonCalHint}</span></td>`) : "";
+  const priceLbl = l.svc==="rep"?"ค่าบริการซ่อม":l.svc==="cal"?"ค่าบริการสอบเทียบ":l.svc==="prod"?"ราคาสินค้า":"ราคาต่อหน่วย";
+  const priceActs = `<td class="r"><input type="number" class="num" data-f="qty" value="${l.qty}" aria-label="จำนวน"></td>
+    <td class="r"><input type="number" class="num2" step="0.01" data-f="up" value="${l.up}" aria-label="${priceLbl}">${priceGap(l)}<button class="btn sm ghost" data-ph="${i}">ประวัติราคา</button></td>
     <td class="r"><input type="number" class="num" min="0" max="100" data-f="disc" value="${l.disc}" aria-label="ส่วนลด %"></td>
     <td class="r"><b>${fmtM(lineTotal(l))}</b></td>
-    <td><div class="ln-acts"><button class="btn sm" data-mv="-1" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น">↑</button><button class="btn sm" data-mv="1" title="เลื่อนลง" aria-label="เลื่อนลง">↓</button><button class="btn sm danger" data-del ${locked?'disabled title="ได้ PO / รับงาน / ไม่ได้งานแล้ว ลบไม่ได้"':""}>ลบ</button><button class="btn sm" data-row="-1">เสร็จ</button></div></td></tr>`;
+    <td><div class="ln-acts"><button class="btn sm" data-mv="-1" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น">↑</button><button class="btn sm" data-mv="1" title="เลื่อนลง" aria-label="เลื่อนลง">↓</button><button class="btn sm danger" data-del ${locked?'disabled title="ได้ PO / รับงาน / ไม่ได้งานแล้ว ลบไม่ได้"':""}>ลบ</button><button class="btn sm" data-row="-1">เสร็จ</button></div></td>`;
+  let main;
+  if (badge && f.svcCol) {
+    const rs = hasFault ? 3 : 2;
+    main = `<tr class="tag-row editing" data-i="${i}"><td rowspan="${rs}">${i+1}</td><td class="svc-cell">${badge}</td>${after ? `<td colspan="${after}"></td>` : ""}</tr>
+      <tr class="editing" data-i="${i}">${svcEmpty}${idCell}<td class="wrap"><input type="text" data-f="desc" value="${esc(name)}" placeholder="ชื่อเครื่อง / รายการ" aria-label="รายการ"></td>${gearCells}${calCells}${priceActs}</tr>`;
+  } else {
+    main = `<tr class="editing" data-i="${i}"><td>${i+1}</td>${svcEmpty}${idCell}
+      <td class="wrap"><input type="text" data-f="desc" value="${esc(name)}" placeholder="ชื่อเครื่อง / รายการ" aria-label="รายการ"></td>${gearCells}${calCells}${priceActs}</tr>`;
+  }
+  if (!hasFault) return main;
+  return main + faultRow(i, f, `<textarea class="fault-in" data-f="fault" rows="2" placeholder="อาการเสีย" aria-label="อาการเสีย">${esc(l.fault||"")}</textarea>`, false, !!(badge && f.svcCol));
 }
 function itemsHtml(){
   const q = Q, t = totals(q), f = kindFlags(), stat = lineMode();
-  const head = `<tr>${stat?`<th><input type="checkbox" id="sAll" aria-label="เลือกทั้งหมด"></th>`:""}<th>#</th><th>รายการ</th>${f.cal?"<th>สอบเทียบ</th>":""}<th class="r">จำนวน</th><th class="r">ราคา/หน่วย</th><th class="r">ส่วนลด</th><th class="r">รวม</th>${stat?"<th>สถานะ</th><th>PO</th><th>RN / Invoice</th><th>คาดว่าได้ PO</th>":""}<th></th></tr>`;
+  const head = `<tr>${stat?`<th><input type="checkbox" id="sAll" aria-label="เลือกทั้งหมด"></th>`:""}<th>#</th>${f.svcCol?`<th class="svc-col" aria-label="ประเภทบริการ"></th>`:""}${f.idCol?"<th>ID</th>":""}<th>รายการ</th>${f.gear?"<th>ยี่ห้อ</th><th>รุ่น</th><th>SN</th>":f.modelCol?"<th>รุ่น</th>":""}${f.cal?"<th>ประเภท</th><th>AB</th><th>เอกสาร</th>":""}<th class="r">จำนวน</th><th class="r">ราคา/หน่วย</th><th class="r">ส่วนลด</th><th class="r">รวม</th>${stat?"<th>สถานะ</th><th>PO</th><th>RN / Invoice</th><th>คาดว่าได้ PO</th>":""}<th></th></tr>`;
+  const cols = lineCols(f) + (stat ? 5 : 0);
   const body = q.lines.map((l,i)=> edit && i===editRow ? lineEdit(l,i,f) : lineView(l,i,f,stat)).join("")
-    || `<tr><td colspan="13" class="empty">ยังไม่มีรายการ${edit ? " · พิมพ์ในช่องค้นหาด้านบน" + (f.cal ? " หรือเพิ่มจาก Recall" : "") : ""}</td></tr>`;
+    || `<tr><td colspan="${cols}" class="empty">ยังไม่มีรายการ${edit ? " · พิมพ์ในช่องค้นหาด้านบน" + (f.cal ? " หรือเพิ่มจาก Recall" : "") : ""}</td></tr>`;
   const selTotal = [...selRows].reduce((s,i)=>s+(Q.lines[i]?lineTotal(Q.lines[i]):0),0);
   const selbar = stat && selRows.size ? `<div class="selbar"><b>เลือก ${selRows.size} บรรทัด · ${fmtM(selTotal)}</b><span class="sp" style="flex:1"></span><span class="lmeta">เปลี่ยนเป็น</span>
     <button class="btn sm primary" data-bulk="PO">ได้ PO</button><button class="btn sm" data-bulk="JOB">รับงาน / เปิด RN</button><button class="btn sm" data-bulk="INV">ออก Invoice</button>
@@ -591,43 +1123,107 @@ function itemsHtml(){
     : `<span>ส่วนลดทั้งใบ ${discText(t)}</span>`;
   return `<div class="shead"><h2>รายการ <small>${q.lines.length} รายการ</small></h2>
       ${edit && f.cal && q.cid ? leftRecallHtml() : ""}
-      ${edit ? `${f.cal?`<button class="btn sm vio" data-rc-open>+ จาก Recall</button>`:""}${f.gear?`<button class="btn sm" id="bOnsite">+ On-site</button>`:""}`
+      ${edit ? `${f.cal?`<button class="btn sm vio" data-rc-open>+ จาก Recall</button>`:""}${f.gear?`<button class="btn sm" id="bOnsite">+ On-site</button>`:""}<button class="btn sm ghost" data-csv-imp title="ไฟล์ CSV คอลัมน์ desc,manuf,model,sn,qty,up,disc,calid,fault,svc">นำเข้า CSV</button><input type="file" id="csvImp" accept=".csv,text/csv" hidden>`
         : stat ? `<span class="lmeta">ติ๊กเลือกบรรทัดเพื่ออัปเดตสถานะ</span>` : !q.isNew ? `<button class="btn sm" data-row="0">แก้รายการ</button>` : ""}</div>
-    ${edit ? `<div class="addbar"><input type="search" id="kQ" placeholder="เพิ่มรายการ : พิมพ์ชื่อเครื่อง รุ่น หรือยี่ห้อ แล้วกดเพิ่มจากรายการเดิม (มีราคาล่าสุดให้)" aria-label="ค้นหาเพื่อเพิ่มรายการ"><button class="btn" id="bBlank">+ บรรทัดว่าง</button></div><div class="catbox" id="kList"></div>` : ""}
+    ${edit ? `<div class="addbar"><input type="search" id="kQ" placeholder="เพิ่มรายการ : พิมพ์ชื่อเครื่อง รุ่น หรือยี่ห้อ แล้วกดเพิ่มจากรายการเดิม (มีราคาล่าสุดให้)" aria-label="ค้นหาเพื่อเพิ่มรายการ"><button class="btn" id="bBlank">${f.pairLines?(quoteKind(q.fee)==="saleCal"?"+ เครื่อง (สินค้า + สอบเทียบ)":"+ เครื่อง (ซ่อม + สอบเทียบ)"):"+ บรรทัดว่าง"}</button></div><div class="catbox" id="kList"></div>` : ""}
     ${selbar}
     <div style="overflow-x:auto"><table class="it"><thead>${head}</thead><tbody>${body}</tbody></table></div>
     <div class="sfoot"><span>หลังส่วนลดรายการ ${fmtM(t.sub)}</span>${special}<span>ก่อน VAT <b>${fmtM(t.net)}</b></span><span>VAT ${fmtM(t.vat)}</span><span>รวมทั้งสิ้น <b>${fmtM(t.grand)}</b> ${esc(q.curr)}</span></div>`;
 }
 function bindItems(){
   const s = $("sItems");
+  const applyLineField = (el, renderNums)=>{
+    const tr = el.closest("tr[data-i]"), fk = el.dataset.f; if (!tr || !fk) return;
+    const l = Q.lines[+tr.dataset.i]; if (!l) return;
+    if (fk === "ab") { setAb(l, el.value); stashDraft(); return; }
+    l[fk] = ["disc","qty","up"].includes(fk) ? (+el.value||0) : el.value;
+    if (fk==="disc") { if (l.disc<0) l.disc=0; if (l.disc>100) l.disc=100; Q.discPerItem=true; }
+    if (fk==="custId") l.custId = String(l.custId||"").trim()===Q.cid ? "" : String(l.custId||"").trim();
+    if (fk==="calid") l.calid = String(l.calid||"").trim();
+    if (l.pair && ["manuf","model","sn","qty","calid"].includes(fk)) {
+      Q.lines.forEach(x => { if (x.pair === l.pair && x !== l) x[fk] = l[fk]; });
+    }
+    if (fk === "desc" && l.svc) {
+      const name = baseName(l.desc);
+      const i = +tr.dataset.i;
+      Q.lines.forEach(x => { if (x.pair === l.pair) x.desc = withSvcLabel(name, x.svc); });
+      /* อย่า render ทั้งตารางตอนพิมพ์ — input หายโฟกัสหลังตัวอักษรแรก · อัปเดตชื่อแถวคู่ใน DOM แทน */
+      Q.lines.forEach((x, j) => {
+        if (x.pair !== l.pair || j === i) return;
+        const cell = document.querySelector(`#sItems tr[data-i="${j}"] td.wrap b`);
+        if (cell) cell.textContent = name;
+      });
+      stashDraft(); return;
+    }
+    if (renderNums && ["disc","qty","up"].includes(fk)) render(); else stashDraft();
+  };
+  s.addEventListener("input", e=>{
+    if (!e.target.dataset.f) return;
+    if (["disc","qty","up"].includes(e.target.dataset.f)) return; /* number รอ change เพื่อไม่กระตุกตอนพิมพ์ */
+    applyLineField(e.target, false);
+  });
   s.addEventListener("change", e=>{
     const sk = e.target.dataset.s;
     if (sk != null) { e.target.checked ? selRows.add(+sk) : selRows.delete(+sk); renderMainKeep(); return; }
     if (e.target.id === "sAll") { selRows = e.target.checked ? new Set(Q.lines.map((_,i)=>i)) : new Set(); renderMainKeep(); return; }
     if (e.target.id === "qSpecial" || e.target.id === "qSpecialMode") { onSpecial(e.target.id); return; }
-    const tr = e.target.closest("tr[data-i]"), fk = e.target.dataset.f; if (!tr || !fk) return;
-    const l = Q.lines[+tr.dataset.i];
-    l[fk] = ["disc","qty","up"].includes(fk) ? (+e.target.value||0) : e.target.value;
-    if (fk==="disc") { if (l.disc<0) l.disc=0; if (l.disc>100) l.disc=100; Q.discPerItem=true; }
-    if (fk==="custId") l.custId = String(l.custId||"").trim()===Q.cid ? "" : String(l.custId||"").trim();
-    if (["disc","qty","up"].includes(fk)) render(); else stashDraft();
+    if (!e.target.dataset.f) return;
+    applyLineField(e.target, true);
   });
   s.addEventListener("click", e=>{
     const b = e.target.closest("[data-row]");
     if (b) { const r = +b.dataset.row; if (!edit) { startEdit({row: Q.lines.length ? r : -1}); return; } readForm(); editRow = r; render(); return; }
     const bulk = e.target.closest("[data-bulk]"); if (bulk) { bulkDlg(bulk.dataset.bulk); return; }
     const tr = e.target.closest("tr[data-i]"); if (!tr) return; const i = +tr.dataset.i;
-    if (e.target.closest("[data-del]")) { if (!confirm(`ลบบรรทัด ${i+1}?`)) return; Q.lines.splice(i,1); editRow = -1; if(!Q.lines.some(l=>l.k!=null)) Q.recall=false; render(); return; }
+    if (e.target.closest("[data-del]")) {
+      const idxs = pairIndexes(i).sort((a,b)=>b-a);
+      const pairLabel = quoteKind(Q.fee)==="saleCal" ? "สินค้า + ค่าสอบเทียบ" : "ค่าซ่อม + ค่าสอบเทียบ";
+      const msg = idxs.length > 1 ? `ลบคู่บรรทัด${pairLabel} (${idxs.map(x=>x+1).reverse().join(", ")})?` : `ลบบรรทัด ${i+1}?`;
+      if (!confirm(msg)) return;
+      idxs.forEach(j => Q.lines.splice(j, 1));
+      editRow = -1; if(!Q.lines.some(l=>l.k!=null)) Q.recall=false; render(); return;
+    }
     const mv = e.target.closest("[data-mv]");
-    if (mv) { const j=i+(+mv.dataset.mv); if(j<0||j>=Q.lines.length) return; [Q.lines[i],Q.lines[j]]=[Q.lines[j],Q.lines[i]]; editRow = j; render(); return; }
-    if (e.target.closest("button,input,select,a,label")) return;
+    if (mv) {
+      const dir = +mv.dataset.mv;
+      const idxs = pairIndexes(i).sort((a,b)=>a-b);
+      if (idxs.length > 1) {
+        const first = idxs[0], last = idxs[idxs.length - 1];
+        if (dir < 0) {
+          if (first <= 0) return;
+          const block = Q.lines.splice(first, idxs.length);
+          Q.lines.splice(first - 1, 0, ...block);
+          editRow = first - 1 + (i - first);
+        } else {
+          if (last >= Q.lines.length - 1) return;
+          const block = Q.lines.splice(first, idxs.length);
+          Q.lines.splice(first + 1, 0, ...block);
+          editRow = first + 1 + (i - first);
+        }
+      } else {
+        const j = i + dir; if (j < 0 || j >= Q.lines.length) return;
+        [Q.lines[i], Q.lines[j]] = [Q.lines[j], Q.lines[i]]; editRow = j;
+      }
+      render(); return;
+    }
+    if (e.target.closest("button,input,select,a,label,textarea")) return;
     if (edit && i !== editRow) { editRow = i; render(); }
     else if (lineMode()) { selRows.has(i) ? selRows.delete(i) : selRows.add(i); renderMainKeep(); }
   });
   if (!edit) return;
   fillLists();
-  $("bBlank").onclick = ()=>{ Q.lines.push(newItem({})); editRow = Q.lines.length-1; render(); };
-  if ($("bOnsite")) $("bOnsite").onclick = ()=>{ Q.lines.push(newItem({desc:"On-site service",up:2000,type:"On-site"})); editRow = Q.lines.length-1; render(); };
+  $("bBlank").onclick = ()=>{
+    if (kindFlags().pairLines) {
+      editRow = addPairItem({});
+      toast(quoteKind(Q.fee)==="saleCal" ? "เพิ่มสินค้า + ค่าสอบเทียบ" : "เพิ่มค่าซ่อม + ค่าสอบเทียบ");
+    } else { Q.lines.push(newItem({})); editRow = Q.lines.length - 1; }
+    render();
+  };
+  if ($("bOnsite")) $("bOnsite").onclick = ()=>{
+    if (kindFlags().pairLines) { editRow = addPairItem({desc:"On-site service", type:"On-site", up:2000}); }
+    else { Q.lines.push(newItem({desc:"On-site service",up:2000,type:"On-site"})); editRow = Q.lines.length-1; }
+    render();
+  };
   const kl = $("kList"); if (!kl) return;
   let seq = 0, tmr;
   const drawCat = async ()=>{ const my = ++seq, qv = $("kQ").value.trim();
@@ -639,7 +1235,13 @@ function bindItems(){
       : `<div class="empty">ไม่พบ "${esc(qv)}" ในรายการเดิม · กด "+ บรรทัดว่าง" แล้วพิมพ์เอง</div>`; };
   $("kQ").addEventListener("input", ()=>{ clearTimeout(tmr); tmr=setTimeout(drawCat,250); });
   kl.addEventListener("click", e=>{ const b=e.target.closest("[data-ins]"); if(!b) return; const c=CATX[+b.dataset.ins];
-    readForm(); Q.lines.push(newItem({desc:c.desc,manuf:c.manuf,model:c.model,up:c.price,last:c.price})); toast("เพิ่ม "+c.desc); render(); $("kQ") && $("kQ").focus(); });
+    readForm();
+    if (kindFlags().pairLines) {
+      editRow = addPairItem({desc:c.desc, manuf:c.manuf, model:c.model, up:c.price, last:c.price});
+      toast("เพิ่ม "+c.desc+(quoteKind(Q.fee)==="saleCal"?" (สินค้า + สอบเทียบ)":" (ซ่อม + สอบเทียบ)"));
+    }
+    else { Q.lines.push(newItem({desc:c.desc,manuf:c.manuf,model:c.model,up:c.price,last:c.price})); toast("เพิ่ม "+c.desc); editRow = Q.lines.length-1; }
+    render(); $("kQ") && $("kQ").focus(); });
 }
 /* วาดใหม่โดยไม่เสียตำแหน่งเลื่อนจอ (ติ๊กเลือกบรรทัด) */
 function renderMainKeep(){ const y = window.scrollY; renderMain(); window.scrollTo(0, y); }
@@ -661,14 +1263,14 @@ function bulkDlg(st){
       <div class="w4"><label for="bPoF">ไฟล์ PO ${q.poFile ? `(มีแล้ว: ${esc(q.poFile)} · เลือกใหม่ถ้าเป็น PO คนละฉบับ)` : "*"}</label><input type="file" id="bPoF" accept="${FILE_ACCEPT}"><div class="lmeta">PDF หรือรูป ไม่เกิน 10 MB</div></div>
       <div class="w2"><label for="bAmt">ยอดตาม PO (ไม่บังคับ ใช้เทียบ ไม่บันทึก)</label><input type="number" step="0.01" id="bAmt"></div><div class="w2" id="bAmtMsg"></div>`,
     JOB: `<div class="w2"><label for="bRn">เลข RN *</label><input type="text" id="bRn"></div>
-      <div class="w4"><label for="bAdv">เหตุผลทำงานก่อน PO (เฉพาะบรรทัดที่ยังไม่ได้ PO · ผู้จัดการบันทึก)</label><input type="text" id="bAdv"></div>`,
+      <div class="w4"><label for="bAdv">เหตุผลทำงานก่อน PO (เฉพาะบรรทัดที่ยังไม่ได้ PO · ลูกค้าประจำ)</label><input type="text" id="bAdv"></div>`,
     INV: `<div class="w2"><label for="bInv">เลข Invoice *</label><input type="text" id="bInv"></div><div class="w2 lmeta" style="align-self:end">วันที่ Invoice = วันนี้ (${esc(fmtD(ASOF))})</div>`,
     FC: `<div class="w2"><label for="bFc">คาดว่าจะได้ PO วันที่ *</label><input type="date" id="bFc" value="${addDays(ASOF,7)}"></div>`,
     SUBMIT: `<div class="w4 lmeta">บรรทัดที่เลือกจะกลับเป็น "รอ PO"</div>`,
     LOST: `<div class="w4"><label for="bLost">เหตุผลที่ไม่ได้งาน *</label><select id="bLost"><option value="">— เลือก —</option>${Object.entries(REASON).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</select></div>`,
     CANCEL: `<div class="w4 lmeta">บรรทัดที่เลือกจะเป็น "ยกเลิก" ไม่นับในยอด PO และ Invoice</div>`,
   };
-  showModal(`<h3>${T[st]} · ${idx.length} บรรทัด (${fmtM(total)})</h3>`, `<div class="mcont"><p class="lmeta" style="margin:0 0 10px">บรรทัด ${idx.map(i=>i+1).join(", ")}</p><div class="form">${fields[st]}</div><div class="err" id="bErr"></div></div>
+  showModal(`<h3>${T[st]} · ${idx.length} บรรทัด (${fmtM(total)})</h3>`, `<div class="mcont"><p class="lmeta" style="margin:0 0 10px">บรรทัด ${idx.map(i=>i+1).join(", ")}</p><div class="form">${fields[st]}${q.mgr ? `<div class="w4"><label for="bReopen">เหตุผลย้อนสถานะ (ผู้จัดการ · กรอกเมื่อย้อนหรือเปิดบรรทัดที่ปิดแล้ว)</label><input type="text" id="bReopen"></div>` : ""}</div><div class="err" id="bErr"></div></div>
     <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="bGo">บันทึก${T[st]}</button></div>`, 640);
   if ($("bAmt")) $("bAmt").oninput = ()=>{ const a = +$("bAmt").value, d = r2(a - total);
     $("bAmtMsg").innerHTML = a && d ? `<div class="hint" style="margin:0">ยอดตาม PO ${d>0?"มากกว่า":"น้อยกว่า"}ยอดที่เลือก ${fmtM(Math.abs(d))} · ตรวจว่าลูกค้าตัดหรือเพิ่มบรรทัดไหน หรือให้ส่วนลด</div>` : a ? `<div class="okmsg">ยอดตรงกับบรรทัดที่เลือก</div>` : ""; };
@@ -687,6 +1289,7 @@ function bulkDlg(st){
     if (st==="INV") { body.inv = v("bInv"); if (!body.inv) return err("ใส่เลข Invoice"); }
     if (st==="FC") { body.fc = v("bFc"); if (!body.fc) return err("ใส่วันที่คาดว่าจะได้ PO"); }
     if (st==="LOST") { body.reason = v("bLost"); if (!body.reason) return err("เลือกเหตุผลที่ไม่ได้งาน"); }
+    body.reopenReason = v("bReopen");
     const r = await call("lines", body); if (!r) return;
     closeModal(); selRows.clear(); await open(q.no); toast(`อัปเดต ${idx.length} บรรทัด → ${T[st]}`);
   };
@@ -698,7 +1301,7 @@ function costHtml(){
   const sum = g.pct == null ? `<span class="lmeta">ยังไม่กรอกต้นทุน</span>` : `<span class="lmeta">ต้นทุน ${fmtM(g.cost)} · GP <b style="color:var(${g.pct>=GP_TARGET?"--success":"--danger"})">${g.pct.toFixed(1)}%</b></span>`;
   const head = `<div class="shead"><h2>ต้นทุนและกำไร</h2>${sum}<button class="btn sm" data-fold="cost">${fold.cost ? "ซ่อน ▴" : "แสดงรายละเอียด ▾"}</button></div>`;
   if (!fold.cost) return head;
-  const dis = edit ? "" : "disabled";
+  const dis = edit || costEdit ? "" : "disabled";
   const num = k => `<input type="number" step="0.01" data-c="${k}" value="${c[k]||0}" ${dis} aria-label="${k}">`;
   const txt = k => `<input type="text" data-c="${k}" value="${esc(c[k]||"")}" ${dis} aria-label="${k}">`;
   const kv = (lab,a,u,b,res) => `<div class="kv"><label>${lab}</label>${num(a)}<span class="lmeta">${u}</span>${num(b)}<span class="eq">=</span><input type="text" value="${fmtM(res)}" disabled aria-label="${lab} รวม"></div>`;
@@ -722,7 +1325,7 @@ function costHtml(){
       <div class="w2"><label>ภาษี / VAT</label>${num("pTax")}</div><div class="w2"><label>อื่น ๆ</label>${num("pOthers")}</div>
       <div class="w2"><label>รวมต้นทุน</label><input type="text" value="${fmtM(v.prod)}" disabled></div>
       <div class="w4"><label>หมายเหตุ</label><textarea data-c="pRemark" ${dis}>${esc(c.pRemark)}</textarea></div></div></div>`:""}</div>
-    <div class="note">คอมมิชชั่น % คิดจากยอดก่อน VAT และรวมในต้นทุน · ${edit ? "แก้ตัวเลขแล้วกดที่อื่นเพื่อคำนวณใหม่" : `<button class="btn sm" data-edit-cost>แก้ต้นทุน</button>`}</div></div>`;
+    <div class="note">คอมมิชชั่น % คิดจากยอดก่อน VAT และรวมในต้นทุน · ${edit || costEdit ? "แก้ตัวเลขแล้วกดที่อื่นเพื่อคำนวณใหม่" : docLock() === "STATUS" ? "ล็อกแล้ว" : `<button class="btn sm" data-edit-cost>แก้ต้นทุน</button>`}</div></div>`;
 }
 function bindCost(){
   const s = $("sCost");
@@ -730,7 +1333,7 @@ function bindCost(){
     if (e.target.closest('[data-fold="cost"]')) { readForm(); fold.cost = !fold.cost; render(); }
     else if (e.target.closest("[data-edit-cost]")) startEdit({fold:"cost"});
   });
-  s.addEventListener("change", e=>{ if(!edit || !e.target.dataset.c) return;
+  s.addEventListener("change", e=>{ if((!edit && !costEdit) || !e.target.dataset.c) return;
     setTimeout(()=>{ const fk=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.c:null; readForm(); render();
       if(fk){ const el=document.querySelector(`#sCost [data-c="${fk}"]`); if(el) el.focus(); } }, 0); });
 }
@@ -779,8 +1382,13 @@ function renderSide(){
   const files = `<div class="sect sbody"><div class="side-h"><h2>ไฟล์แนบ</h2></div>
     <div class="lmeta">คำขอลูกค้า</div>${fileRow("CN", "คำขอลูกค้า", q.cnFile, "ยังไม่มี")}
     <div class="lmeta" style="margin-top:6px">PO ลูกค้า</div>${fileRow("PO", "PO", q.poFile, "ยังไม่มี · แนบตอนบันทึกได้ PO ก็ได้")}
-    ${saved ? "" : `<div class="lmeta">บันทึกใบก่อน แล้วจึงแนบไฟล์</div>`}</div>`;
-  $("side").innerHTML = ck + sum + files + historyCard();
+    ${saved ? `<button class="btn sm ghost" data-files style="margin-top:6px">ไฟล์ทั้งหมด / เอาไฟล์ที่แนบผิดออก</button>` : `<div class="lmeta">บันทึกใบก่อน แล้วจึงแนบไฟล์</div>`}</div>`;
+  const portal = saved
+    ? `<div class="sect sbody"><div class="side-h"><h2>ลิงก์ลูกค้า</h2></div>
+        <p class="lmeta">ให้ลูกค้าดูใบ อนุมัติ แนบ PO หรือติดตามงานด้วย QR โดยไม่ต้องเข้าระบบ</p>
+        <button class="btn sm" data-portal>สร้าง / จัดการลิงก์</button></div>`
+    : "";
+  $("side").innerHTML = ck + sum + files + portal + historyCard();
   bindSide();
 }
 /* ติดตาม 7/14/30 วันหลังส่ง */
@@ -792,7 +1400,7 @@ function followDue(q){
   return { age, due, next: last && last.next };
 }
 function historyItems(q){
-  const a = q.logs.map(x=>({d:x.date, h:`<span class="d">${esc(fmtD(x.date))} · ${esc(CHANNEL[x.ch]||x.ch)}${x.by?" · "+esc(x.by):""}</span><br><b>${esc(resText(x.res))}</b>${x.who?" · "+esc(x.who):""}${x.note?`<br>${esc(x.note)}`:""}${x.next?`<br><span class="d">นัดครั้งถัดไป ${esc(fmtD(x.next))}</span>`:""}`}));
+  const a = q.logs.map(x=>({d:x.date, h:`<span class="d">${esc(fmtD(x.date))} · ${esc(CHANNEL[x.ch]||x.ch)}${x.by?" · "+esc(x.by):""}</span><br><b>${esc(resText(x.res))}</b>${x.who?" · "+esc(x.who):""}${x.note?`<br>${esc(x.note)}`:""}${x.next?`<br><span class="d">นัดครั้งถัดไป ${esc(fmtD(x.next))}</span>`:""}${x.canEdit?`<br><button class="btn sm ghost" data-fe="${x.id}">แก้</button> <button class="btn sm ghost" data-fv="${x.id}">ยกเลิกบันทึกนี้</button>`:""}`}));
   const b = q.hist.map(h=>({d:h.d, h:`<span class="d">${esc(fmtD(h.d))}${h.by?" · "+esc(h.by):""}</span><br>${esc(h.t)}`}));
   return a.concat(b).sort((x,y)=>String(y.d).localeCompare(String(x.d)));
 }
@@ -813,37 +1421,159 @@ function bindSide(){
     else if (e.target.closest("[data-fu]")) fuDlg();
     else if (e.target.closest("[data-act-log]")) { if (window.ActivityLog) ActivityLog.open(Q.cid, { qn: Q.no }); }
     else if (e.target.closest("[data-allhist]")) histDlg();
+    else if (e.target.closest("[data-files]")) filesDlg();
+    else if (e.target.closest("[data-portal]")) portalDlg();
   };
   s.onchange = async e=>{ const k = e.target.dataset.up; if (!k) return;
     const f = e.target.files[0]; if (!f) return;
     busy(true);
-    try { const r = await upload(Q.no, k, f); Q[k==="PO"?"poFile":"cnFile"] = r.name; toast("แนบไฟล์ " + r.name + " แล้ว"); renderSide(); }
+    try { const r = await upload(Q.no, k, f, Q.version); Q.version=r.version; Q[k==="PO"?"poFile":"cnFile"] = r.name; stashDraft(); toast("แนบไฟล์ " + r.name + " แล้ว"); renderSide(); }
     catch(err){ toast(err.message); e.target.value = ""; }
     finally { busy(false); }
   };
 }
-function fuDlg(){
-  showModal(`<h3>บันทึกการติดตาม PO · ${esc(Q.no)}</h3>`, `<div class="mcont"><div class="form">
-    <div><label for="lD">วันที่ติดต่อ *</label><input type="date" id="lD" value="${ASOF}"></div>
-    <div><label for="lCh">ช่องทาง</label><select id="lCh">${Object.entries(CHANNEL).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
-    <div class="w2"><label for="lRes">ผล</label><select id="lRes">${Object.entries(FRESULT).filter(([k])=>k!=="PO_RECEIVED"&&k!=="LOST").map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
-    <div class="w2"><label for="lWho">ผู้ติดต่อฝั่งลูกค้า</label><input type="text" id="lWho" value="${esc(Q.contact)}"></div>
-    <div class="w2"><label for="lNext">นัดครั้งถัดไป</label><input type="date" id="lNext" value="${addDays(ASOF,7)}"></div>
-    <div class="w4"><label for="lNote">บันทึก</label><input type="text" id="lNote"></div></div>
-    <p class="note">ได้ PO หรือไม่ได้งาน ให้ติ๊กบรรทัดในส่วนรายการแล้วกดปุ่มสถานะ เพื่อให้สถานะรายบรรทัดถูกต้อง</p></div>
+/* x = บันทึกเดิม (แก้)  ไม่ส่ง = เพิ่มใหม่ */
+function fuDlg(x){
+  const sel = (k, v) => k === v ? " selected" : "";
+  showModal(`<h3>${x ? "แก้บันทึกการติดตาม" : "บันทึกการติดตาม PO"} · ${esc(Q.no)}</h3>`, `<div class="mcont"><div class="form">
+    <div><label for="lD">วันที่ติดต่อ *</label><input type="date" id="lD" value="${x ? x.date : ASOF}"></div>
+    <div><label for="lCh">ช่องทาง</label><select id="lCh">${Object.entries(CHANNEL).map(([k,v])=>`<option value="${k}"${sel(k, x && x.ch)}>${v}</option>`).join("")}</select></div>
+    <div class="w2"><label for="lRes">ผล</label><select id="lRes">${Object.entries(FRESULT).filter(([k])=>(k!=="PO_RECEIVED"&&k!=="LOST"&&k!=="CALLAB")||(x&&x.res===k)).map(([k,v])=>`<option value="${k}"${sel(k, x && x.res)}>${v}</option>`).join("")}</select></div>
+    <div class="w2"><label for="lWho">ผู้ติดต่อฝั่งลูกค้า</label><input type="text" id="lWho" value="${esc(x ? x.who : Q.contact)}"></div>
+    <div class="w2"><label for="lNext">นัดครั้งถัดไป</label><input type="date" id="lNext" value="${x ? x.next : addDays(ASOF,7)}"></div>
+    <div class="w4"><label for="lNote">บันทึก</label><input type="text" id="lNote" value="${esc(x ? x.note : "")}"></div>
+    ${x ? `<div class="w4"><label for="lWhy">เหตุผลที่แก้</label><input type="text" id="lWhy"></div>` : ""}</div>
+    <p class="note">${x ? "ค่าเดิมเก็บไว้ในประวัติ แก้ได้เฉพาะผู้บันทึกหรือผู้จัดการ และเดือนที่ยังไม่ปิด KPI" : "ได้ PO หรือไม่ได้งาน ให้ติ๊กบรรทัดในส่วนรายการแล้วกดปุ่มสถานะ เพื่อให้สถานะรายบรรทัดถูกต้อง"}</p></div>
     <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="lGo">บันทึก</button></div>`, 640);
   $("lGo").onclick = async ()=>{ if(!$("lD").value){ toast("กรุณาใส่วันที่"); return; }
-    const r = await call("followup", {no:Q.no, date:$("lD").value, ch:$("lCh").value, res:$("lRes").value, next:$("lNext").value, who:$("lWho").value.trim(), note:$("lNote").value.trim()});
+    const body = {date:$("lD").value, ch:$("lCh").value, res:$("lRes").value, next:$("lNext").value, who:$("lWho").value.trim(), note:$("lNote").value.trim()};
+    const r = x ? await call("followup-edit", Object.assign(body, {id:x.id, reason:$("lWhy").value.trim()})) : await call("followup", Object.assign(body, {no:Q.no}));
     if (!r) return; closeModal();
     if (edit) { toast("บันทึกการติดตามแล้ว (การแก้ไขอื่นยังไม่ได้บันทึก)"); return; }
     await open(Q.no); toast("บันทึกการติดตามแล้ว"); };
 }
+/* แก้ / ยกเลิกบันทึกการติดตาม (ทั้งในแถบขวาและหน้าต่างประวัติ) */
+document.addEventListener("click", async e=>{
+  const fe = e.target.closest("[data-fe]"), fv = e.target.closest("[data-fv]");
+  if (!Q || (!fe && !fv)) return;
+  const x = Q.logs.find(l => String(l.id) === (fe || fv).dataset[fe ? "fe" : "fv"]); if (!x) return;
+  if (fe) { closeModal(); fuDlg(x); return; }
+  const why = prompt(`ยกเลิกบันทึกการติดตามวันที่ ${fmtD(x.date)}\nเหตุผล (จำเป็น)`, ""); if (why === null) return;
+  if (!why.trim()) { toast("กรุณาใส่เหตุผล"); return; }
+  if (!(await call("followup-void", {id:x.id, reason:why.trim()}))) return;
+  closeModal(); if (!edit && !costEdit) await open(Q.no); toast("ยกเลิกบันทึกแล้ว (ไม่นับใน KPI)");
+});
+async function portalDlg(){
+  const PURPOSE = { QUOTE: "ดูใบ / อนุมัติ / แนบ PO", TRACK: "ติดตามงาน", CSAT: "แบบประเมิน CSAT" };
+  const load = async () => {
+    const r = await fetch("/api/crm/portal-links?qn=" + encodeURIComponent(Q.no));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    return d.rows || [];
+  };
+  let rows = [];
+  try { rows = await load(); } catch (e) { toast(e.message); return; }
+  const paint = list => {
+    const body = list.length
+      ? `<table class="sub"><thead><tr><th>ชนิด</th><th>หมดอายุ</th><th>ลิงก์</th><th></th></tr></thead><tbody>
+        ${list.map(x => `<tr><td>${esc(PURPOSE[x.purpose] || x.purpose)}</td><td>${esc(x.expires)}</td>
+          <td>${x.revoked ? "<span class=\"lmeta\">ยกเลิกแล้ว</span>" : `<a href="${esc(x.href)}" target="_blank">เปิด</a> · <a href="${esc(x.qr)}" target="_blank">QR</a>`}</td>
+          <td>${x.revoked ? "" : `<button class="btn sm ghost" data-rev="${x.id}">ยกเลิก</button>`}</td></tr>`).join("")}
+        </tbody></table>`
+      : `<div class="empty">ยังไม่มีลิงก์</div>`;
+    showModal(`<h3>ลิงก์ลูกค้า · ${esc(Q.no)}</h3>`, `<div class="mcont">
+      <p class="note">สร้าง magic-link ให้ลูกค้าโดยไม่ต้องเข้าระบบ</p>
+      <div class="form">
+        <div><label>ชนิด</label><select id="pPur"><option value="QUOTE">ดูใบ / อนุมัติ / แนบ PO</option><option value="TRACK">ติดตามงาน</option><option value="CSAT">แบบประเมิน CSAT</option></select></div>
+        <div><label>อายุ (วัน)</label><input type="number" id="pDays" min="1" max="90" value="14"></div>
+        <div class="w4"><button class="btn primary" id="pMk">สร้างลิงก์</button> <span class="err" id="pErr"></span></div>
+      </div>
+      <div style="margin-top:12px">${body}</div><div id="pNew"></div></div>
+      <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button></div>`, 720);
+    $("pMk").onclick = async () => {
+      $("pErr").textContent = "";
+      try {
+        const r = await fetch("/api/crm/portal-link", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qn: Q.no, purpose: $("pPur").value, days: +$("pDays").value || 14 }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        $("pNew").innerHTML = `<div class="hint info" style="margin-top:10px">สร้างแล้ว · <a href="${esc(d.href)}" target="_blank">เปิด</a> · <a href="${esc(d.qr)}" target="_blank">QR</a></div>`;
+        rows = await load(); paint(rows);
+      } catch (e) { $("pErr").textContent = e.message; }
+    };
+    $("mBody").onclick = async e => {
+      const b = e.target.closest("[data-rev]"); if (!b) return;
+      if (!confirm("ยกเลิกลิงก์นี้?")) return;
+      try {
+        const r = await fetch("/api/crm/portal-revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: +b.dataset.rev }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        rows = await load(); paint(rows);
+      } catch (err) { toast(err.message); }
+    };
+  };
+  paint(rows);
+}
+async function filesDlg(){
+  let xs; busy(true);
+  try { xs = await api(`files?no=${encodeURIComponent(Q.no)}`); } catch(e) { toast(e.message); return; } finally { busy(false); }
+  const KIND = {PO:"PO ลูกค้า", CN:"คำขอลูกค้า"};
+  showModal(`<h3>ไฟล์แนบ · ${esc(Q.no)}</h3>`, `<div class="mcont">${xs.length ? `<table class="sub"><thead><tr><th>ชนิด</th><th>ไฟล์</th><th>แนบโดย</th><th>เมื่อ</th><th></th></tr></thead><tbody>${xs.map(f=>`<tr>
+      <td>${esc(KIND[f.kind]||f.kind)}</td><td><a href="/api/quotation/file?id=${f.id}" target="_blank">${esc(f.name)}</a></td><td>${esc(f.by)}</td><td>${esc(f.at)}</td>
+      <td>${f.canRemove ? `<button class="btn sm ghost" data-rmf="${f.id}">เอาออก</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">ยังไม่มีไฟล์ที่แนบในระบบนี้</div>`}
+    <p class="note">เอาออกได้เฉพาะไฟล์ที่ตัวเองแนบ (ผู้จัดการเอาออกได้ทุกไฟล์) · ใบที่ได้ PO แล้วต้องเหลือไฟล์ PO อย่างน้อยหนึ่งไฟล์ · ระบบเก็บประวัติไว้</p></div>
+    <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button></div>`, 720);
+  $("mBody").onclick = async e=>{ const b = e.target.closest("[data-rmf]"); if (!b) return;
+    if (edit || costEdit) return toast("บันทึกหรือยกเลิกการแก้ไขก่อนเอาไฟล์ออก");
+    const why = prompt("เหตุผลที่เอาไฟล์นี้ออก (จำเป็น)", ""); if (why === null) return;
+    if (!why.trim()) { toast("กรุณาใส่เหตุผล"); return; }
+    if (!(await call("file-remove", {id:+b.dataset.rmf, reason:why.trim()}))) return;
+    closeModal(); if (!edit && !costEdit) await open(Q.no); toast("เอาไฟล์ออกแล้ว"); };
+}
+function lineKey(desc){ return String(desc || "").replace(/\s+/g, " ").trim().toLowerCase(); }
+function revDiffHtml(oldLines, newLines){
+  const oldMap = new Map((oldLines || []).map(l => [lineKey(l[0]), l]));
+  const newMap = new Map((newLines || []).map(l => [lineKey(l[0]), l]));
+  const keys = [...new Set([...oldMap.keys(), ...newMap.keys()])];
+  const rows = keys.map(k => {
+    const a = oldMap.get(k), b = newMap.get(k);
+    if (!a) return `<tr class="rev-diff"><td><ins>${esc(b[0])}</ins></td><td class="r"><ins>${esc(b[1])}</ins></td><td class="r"><ins>${fmtM(b[2])}</ins></td><td class="r"><ins>${esc(b[3])}%</ins></td><td><span class="badge t-success">เพิ่ม</span></td></tr>`;
+    if (!b) return `<tr class="rev-diff"><td><del>${esc(a[0])}</del></td><td class="r"><del>${esc(a[1])}</del></td><td class="r"><del>${fmtM(a[2])}</del></td><td class="r"><del>${esc(a[3])}%</del></td><td><span class="badge t-danger">ลบ</span></td></tr>`;
+    const chg = +a[1] !== +b[1] || +a[2] !== +b[2] || +a[3] !== +b[3] || lineKey(a[0]) !== lineKey(b[0]);
+    if (!chg) return `<tr><td>${esc(b[0])}</td><td class="r">${esc(b[1])}</td><td class="r">${fmtM(b[2])}</td><td class="r">${esc(b[3])}%</td><td><span class="age">เหมือนเดิม</span></td></tr>`;
+    const cell = (i, money) => {
+      if (+a[i] === +b[i]) return money ? fmtM(b[i]) : esc(b[i]) + (i === 3 ? "%" : "");
+      return `<span class="chg">${money ? fmtM(a[i]) : esc(a[i])+(i===3?"%":"")} → <b>${money ? fmtM(b[i]) : esc(b[i])+(i===3?"%":"")}</b></span>`;
+    };
+    return `<tr class="rev-diff"><td>${esc(b[0])}</td><td class="r">${cell(1,false)}</td><td class="r">${cell(2,true)}</td><td class="r">${cell(3,false)}</td><td><span class="badge t-amber">เปลี่ยน</span></td></tr>`;
+  }).join("");
+  return `<table class="sub rev-diff"><thead><tr><th>รายการ</th><th class="r">จำนวน</th><th class="r">ราคา</th><th class="r">ส่วนลด</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">ไม่มีรายการ</td></tr>`}</tbody></table>`;
+}
 function histDlg(){
   const q = Q, items = historyItems(q);
+  const revs = (q.revs || []).slice().sort((a, b) => a.rev - b.rev);
+  const curLines = (q.lines || []).filter(l => l.st !== "CANCEL").map(l => [l.desc || "", l.qty, l.up, l.disc || 0]);
+  const pick = revs.length ? revs[revs.length - 1].rev : "";
   showModal(`<h3>ประวัติ · ${esc(q.no)}</h3>`, `<div class="mcont"><div class="cols2" style="margin:0">
     <div><h3 style="margin-top:0">ติดต่อและการเปลี่ยนแปลง</h3>${items.length?`<ul class="tl">${items.map(x=>`<li>${x.h}</li>`).join("")}</ul>`:`<div class="empty">ยังไม่มีประวัติ</div>`}</div>
-    <div><h3 style="margin-top:0">Revision ก่อนหน้า</h3>${(q.revs||[]).length?(q.revs.slice().reverse().map(r=>`<div style="margin-bottom:10px"><b>Rev. ${r.rev}</b> · ${fmtD(r.d)} · ยอด ${fmtM(r.total)}<table class="sub" style="margin-top:4px"><tbody>${r.lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="r">${l[1]}</td><td class="r">${fmtM(l[2])}</td><td class="r">${l[3]}%</td></tr>`).join("")}</tbody></table></div>`).join("")):'<div class="empty">ยังไม่มี Revision ก่อนหน้า<br>กด "อื่น ๆ › ออก Revision" เมื่อลูกค้าขอแก้ราคา ฉบับเดิมจะถูกเก็บไว้ที่นี่</div>'}</div>
+    <div><h3 style="margin-top:0">เปรียบเทียบ Revision</h3>
+      ${revs.length ? `<div class="inline" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <label>ฉบับเก่า <select id="revA">${revs.map(r => `<option value="${r.rev}"${r.rev===pick?" selected":""}>Rev. ${r.rev} · ${fmtD(r.d)} · ${fmtM(r.total)}</option>`).join("")}</select></label>
+        <label>เทียบกับ <select id="revB"><option value="cur" selected>ฉบับปัจจุบัน (Rev. ${q.rev})</option>${revs.map(r => `<option value="${r.rev}">Rev. ${r.rev}</option>`).join("")}</select></label>
+      </div><div id="revDiff">${revDiffHtml(revs[revs.length-1].lines, curLines)}</div>
+      <div class="age" style="margin-top:8px">ไฮไลต์รายการที่เพิ่ม ลบ หรือเปลี่ยนจำนวน/ราคา/ส่วนลด</div>`
+      : `<div class="empty">ยังไม่มี Revision ก่อนหน้า<br>กด "อื่น ๆ › ออก Revision" เมื่อลูกค้าขอแก้ราคา</div>`}
+    </div>
   </div></div><div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button></div>`);
+  const paint = () => {
+    const a = $("revA"), b = $("revB"); if (!a || !b) return;
+    const left = revs.find(r => String(r.rev) === a.value);
+    const right = b.value === "cur" ? { lines: curLines } : revs.find(r => String(r.rev) === b.value);
+    $("revDiff").innerHTML = revDiffHtml(left && left.lines, right && right.lines);
+  };
+  if ($("revA")) { $("revA").onchange = paint; $("revB").onchange = paint; }
 }
 
 /* ---------- หน้าต่าง ---------- */
@@ -856,7 +1586,7 @@ function mailDlg(){
   $("mOk").onclick = async ()=>{
     const r = await call("send", { no:Q.no, to:$("mTo").value.trim(), startClock:$("mClock").checked });
     if (!r) { $("mErr").textContent = "ส่งไม่ได้"; return; }
-    closeModal(); clearDraft(Q.no); toast("ส่งแล้ว และบันทึกผู้รับกับเวลาไว้ในใบ");
+    closeModal(); toast("ส่งแล้ว และบันทึกผู้รับกับเวลาไว้ในใบ"); await open(Q.no);
   };
 }
 function showModal(h,b,w){ $("modal").querySelector(".mbox").style.maxWidth = w ? w+"px" : ""; $("mHead").innerHTML=h+`<button class="btn x" data-close>ปิด</button>`; $("mBody").innerHTML=b; $("mBody").onchange=null; $("modal").classList.add("show"); }
@@ -897,8 +1627,8 @@ async function priceHistory(line, li){
     ${L.slice(0,lim).map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.qn)}</td><td>${esc(r.cust)}</td><td>${esc(r.manuf)}</td><td>${esc(r.model)}</td><td>${esc(r.desc)}</td><td class="r"><b>${fmtM(r.price)}</b></td><td class="r">${discCell(r)}</td><td class="res-${r.res}">${RES[r.res]}</td>${canUse?`<td><button class="btn sm" data-use-up="${r.up==null?0:r.up}" data-use-disc="${+r.disc||0}">ใช้ราคานี้</button></td>`:""}</tr>`).join("") || `<tr><td colspan="${cols}" class="empty">ไม่มี</td></tr>`}</tbody></table>${L.length>lim?`<div class="age">แสดง ${lim} จาก ${L.length} รายการ</div>`:""}`;
   const pos = v => mx>mn ? (v-mn)/(mx-mn)*100 : 50;
   showModal(`<h3>ประวัติราคา · ${esc(by)}</h3>`, `<div class="mcont">
-   ${rows.length?`<div class="phs"><div><span>ราคาล่าสุด (${fmtD(rows[0].date)})</span><b>${fmtM(rows[0].price)}</b></div><div><span>ต่ำสุด</span><b>${fmtM(mn)}</b></div><div><span>เฉลี่ย</span><b>${fmtM(avg)}</b></div><div><span>สูงสุด</span><b>${fmtM(mx)}</b></div>
-     <div><span>เฉลี่ยเฉพาะที่ได้งาน</span><b style="color:var(--ok)">${wavg==null?"-":fmtM(wavg)}</b></div><div><span>ส่วนลดปี ${yLast}</span><b>${esc(yDisc.v)}</b><span>${esc(yDisc.s)}</span></div><div><span>${r12.length?"จำนวนใน 12 เดือน":"จำนวน (ทุกปี)"}</span><b>${base.length}</b></div></div>
+   ${rows.length?`<div class="phs"><div><span>ราคาล่าสุด (${fmtD(rows[0].date)})</span><b>${fmtM(rows[0].price)}</b>${canUse?` <button class="btn sm" data-use-up="${rows[0].up==null?0:rows[0].up}" data-use-disc="${+rows[0].disc||0}">ใช้</button>`:""}</div><div><span>ต่ำสุด</span><b>${fmtM(mn)}</b>${canUse?` <button class="btn sm ghost" data-use-net="${mn}">ใช้</button>`:""}</div><div><span>เฉลี่ย</span><b>${fmtM(avg)}</b>${canUse?` <button class="btn sm ghost" data-use-net="${Math.round(avg*100)/100}">ใช้</button>`:""}</div><div><span>สูงสุด</span><b>${fmtM(mx)}</b>${canUse?` <button class="btn sm ghost" data-use-net="${mx}">ใช้</button>`:""}</div>
+     <div><span>เฉลี่ยเฉพาะที่ได้งาน</span><b style="color:var(--ok)">${wavg==null?"-":fmtM(wavg)}</b>${canUse&&wavg!=null?` <button class="btn sm primary" data-use-net="${Math.round(wavg*100)/100}">แนะนำ</button>`:""}</div><div><span>ส่วนลดปี ${yLast}</span><b>${esc(yDisc.v)}</b><span>${esc(yDisc.s)}</span></div><div><span>${r12.length?"จำนวนใน 12 เดือน":"จำนวน (ทุกปี)"}</span><b>${base.length}</b></div></div>
     <div class="age">ช่วงราคา ${r12.length?"12 เดือนล่าสุด":"ทั้งหมด"}: จุดเขียว = ได้งาน · จุดแดง = ไม่ได้งาน · เส้นน้ำเงิน = ราคาในบรรทัดนี้ (${fmtM(line.up)})</div>
     <div class="phbar">${base.map(r=>`<i style="left:${pos(r.price)}%;background:${r.res===2?"var(--over)":r.res===1?"var(--warning)":"var(--ok)"};opacity:.6" title="${fmtM(r.price)} ${esc(r.qn)}"></i>`).join("")}<i style="left:${Math.max(0,Math.min(100,pos(line.up)))}%;background:var(--brand);width:4px;top:0;bottom:0"></i></div>
     <h4 style="margin:6px 0">ลูกค้ารายนี้ (${esc(Q.cust)||"-"}) · ${mine.length} ครั้ง</h4>${tbl(mine,20)}
@@ -913,13 +1643,89 @@ async function priceHistory(line, li){
     toast("ใช้ราคา "+fmtM(row.up)+(row.disc?" ส่วนลด "+row.disc+"%":""));
     render();
   });
+  $("mBody").querySelectorAll("[data-use-net]").forEach(b=>b.onclick=()=>{
+    const row = Q.lines[li];
+    row.up = +b.dataset.useNet;
+    row.disc = 0;
+    closeModal();
+    toast("ใช้ราคาแนะนำ "+fmtM(row.up));
+    render();
+  });
+}
+function parseCsv(text){
+  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(x => x.trim());
+  if (!lines.length) return [];
+  const split = row => {
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < row.length; i++) {
+      const c = row[i];
+      if (c === '"') { if (q && row[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+      else if ((c === "," || c === ";") && !q) { out.push(cur); cur = ""; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out.map(s => s.trim());
+  };
+  const head = split(lines[0]).map(h => h.toLowerCase());
+  const idx = name => head.findIndex(h => h === name || h.includes(name));
+  const hasHeader = ["desc", "description", "ชื่อ", "model", "รุ่น", "sn", "up", "price", "ราคา"].some(k => head.some(h => h.includes(k)));
+  const rows = (hasHeader ? lines.slice(1) : lines).map(split);
+  const col = (r, names, fallback) => {
+    for (const n of names) { const i = hasHeader ? idx(n) : -1; if (i >= 0 && r[i] != null && String(r[i]).trim() !== "") return r[i]; }
+    return fallback != null ? r[fallback] : "";
+  };
+  return rows.map(r => ({
+    desc: col(r, ["desc", "description", "ชื่อ", "name"], 0),
+    manuf: col(r, ["manuf", "brand", "ยี่ห้อ"], 1),
+    model: col(r, ["model", "รุ่น"], 2),
+    sn: col(r, ["sn", "serial", "serialno"], 3),
+    qty: +col(r, ["qty", "จำนวน"], 4) || 1,
+    up: +col(r, ["up", "price", "unitprice", "ราคา"], 5) || 0,
+    disc: +col(r, ["disc", "discount", "ส่วนลด"], 6) || 0,
+    calid: col(r, ["calid", "cal", "id"], 7),
+    fault: col(r, ["fault", "อาการ"], 8),
+    svc: col(r, ["svc", "service"], 9),
+  })).filter(x => x.desc || x.model || x.sn);
+}
+async function importCsvFile(file){
+  if (!edit) { toast("กดแก้ไขก่อนจึงนำเข้าได้"); return; }
+  const text = await file.text();
+  const rows = parseCsv(text);
+  if (!rows.length) { toast("ไฟล์ไม่มีรายการ"); return; }
+  const f = kindFlags();
+  let n = 0;
+  rows.forEach(r => {
+    const base = {
+      desc: r.desc || r.model || "รายการจาก CSV",
+      manuf: r.manuf || "", model: r.model || "", sn: r.sn || "",
+      qty: r.qty, up: r.up, disc: r.disc, calid: r.calid || "", fault: r.fault || "",
+    };
+    if (f.pairLines) {
+      if (quoteKind(Q.fee) === "saleCal") addPairItem(Object.assign({}, base, { upProd: r.up, upCal: 0 }));
+      else addPairItem(Object.assign({}, base, { upCal: r.up, upRep: 0, fault: r.fault || "" }));
+    } else {
+      const svc = r.svc || inferSvcFromDesc(r.desc) || "";
+      Q.lines.push(newItem(Object.assign({}, base, { svc, desc: svc ? withSvcLabel(baseName(base.desc), svc) : base.desc })));
+    }
+    n++;
+  });
+  stashDraft();
+  toast("นำเข้า " + n + " รายการจาก CSV แล้ว");
+  render();
 }
 document.addEventListener("click", e=>{
   const b = e.target.closest("[data-ph]"); if(b){ e.stopPropagation(); readForm(); priceHistory(Q.lines[+b.dataset.ph], +b.dataset.ph); return; }
-  const c = e.target.closest("[data-phc]"); if(c){ const x=CATX[+c.dataset.phc]; priceHistory({model:x.model, desc:x.desc, up:x.price}, null); }
+  const c = e.target.closest("[data-phc]"); if(c){ const x=CATX[+c.dataset.phc]; priceHistory({model:x.model, desc:x.desc, up:x.price}, null); return; }
+  const imp = e.target.closest("[data-csv-imp]"); if(imp){ e.preventDefault(); const f=$("csvImp"); if(f){ f.value=""; f.click(); } }
+});
+document.addEventListener("change", e=>{
+  if (e.target && e.target.id === "csvImp" && e.target.files && e.target.files[0]) {
+    importCsvFile(e.target.files[0]).catch(err => toast(err.message || String(err)));
+    e.target.value = "";
+  }
 });
 
-window.addEventListener("beforeunload", e=>{ if(edit){ e.preventDefault(); e.returnValue=""; } });
+window.addEventListener("beforeunload", e=>{ if(edit || costEdit){ e.preventDefault(); e.returnValue=""; } });
 
 /* ---------- start ---------- */
 try { await Promise.all([loadLookups(), PCal.load(), window.authReady]); }
@@ -927,8 +1733,9 @@ catch(e) { $("docMain").innerHTML = `<div class="empty" style="color:var(--dange
 $("dbName").textContent = "ฐาน "+DB;
 const hashNo = () => new URLSearchParams(location.hash.slice(1)).get("qn");
 const h = hashNo();
-if (location.hash === "#new") newQuote();
-else if (!(h && await open(h))) { if (NUMS.length) await open(NUMS[0]); else newQuote(); }
+/* ไม่มี #qn= → เริ่มใบใหม่ (ไม่เปิด QN เก่าโดยอัตโนมัติ) */
+if (location.hash === "#new" || !h) newQuote();
+else if (!(await open(h))) newQuote();
 window.addEventListener("hashchange", ()=>{
   if (location.hash === "#new") { if (!Q || !Q.isNew) newQuote(); return; }
   const n=hashNo(); if(n && (!Q||n!==Q.no) && leaveOk()) open(n);

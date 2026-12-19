@@ -32,7 +32,8 @@ const lv = ListView($("list"), {
     { k: "supplierName", t: "ผู้ขาย", wrap: true }, { k: "po", t: "ใบสั่ง", type: "key" }, { k: "doc", t: "เลขรับ / AP" },
     { k: "invoice", t: "ใบแจ้งหนี้ผู้ขาย" }, { k: "date", t: "วันรับ", type: "date" }, { k: "due", t: "ครบกำหนด", type: "date" },
     { k: "daysOver", t: "เกิน (วัน)", type: "num", html: x => x.daysOver ? `<span class="age late">${x.daysOver}</span>` : "" },
-    { k: "amount", t: "ยอดที่ต้องจ่าย", type: "money" }, { k: "importCost", t: "ค่านำเข้า", type: "money" },
+    { k: "amount", t: "ยอดที่ต้องจ่าย", type: "money" }, { k: "paidAmt", t: "จ่ายแล้ว", type: "money", html: x => x.paidAmt && !x.isPaid ? money(x.paidAmt) + ` <span class="count">บางส่วน</span>` : x.paidAmt ? money(x.paidAmt) : "" },
+    { k: "importCost", t: "ค่านำเข้า", type: "money" },
     { k: "paid", t: "วันจ่าย", type: "date" }, { k: "ref", t: "อ้างอิง" },
     { k: "st", t: "สถานะ", type: "badge", tones: ST },
   ],
@@ -43,10 +44,16 @@ const lv = ListView($("list"), {
 function open(x) {
   cur = x;
   $("dT").textContent = x.isPaid ? "แก้การจ่าย" : "บันทึกการจ่าย";
-  $("pInfo").value = `${x.po} · ${x.doc || ""} · ${x.supplierName || x.supplier} · ${money(x.amount)}`;
+  const part = !x.isPaid && x.paidAmt > 0;
+  $("pInfo").value = `${x.po} · ${x.doc || ""} · ${x.supplierName || x.supplier} · ${x.isPaid ? "จ่ายแล้ว " + money(x.amount) : "ค้าง " + money(x.amount)}${part ? " (จ่ายไปแล้ว " + money(x.paidAmt) + ")" : ""}`;
+  $("bVoid").hidden = !(x.isPaid || part);
+  $("bSave").hidden = !!x.isPaid;
+  $("pNote").textContent = x.isPaid || part
+    ? "ยกเลิกการจ่าย : ยกเลิกทุกครั้งที่จ่ายของใบนี้ เงินกลับเข้าวันนี้ ต้องใส่เหตุผล · วันจ่ายต้องอยู่ในเดือนที่ยังไม่ปิดบัญชี"
+    : "จ่ายบางส่วน : ใส่ยอดในช่อง «จ่ายบางส่วน» พร้อมวันที่จ่ายจริง · ว่าง = จ่ายยอดค้างทั้งหมด · ล้างวันที่จ่ายแล้วบันทึก = แก้เลขใบแจ้งหนี้ / ครบกำหนดอย่างเดียว";
   $("pInv").value = x.invoice || "";
   $("pDue").value = x.due || "";
-  $("pPaid").value = x.paid || (x.isPaid ? "" : today);
+  $("pPaid").value = x.paid || today;
   $("pRef").value = x.ref || "";
   $("pAmt").value = "";
   $("pPart").value = "";
@@ -69,6 +76,14 @@ $("bSave").onclick = async () => {
     if ($("pAmt").value !== "") body.amount = +$("pAmt").value;
     if ($("pPart").value !== "") body.pay = +$("pPart").value;
     await api("/api/account/payable", body);
+    dlg.close(); await load();
+  } catch (e) { dlg.err(e.message); }
+};
+$("bVoid").onclick = async () => {
+  try {
+    if (!$("pWhy").value.trim()) throw new Error("ยกเลิกการจ่ายต้องใส่เหตุผล");
+    if (!confirm("ยกเลิกการจ่ายทั้งหมดของใบนี้ ?")) return;
+    await api("/api/account/payable", { id: cur.id, void: true, reason: $("pWhy").value });
     dlg.close(); await load();
   } catch (e) { dlg.err(e.message); }
 };

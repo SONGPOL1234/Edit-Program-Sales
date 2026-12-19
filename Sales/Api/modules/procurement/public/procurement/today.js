@@ -13,7 +13,7 @@ function table(cols, rows) {
   return `<div class="gridwrap"><table class="grid"><thead><tr>${cols.map(c => `<th>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${c.html ? c.html(r) : esc(r[c.k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function poLink(no) {
-  return no ? `<a href="../product/purchase.html#po&no=${encodeURIComponent(no)}"><b>${esc(no)}</b></a>` : "";
+  return no ? `<a href="purchase.html#po&no=${encodeURIComponent(no)}"><b>${esc(no)}</b></a>` : "";
 }
 async function load() {
   const d = await api("/today");
@@ -84,7 +84,7 @@ $("pr").onclick = async e => {
   }
   const id = ds.pr;
   if (!id) return;
-  try { const r = await api("/pr/take", { id: +id }); location.href = "../product/purchase.html#po&no=" + encodeURIComponent(r.no || ""); }
+  try { const r = await api("/pr/take", { id: +id }); location.href = "purchase.html#po&no=" + encodeURIComponent(r.no || ""); }
   catch (err) { $("pErr").textContent = err.message; }
 };
 $("bPr").onclick = async () => {

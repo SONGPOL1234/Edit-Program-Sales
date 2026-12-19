@@ -17,3 +17,9 @@ Api/logs/
 # ผลลัพธ์ของ Playwright (npm run e2e)
 Api/playwright-report/
 Api/test-results/
+# ไฟล์ตั้งค่าของ editor / แพ็กเกจแชร์หน้าจอ ไม่ใช่ส่วนของระบบ
+Api/.cursor/
+Api/.trae-html-share-packages/
+# สำเนาโฟลเดอร์ที่คัดลอกเก็บเอง และสคริปต์ชั่วคราว
+Api - Copy*/
+Api/tools/_tmp-*

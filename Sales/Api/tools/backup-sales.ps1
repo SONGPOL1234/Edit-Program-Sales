@@ -8,7 +8,10 @@ param(
     [string]$Database = 'CalLAB_Test',
     [string]$FileDir = 'D:\SalesBackup\files',
     [string]$Storage = '',
-    [switch]$Register
+    [switch]$Register,
+    [ValidateSet('S4U', 'Password', 'Interactive')] [string]$LogonType = 'S4U',
+    [string]$Account = "$env:USERDOMAIN\$env:USERNAME",
+    [pscredential]$Credential
 )
 $ErrorActionPreference = 'Stop'
 if ($Database -notmatch '^[A-Za-z0-9_]+$') { throw "ชื่อฐานไม่ถูกต้อง: $Database" }
@@ -22,9 +25,10 @@ if ($Register) {
     $action = New-ScheduledTaskAction -Execute $ps -Argument $arg
     $trigger = New-ScheduledTaskTrigger -Daily -At '01:30'
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName 'Sales - Backup Files And Database' -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -Description 'สำรองฐานข้อมูลและโฟลเดอร์ไฟล์แนบของระบบขายคู่กัน' | Out-Null
-    Write-Output 'สร้างงาน Sales - Backup Files And Database ทุกวัน 01:30'
+    if ($LogonType -eq 'S4U' -and ($FileDir -like '\\*')) { Write-Warning 'S4U เขียนไดรฟ์เครือข่ายไม่ได้ : ใช้ -LogonType Password' }
+    . (Join-Path $PSScriptRoot 'task-logon.ps1')
+    Register-SalesTask -Name 'Sales - Backup Files And Database' -Action $action -Trigger $trigger -Settings $settings -Description 'สำรองฐานข้อมูลและโฟลเดอร์ไฟล์แนบของระบบขายคู่กัน' -LogonType $LogonType -Account $Account -Credential $Credential
+    Write-Output "สร้างงาน Sales - Backup Files And Database ทุกวัน 01:30 ($LogonType)"
     return
 }
 

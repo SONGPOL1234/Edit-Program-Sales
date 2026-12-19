@@ -4,7 +4,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, userOf, str, date, num, wrap } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK } = require('./scope');
+const { scopeOf, MY_CUST, SK } = require('../../routes/scope');
 
 const router = express.Router();
 
@@ -12,7 +12,7 @@ const ROW_FIELDS = ['TrackID', 'CalID', 'ReceiveNo', 'CustomerID', 'CustomerName
   'Manufacturer', 'SerialNo', 'AssetNo', 'ServiceType', 'ControlBy', 'CustomerReqNo', 'QNNo', 'UnitPrice',
   'Received', 'WONo', 'WODate', 'CalDate', 'CertNo', 'CertDate', 'Returned', 'InvoiceNo', 'InvoiceDate',
   'TaxInvoiceNo', 'TaxInvoiceDate', 'StatusCode', 'HoldCode', 'HoldText', 'Remarks', 'TatDays',
-  'IsInLab', 'IsLate', 'IsOnHold', 'WaitReturn', 'WaitInvoice', 'WaitPay', 'IsLatest', 'CertSent'];
+  'IsInLab', 'IsLate', 'IsOnHold', 'WaitReturn', 'WaitInvoice', 'WaitPay', 'IsLatest', 'CertSent', 'BillNo', 'BillDate'];
 
 const BITS = new Set(['IsInLab', 'IsLate', 'IsOnHold', 'WaitReturn', 'WaitInvoice', 'WaitPay', 'IsLatest']);
 const cell = (row, f) => {
@@ -32,6 +32,20 @@ router.get('/data', wrap(async (req, res) => {
     /* รอชำระ = Invoice เกินกำหนดตามเครดิตเทอมของลูกค้า (v_Ac_OpenInvoice นิยามเดียวกับหน้าทวงหนี้) */
     IF OBJECT_ID('tempdb..#st_over') IS NOT NULL DROP TABLE #st_over;  /* ตารางชั่วคราวค้างใน connection ของ pool */
     SELECT DISTINCT InvoiceNo INTO #st_over FROM dbo.v_Ac_OpenInvoice WHERE IsOver = 1 AND Biz = 'CAL';
+    /* ขั้นวางบิล : ใบวางบิลล่าสุดที่มี Invoice นี้ ทั้งของโปรแกรมเดิม (tblBill / tblBillList) และที่ระบบนี้ออก (Ac_Bill ที่ไม่ยกเลิก) */
+    IF OBJECT_ID('tempdb..#st_bill') IS NOT NULL DROP TABLE #st_bill;
+    SELECT InvoiceNo, BillNo, BillDate INTO #st_bill FROM (
+      SELECT x.InvoiceNo, x.BillNo, x.BillDate, rn = ROW_NUMBER() OVER (PARTITION BY x.InvoiceNo ORDER BY x.BillDate DESC, x.BillNo DESC)
+      FROM (
+        SELECT l.InvoiceNo, l.BillNo, BillDate = COALESCE(b.BillDate, b.DocDate)
+        FROM dbo.v_CL_BillLine l JOIN dbo.v_CL_Bill b ON b.BillNo = l.BillNo
+        WHERE l.InvoiceNo IS NOT NULL
+        UNION ALL
+        SELECT i.InvNo, b.BillNo, b.BillDate
+        FROM dbo.Ac_BillLine l JOIN dbo.Ac_Bill b ON b.BillId = l.BillId AND b.Status = 'O' JOIN dbo.Ac_Inv i ON i.InvId = l.InvId
+      ) x
+    ) y WHERE y.rn = 1;
+    CREATE INDEX IX_st_bill ON #st_bill (InvoiceNo);
     SELECT AsOf = CONVERT(CHAR(10), CAST(GETDATE() AS DATE), 23),
            TatTargetDays, PayFollowDays
     FROM dbo.St_Setting;
@@ -49,11 +63,13 @@ router.get('/data', wrap(async (req, res) => {
            WaitPay = CASE WHEN t.TaxInvoiceNo IS NULL AND EXISTS (SELECT 1 FROM #st_over o WHERE o.InvoiceNo = t.InvoiceNo) THEN 1 ELSE 0 END,
            t.IsLatest,
            CertSent = (SELECT CONVERT(CHAR(10), MAX(d.SentDate), 23) FROM dbo.St_CertDelivery d
-                       WHERE d.CalID = t.CalID AND d.ReceiveNo = t.ReceiveNo AND d.IsVoid = 0)
+                       WHERE d.CalID = t.CalID AND d.ReceiveNo = t.ReceiveNo AND d.IsVoid = 0),
+           bl.BillNo, BillDate = CONVERT(CHAR(10), bl.BillDate, 23)
     FROM dbo.v_St_Status t
+    LEFT JOIN #st_bill bl ON bl.InvoiceNo = LTRIM(RTRIM(t.InvoiceNo))
     WHERE @Me IS NULL OR t.CustomerID IN ${MY_CUST} OR ${SK('t.ControlBy')} = @Me
     ORDER BY t.ReceivedDate DESC, t.CalID, t.TrackID DESC;
-    DROP TABLE #st_over;
+    DROP TABLE #st_over; DROP TABLE #st_bill;
   `);
   const meta = q.recordsets[0][0] || { AsOf: null, TatTargetDays: 14, PayFollowDays: 30 };
   res.json({
@@ -64,6 +80,25 @@ router.get('/data', wrap(async (req, res) => {
     fields: ROW_FIELDS,
     rows: q.recordsets[2].map(row => ROW_FIELDS.map(f => cell(row, f))),
   });
+}));
+
+/* GET /api/status/dept?calid=&rn=   เวลาเข้า / ออกแต่ละแผนกจาก tblTracking (v_St_DeptTrack, Status_DeptTrack.sql)
+   ว่าง = โปรแกรมเดิมไม่ได้บันทึก · Sale เห็นเฉพาะเครื่องที่อยู่ในขอบเขตเดียวกับหน้า data */
+router.get('/dept', wrap(async (req, res) => {
+  const calid = str(req.query.calid, 50), rn = str(req.query.rn, 30);
+  if (!calid || !rn) bad('ไม่ได้ระบุเครื่องหรือเลขที่รับ');
+  const r = await (await pool()).request().input('CalID', sql.NVarChar(50), calid).input('RN', sql.NVarChar(30), rn)
+    .input('Me', sql.NVarChar(100), scopeOf(req).me).query(`
+    SET NOCOUNT ON;
+    IF OBJECT_ID('dbo.v_St_DeptTrack', 'V') IS NULL BEGIN SELECT TOP 0 Seq = 0; RETURN; END;
+    SELECT d.Seq, d.Dept, d.DeptName, InAt = CONVERT(CHAR(16), d.InAt, 120), OutAt = CONVERT(CHAR(16), d.OutAt, 120), d.Hours, d.ByName, d.Note
+    FROM dbo.v_St_DeptTrack d
+    WHERE d.CalID = @CalID AND d.ReceiveNo = @RN
+      AND (@Me IS NULL OR EXISTS (SELECT 1 FROM dbo.v_St_Status t WHERE t.CalID = d.CalID AND t.ReceiveNo = d.ReceiveNo
+                                  AND (t.CustomerID IN ${MY_CUST} OR ${SK('t.ControlBy')} = @Me)))
+    ORDER BY d.Seq;`);
+  res.json({ ok: true, rows: r.recordset.map(x => ({ seq: x.Seq, dept: x.Dept, name: x.DeptName, in: x.InAt, out: x.OutAt,
+    hours: x.Hours == null ? null : Number(x.Hours), by: x.ByName || '', note: x.Note || '' })) });
 }));
 
 /* POST /api/status/hold   {calid, rn, hold, remark}  hold = รหัสเหตุผล หรือค่าว่าง = ไม่พักงาน */

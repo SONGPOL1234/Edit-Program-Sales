@@ -6,7 +6,7 @@ const POST = {
   DRAFT: ["ร่าง", "neutral"], WAITAPP: ["รออนุมัติ", "warning"], APPROVED: ["อนุมัติแล้ว", "teal"], SENT: ["ส่งแล้ว", "info"],
   PARTIAL: ["รับบางส่วน", "amber"], RECEIVED: ["รับครบ", "success"], CLOSED: ["ปิดยอดค้าง", "neutral"], CANCEL: ["ยกเลิก", "neutral"],
 };
-const goPo = o => { location.href = "../product/purchase.html#po&no=" + encodeURIComponent(o.no); };
+const goPo = o => { location.href = "purchase.html#po&no=" + encodeURIComponent(o.no); };
 
 async function api(path) {
   const r = await fetch("/api/procurement" + (path ? "/" + path : ""));
@@ -28,7 +28,7 @@ const sup = ListView($("supList"), {
     { k: "suggest", t: "ควรสั่ง", type: "num" }, { k: "open", t: "ใบสั่งค้าง", type: "num" }, { k: "orders", t: "ใบสั่งทั้งหมด", type: "num" },
     { k: "landed", t: "ต้นทุนรับเข้า", type: "money" }],
   title: "ผู้ขาย", unit: "ราย", csvName: "Suppliers", empty: "ยังไม่มีผู้ขาย",
-  actions: [{ t: "ทะเบียนผู้ขาย", cls: "primary", on: () => { location.href = "../product/purchase.html#sup"; } }],
+  actions: [{ t: "ทะเบียนผู้ขาย", cls: "primary", on: () => { location.href = "purchase.html#sup"; } }],
 });
 const st = ListView($("stList"), {
   search: { ph: "เลขใบสั่ง ผู้ขาย", keys: ["no", "supplier"] },

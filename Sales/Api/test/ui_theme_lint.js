@@ -1,4 +1,4 @@
-// ตรวจว่าทุกหน้าจอใช้ธีมกลาง (public/shared/sales.css) : ทุกหน้า HTML ต้อง link ธีม และห้ามเขียนรหัสสีเอง
+// ตรวจว่าทุกหน้าจอใช้ธีมกลาง (public/shared/sales.css) : ทุกหน้า HTML ต้อง link ธีม โหลดแถบนำทางกลาง (nav.js) และห้ามเขียนรหัสสีเอง
 // ยกเว้น sales.css (ที่กำหนดสี) และ pcal.js (แบบฟอร์มใบเสนอราคาที่พิมพ์ ขาวดำตามแบบเดิม)
 // ใช้ : npm run lint:ui   (ไม่ต้องเปิดเซิร์ฟเวอร์)
 "use strict";
@@ -24,8 +24,15 @@ for (const f of files) {
   const src = fs.readFileSync(f, "utf8");
   if (rel.endsWith(".html") && !/href="(?:[^"]*\/)?sales\.css"/.test(src)) bad.push(`${rel}: ไม่ได้ link ../shared/sales.css`);
   /* แบบประเมินและหน้าตรวจใบประกาศเปิดจาก QR โดยผู้เรียนหรือผู้ตรวจที่ไม่ได้เข้าระบบ */
-  const publicPage = rel === "public/login.html" || rel === "modules/training/public/training/eval.html" || rel === "modules/training/public/training/cert.html";
+  const publicPage = rel === "public/login.html" || rel === "modules/training/public/training/eval.html" || rel === "modules/training/public/training/cert.html"
+    || /^modules\/crm\/public\/portal\/(quote|track|csat|print|home)\.html$/.test(rel);
   if (rel.endsWith(".html") && !publicPage && !/src="(?:[^"]*\/)?auth\.js"/.test(src)) bad.push(`${rel}: ไม่ได้โหลด ../shared/auth.js (ทุกหน้าต้องเข้าระบบ)`);
+  /* แถบนำทางกลาง : nav.js เติม "เมนู · โมดูล" ให้ทุกหน้า ในหน้าเขียนเฉพาะลิงก์ของหน้านั้นเอง */
+  if (rel.endsWith(".html") && !publicPage) {
+    if (!/src="(?:[^"]*\/)?nav\.js"/.test(src)) bad.push(`${rel}: ไม่ได้โหลด ../shared/nav.js (แถบนำทางกลาง)`);
+    const nav = (src.match(/<span class="nav">([\s\S]*?)<\/span>/) || [])[1] || "";
+    if (/ระบบขาย ·|href="\.\.\/home\/"/.test(nav)) bad.push(`${rel}: แถบ nav เขียนลิงก์เมนูหลักเอง  → ลบออก nav.js เติมให้`);
+  }
   src.split("\n").forEach((line, i) => {
     const m = line.match(COLOR);
     if (m) bad.push(`${rel}:${i + 1}: ${m.join(" ")}  → ใช้ตัวแปรสีจาก sales.css เช่น var(--danger)`);

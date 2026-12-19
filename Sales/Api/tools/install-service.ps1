@@ -5,7 +5,9 @@
 #   .\install-service.ps1 -TrustProxy
 param(
     [string]$Name = 'SalesApi',
-    [switch]$TrustProxy
+    [switch]$TrustProxy,
+    [ValidateSet('S4U', 'Password', 'Interactive')] [string]$LogonType = 'S4U',
+    [string]$Account = "$env:USERDOMAIN\$env:USERNAME"
 )
 $ErrorActionPreference = 'Stop'
 $Api = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -48,7 +50,7 @@ $cmd = "Set-Location -LiteralPath '$Api'; `$env:HOST='127.0.0.1'; $(if ($TrustPr
 $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -Command $cmd"
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $Name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force -Description 'เปิด Sales API หลังเปิดเครื่อง และเก็บ log ที่ Api/logs' | Out-Null
-Write-Output "ยังไม่พบ NSSM หรือ pm2 จึงสร้าง Scheduled Task $Name ตอนเปิดเครื่อง  log อยู่ที่ $Logs"
-Write-Output 'บัญชีที่ล็อกอินต้องเป็นบัญชีนี้ งานจึงจะเริ่ม  ถ้าต้องการบริการของ Windows ให้ติดตั้ง NSSM แล้วรันสคริปต์นี้อีกครั้ง'
+. (Join-Path $PSScriptRoot 'task-logon.ps1')
+Register-SalesTask -Name $Name -Action $action -Trigger $trigger -Settings $settings -Description 'เปิด Sales API หลังเปิดเครื่อง และเก็บ log ที่ Api/logs' -LogonType $LogonType -Account $Account
+Write-Output "ยังไม่พบ NSSM หรือ pm2 จึงสร้าง Scheduled Task $Name ตอนเปิดเครื่อง ($LogonType)  log อยู่ที่ $Logs"
+if ($LogonType -eq 'Interactive') { Write-Output 'Interactive : งานเริ่มเมื่อบัญชีนี้ login เท่านั้น  ใช้ -LogonType S4U เพื่อให้เริ่มหลังรีบูตโดยไม่ต้อง login' }

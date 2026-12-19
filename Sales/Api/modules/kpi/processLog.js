@@ -2,7 +2,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, date, bad, wrap } = require('../../routes/util');
-const { saleKey } = require('../crm/scope');
+const { saleKey } = require('../../routes/scope');
 
 const router = express.Router();
 

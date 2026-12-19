@@ -55,7 +55,6 @@ try {
   const b = await bRes.json();
   if (!todayRes.ok) throw new Error(today.error || todayRes.status);
   if (!bRes.ok) throw new Error(b.error || bRes.status);
-  const sum = list => list.reduce((a, x) => a + x.amount, 0);
   $("asof").textContent = "ลูกหนี้ ณ " + window.fmtDate(today.asof);
   $("today").innerHTML = [
     tile("collect.html#aging", "เลยกำหนดหรือเลยวันนัด", String(today.overN + today.promiseN), "เกินกำหนด " + today.overN + " ใบ · ถึงวันนัด " + today.promiseN, today.overN || today.promiseN ? "danger" : "success"),

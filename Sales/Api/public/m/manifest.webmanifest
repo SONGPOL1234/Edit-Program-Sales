@@ -1,0 +1,14 @@
+{
+  "name": "Sales · ออกพบลูกค้า",
+  "short_name": "ออกพบลูกค้า",
+  "description": "ค้นลูกค้า บันทึกการติดตาม และดูงานวันนี้ สำหรับ Sale ที่ออกพบลูกค้า",
+  "lang": "th",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#1f4e8c",
+  "icons": [
+    { "src": "/m/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

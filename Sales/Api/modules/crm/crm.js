@@ -3,7 +3,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
-const { scopeOf, saleKey, SK, mine, assertMine } = require('./scope');
+const { scopeOf, saleKey, SK, MY_CUST, mine, assertMine } = require('../../routes/scope');
 const { scoreOf } = require('./crmHealth');
 const { loadScore } = require('../kpi/score');
 
@@ -207,21 +207,54 @@ router.get('/my-work', wrap(async (req, res) => {
       ORDER BY l.Score DESC
     ) tdue;
   `);
+  const today = new Date().toISOString().slice(0, 10);
+  const daysBetween = (a, b) => {
+    if (!a || !b) return 0;
+    return Math.round((new Date(a) - new Date(b)) / 864e5);
+  };
+  /* Smart Task : คะแนนความเร่งด่วน + มูลค่า (สูงกว่า = ทำก่อน) */
+  const scoreDue = x => {
+    let pri = 0;
+    const late = daysBetween(today, x.when);
+    if (late > 0) pri += 800 + Math.min(400, late * 10);
+    else if (late === 0) pri += 600;
+    else pri += Math.max(0, 200 + late * 5);
+    if (x.kind === 'INVOICE') pri += 250;
+    else if (x.kind === 'QUOTE' || x.kind === 'REPAIR') pri += 120;
+    else if (x.kind === 'RECALL') pri += 100;
+    return pri;
+  };
+  const scoreOpen = r => {
+    let pri = 0;
+    const amt = n(r.QuoPrice) || 0;
+    pri += Math.min(400, Math.round(amt / 2500));
+    if (r.ValidTo && r.ValidTo < today) pri += 700 + Math.min(300, daysBetween(today, r.ValidTo) * 10);
+    else if (r.ValidTo && daysBetween(r.ValidTo, today) <= 7) pri += 450;
+    if (r.NextFollow && r.NextFollow <= today) pri += 500 + Math.min(200, daysBetween(today, r.NextFollow) * 15);
+    if (r.QStatus === 'WAIT_PO') pri += 80;
+    if (r.Mine === 'REFER') pri += 40;
+    return pri;
+  };
   const due = (q.recordsets[2] || []).map(r => {
     const x = { kind: t(r.Kind), when: d(r.WhenDate), title: t(r.Title), who: t(r.Who), why: t(r.Ref), sale: t(r.Sale) };
     /* นัดจากบันทึกการติดต่อ : เลขบันทึกต่อท้ายเหตุ (" #12") แยกออกมาให้หน้าจอเปิดหน้าต่างบันทึกต่อจากนัดนั้น */
     const m = x.kind === 'ACTIVITY' && /\s#(\d+)$/.exec(x.why || '');
     if (m) { x.act = Number(m[1]); x.why = x.why.slice(0, m.index); }
+    x.pri = scoreDue(x);
     return x;
-  }).sort((a, b) => String(a.when).localeCompare(String(b.when)));
+  }).sort((a, b) => (b.pri - a.pri) || String(a.when).localeCompare(String(b.when)));
   res.json({
     user,
-    rows: q.recordsets[0].map(r => ({
-      no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), type: t(r.QuotationType),
-      st: t(r.QStatus), stText: t(r.StatusText), sale: t(r.ControlBy), refer: t(r.ReferSaleName),
-      mine: t(r.Mine), due: d(r.Due), amount: n(r.QuoPrice), next: d(r.NextFollow),
-      valid: d(r.ValidTo), validEst: !!r.ValidEst,
-    })),
+    rows: q.recordsets[0].map(r => {
+      const row = {
+        no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), type: t(r.QuotationType),
+        st: t(r.QStatus), stText: t(r.StatusText), sale: t(r.ControlBy), refer: t(r.ReferSaleName),
+        mine: t(r.Mine), due: d(r.Due), amount: n(r.QuoPrice), next: d(r.NextFollow),
+        valid: d(r.ValidTo), validEst: !!r.ValidEst,
+      };
+      row.pri = scoreOpen({ ...r, ValidTo: row.valid, NextFollow: row.next, QuoPrice: row.amount, QStatus: row.st, Mine: row.mine });
+      return row;
+    }).sort((a, b) => (b.pri - a.pri) || String(a.next || '9999').localeCompare(String(b.next || '9999'))),
     training: q.recordsets[1].map(r => ({
       classNo: t(r.ClassNo), course: t(r.CourseName), cid: t(r.CustomerId),
       amount: Math.round(n(r.Amount) * 100) / 100, start: d(r.StartDate),
@@ -543,5 +576,10 @@ router.get('/scorecard', wrap(async (req, res) => {
 require('./crmContract').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./crmQuality').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./crmActivity').mount(router, { wrap, sql, pool, userOf, str, date, bad, scopeOf, assertMine, t, d });
+require('./jobTrack').mount(router, { wrap, sql, pool, str, bad, scopeOf, SK, MY_CUST, t, n, d });
+require('./docCenter').mount(router, { wrap, sql, pool, str, bad, scopeOf, SK, MY_CUST, t, n, d });
+require('./workflow').mount(router, { wrap, str, scopeOf, t });
+require('./portal').mount(router, { wrap, str, bad, userOf, num });
+require('./insights').mount(router, { wrap, scopeOf, SK, MY_CUST });
 
 module.exports = router;

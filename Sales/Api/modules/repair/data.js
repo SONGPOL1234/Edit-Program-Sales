@@ -2,12 +2,12 @@
    ขั้นงาน RECV รับเครื่อง · CHECK ตรวจเช็ค · QUOTE รอลูกค้าอนุมัติ · FIX กำลังซ่อม · PART รออะไหล่ / อยู่ที่ผู้รับเหมา
            DONE ซ่อมเสร็จ · BACK ส่งคืน · BILL วางบิล
    ไม่มีการบันทึก = NONE ยังไม่รับเครื่อง ยกเว้นใบที่ออก Invoice ครบ = BILL และใบที่แพ้งาน / ยกเลิก = CANCEL
-   ขอบเขต : Sale เห็นเฉพาะใบของลูกค้าตัวเอง หรือที่ตัวเองเป็น Control By / ผู้แนะนำ (modules/crm/scope.js) */
+   ขอบเขต : Sale เห็นเฉพาะใบของลูกค้าตัวเอง หรือที่ตัวเองเป็น Control By / ผู้แนะนำ (routes/scope.js) */
 const fs = require('fs');
 const path = require('path');
 const { sql, pool } = require('../../db');
-const { userOf, str, num, date, bad } = require('../../routes/util');
-const { scopeOf, MY_CUST, SK } = require('../crm/scope');
+const { userOf, str, num, date, bad, inTran } = require('../../routes/util');
+const { scopeOf, MY_CUST, SK, Forbidden } = require('../../routes/scope');
 
 const STAGES = ['RECV', 'CHECK', 'QUOTE', 'FIX', 'PART', 'DONE', 'BACK', 'BILL'];
 const t = v => v == null ? null : String(v).trim() || null;
@@ -32,6 +32,28 @@ async function request(req) {
     .input('TechMe', sql.NVarChar(100), tech);
 }
 
+/* ก่อนบันทึกทุกครั้ง : ใบต้องอยู่ในขอบเขตของผู้ใช้ (Sale = ลูกค้าตัวเอง)
+   ช่างที่ไม่มีบทบาทอื่น บันทึกได้เฉพาะใบที่ตัวเองเป็นช่าง หรือใบที่ยังไม่มีช่าง (รับงานใหม่) */
+async function assertJob(req, no) {
+  if (!no) bad('กรุณาระบุเลข QN');
+  const q = await (await request(req)).input('No', sql.NVarChar(30), no).query(`
+    SET NOCOUNT ON;
+    SELECT j.Tech,
+           InScope = CASE WHEN ${SCOPE} AND (@TechMe IS NULL OR j.Tech IS NULL OR ${SK('j.Tech')} = ${SK('@TechMe')}) THEN 1 ELSE 0 END
+    FROM dbo.v_Qt_RepairJob j WHERE j.QNNo = @No;`);
+  const r = q.recordset[0];
+  if (!r) bad('ไม่พบใบซ่อม');
+  if (!r.InScope) throw new Forbidden(techOnly(req) ? 'ใบนี้เป็นงานของช่างคนอื่น' : 'ใบนี้ไม่ได้อยู่ในความดูแลของคุณ');
+  return { tech: t(r.Tech) };
+}
+async function noOf(table, key, id) {
+  const q = await (await pool()).request().input('Id', sql.Int, id)
+    .query(`SELECT QNNo FROM dbo.${table} WHERE ${key} = @Id`);
+  return q.recordset[0] ? t(q.recordset[0].QNNo) : null;
+}
+const sendJob = id => noOf('Qt_RepairSend', 'SendId', id);
+const partJob = id => noOf('Qt_RepairPart', 'PartId', id);
+
 const SELECT = `
   SELECT j.QNNo, j.CustomerID, j.CustomerName, j.QStatus, s.StatusText, j.Subject, j.QuoPrice, j.ControlBy,
          Due = CONVERT(CHAR(10), j.DueDate, 23), j.PONo, Inq = CONVERT(CHAR(10), j.InquiryDate, 23),
@@ -42,7 +64,8 @@ const SELECT = `
          OnSite = CONVERT(CHAR(10), j.OnSiteDate, 23), OnArea = j.OnSiteArea,
          j.RepeatOf, RepeatBack = CONVERT(CHAR(10), j.RepeatBack, 23), j.OpenSend,
          j.Symptom, j.Accessories, j.ConditionNote, j.PhotoNote, j.PhotoFile, j.SenderName, j.SignFile,
-         j.FoundNote, j.WarrantyMode, j.WarrantyReason, j.QuoteKind, j.CalQuote
+         j.FoundNote, j.WarrantyMode, j.WarrantyReason, j.QuoteKind, j.CalQuote, j.StorageMonths, j.StorageCharge,
+         StorageBilledInv = (SELECT g.StorageBilledInv FROM dbo.Qt_RepairStage g WHERE g.QNNo = j.QNNo)
   FROM dbo.v_Qt_RepairJob j
   JOIN dbo.Qt_Status s ON s.QStatus = j.QStatus
   WHERE ${SCOPE} AND (@TechMe IS NULL OR ${SK('j.Tech')} = ${SK('@TechMe')})`;
@@ -65,6 +88,7 @@ function mapRow(r) {
     symptom: t(r.Symptom), accessories: t(r.Accessories), condition: t(r.ConditionNote), photoNote: t(r.PhotoNote),
     photo: t(r.PhotoFile), sender: t(r.SenderName), sign: t(r.SignFile), found: t(r.FoundNote),
     warranty: t(r.WarrantyMode), warrantyReason: t(r.WarrantyReason), quoteKind: t(r.QuoteKind), calQuote: t(r.CalQuote),
+    storageMonths: n(r.StorageMonths), storageCharge: m2(r.StorageCharge), storageBilledInv: t(r.StorageBilledInv),
     onsite: onSite || onArea ? { date: onSite || '', area: onArea || '' } : null,
   };
 }
@@ -92,6 +116,25 @@ async function setting() {
     laborRate: n(r.LaborRate), storageFee: n(r.StorageFee),
   };
 }
+/* ตั้งค่างานซ่อม (ผู้จัดการ) body { RECV, CHECK, QUOTE, FIX, PART, DONE, BACK, warranty, laborRate, storageFee, reason } */
+async function saveSetting(req) {
+  const b = req.body || {};
+  const day = (k, name, max = 365) => { const v = num(b[k], name, 0, max); if (v == null || !Number.isInteger(v)) bad(name + ' ต้องเป็นจำนวนวันเต็ม'); return v; };
+  await (await pool()).request()
+    .input('RecvDays', sql.Int, day('RECV', 'เกณฑ์รับเครื่อง'))
+    .input('CheckDays', sql.Int, day('CHECK', 'เกณฑ์ตรวจเช็ค'))
+    .input('QuoteDays', sql.Int, day('QUOTE', 'เกณฑ์รออนุมัติ'))
+    .input('FixDays', sql.Int, day('FIX', 'เกณฑ์กำลังซ่อม'))
+    .input('PartDays', sql.Int, day('PART', 'เกณฑ์รออะไหล่'))
+    .input('DoneDays', sql.Int, day('DONE', 'เกณฑ์ซ่อมเสร็จ'))
+    .input('BillDays', sql.Int, day('BACK', 'เกณฑ์วางบิล'))
+    .input('WarrantyDays', sql.Int, day('warranty', 'ระยะประกันซ่อมซ้ำ', 3650))
+    .input('LaborRate', sql.Decimal(18, 2), num(b.laborRate, 'ค่าแรงต่อชั่วโมง', 0) ?? bad('กรุณาใส่ค่าแรงต่อชั่วโมง'))
+    .input('StorageFee', sql.Decimal(18, 2), num(b.storageFee, 'ค่าฝากต่อ 30 วัน', 0) ?? bad('กรุณาใส่ค่าฝากต่อ 30 วัน'))
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_SaveRepairSetting');
+}
 
 /* บันทึกขั้นงาน  body { no, stage, note, tech?, serial?, calid?, model?, returnDue? }
    ส่ง tech มา = เปลี่ยนช่าง  ส่งช่องเครื่องช่องใดมา = เปลี่ยนข้อมูลเครื่องทั้งชุด */
@@ -100,6 +143,8 @@ async function setStage(req) {
   const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
   const stage = str(b.stage, 10);
   if (!STAGES.includes(stage)) bad('สถานะงานซ่อมไม่ถูกต้อง');
+  await assertJob(req, no);
+  if (techOnly(req) && has(b, 'tech') && str(b.tech, 100) !== userOf(req)) throw new Forbidden('ช่างตั้งชื่อช่างได้เฉพาะตัวเอง');
   const dev = ['serial', 'calid', 'model', 'returnDue'].some(k => has(b, k));
   const q = (await pool()).request()
     .input('QNNo', sql.NVarChar(30), no)
@@ -165,6 +210,7 @@ async function saveSend(req) {
   const b = req.body || {};
   const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
   const supplier = str(b.supplier, 10) || bad('กรุณาเลือกผู้ขาย');
+  await assertJob(req, no);
   const out = await (await pool()).request()
     .input('QNNo', sql.NVarChar(30), no)
     .input('SupplierCode', sql.VarChar(10), supplier)
@@ -185,6 +231,7 @@ async function setSend(req) {
   const status = str(b.status, 10);
   if (!id) bad('ไม่พบงานที่ส่งผู้รับเหมา');
   if (!status) bad('กรุณาเลือกสถานะ');
+  await assertJob(req, await sendJob(id) || bad('ไม่พบงานที่ส่งผู้รับเหมา'));
   await (await pool()).request()
     .input('SendId', sql.Int, id)
     .input('Status', sql.VarChar(10), status)
@@ -195,6 +242,18 @@ async function setSend(req) {
     .execute('dbo.sp_Qt_SetRepairSend');
 }
 
+/* ยกเลิกงานส่งผู้รับเหมา body { id, reason } */
+async function cancelSend(req) {
+  const b = req.body || {};
+  const id = Number(b.id) || bad('ไม่พบงานที่ส่งผู้รับเหมา');
+  await assertJob(req, await sendJob(id) || bad('ไม่พบงานที่ส่งผู้รับเหมา'));
+  await (await pool()).request()
+    .input('SendId', sql.Int, id)
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Qt_CancelRepairSend');
+}
+
 /* อะไหล่และค่าผู้รับเหมาของใบ (ตรวจขอบเขตผ่าน one) */
 async function costs(req, no) {
   const job = await one(req, no);
@@ -203,16 +262,23 @@ async function costs(req, no) {
     SET NOCOUNT ON;
     SELECT PartId, Description, Qty, UnitCost, CreatedBy, At = CONVERT(CHAR(10), CreatedAt, 23), ProductId, VoidReason
     FROM dbo.Qt_RepairPart WHERE QNNo = @No AND VoidAt IS NULL ORDER BY PartId;`);
+  const h = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
+    SET NOCOUNT ON;
+    SELECT TOP (100) HistId, Tbl, RowId, Action, OldJson, Reason, ChangedBy, At = CONVERT(CHAR(16), ChangedAt, 120)
+    FROM dbo.Qt_RepairEditHist WHERE QNNo = @No ORDER BY HistId DESC;`);
   return {
     job,
+    hist: h.recordset.map(r => ({ id: r.HistId, tbl: t(r.Tbl), row: t(r.RowId), action: t(r.Action), old: t(r.OldJson), reason: t(r.Reason), by: t(r.ChangedBy), at: t(r.At) })),
     parts: q.recordset.map(r => ({ id: r.PartId, desc: t(r.Description), qty: n(r.Qty), unit: m2(r.UnitCost), amount: m2(n(r.Qty) * n(r.UnitCost)), by: t(r.CreatedBy), at: d(r.At), product: r.ProductId || null })),
     sends: await sends(req, no),
   };
 }
 async function savePart(req) {
   const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  await assertJob(req, no);
   const out = await (await pool()).request()
-    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('QNNo', sql.NVarChar(30), no)
     .input('Description', sql.NVarChar(200), str(b.desc, 200))
     .input('Qty', sql.Decimal(12, 2), num(b.qty, 'จำนวน', 0))
     .input('UnitCost', sql.Decimal(18, 2), num(b.unit, 'ราคาต่อหน่วย', 0))
@@ -225,6 +291,7 @@ async function savePart(req) {
 async function deletePart(req) {
   const b = req.body || {};
   const id = Number(b.id) || bad('ไม่พบรายการอะไหล่');
+  await assertJob(req, await partJob(id) || bad('ไม่พบรายการอะไหล่'));
   await (await pool()).request()
     .input('PartId', sql.Int, id)
     .input('Reason', sql.NVarChar(200), str(b.reason, 200))
@@ -263,16 +330,21 @@ async function report(req) {
 
 async function saveHours(req) {
   const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  await assertJob(req, no);
   await (await pool()).request()
-    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('QNNo', sql.NVarChar(30), no)
     .input('Hours', sql.Decimal(8, 2), num(b.hours, 'ชั่วโมง'))
     .input('UserName', sql.NVarChar(100), userOf(req))
+    .input('Reason', sql.NVarChar(400), str(b.reason, 400))
     .execute('dbo.sp_Qt_SaveRepairHours');
 }
 async function assess(req) {
   const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  await assertJob(req, no);
   await (await pool()).request()
-    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('QNNo', sql.NVarChar(30), no)
     .input('Kind', sql.VarChar(10), str(b.kind, 10) || bad('กรุณาเลือกประเภทราคา'))
     .input('Found', sql.NVarChar(400), str(b.found, 400))
     .input('Labor', sql.Decimal(18, 2), num(b.labor, 'ค่าแรง', 0))
@@ -284,8 +356,10 @@ async function assess(req) {
 }
 async function storageFee(req) {
   const b = req.body || {};
+  const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
+  await assertJob(req, no);
   await (await pool()).request()
-    .input('QNNo', sql.NVarChar(30), str(b.no, 30) || bad('กรุณาระบุเลข QN'))
+    .input('QNNo', sql.NVarChar(30), no)
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Qt_AddStorageFee');
 }
@@ -321,36 +395,49 @@ async function instrument(req, no) {
 async function openCalQuote(req) {
   const b = req.body || {};
   const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
-  const job = await one(req, no);
-  if (!job) bad('ไม่พบใบซ่อม');
+  await assertJob(req, no);
+  const job = await one(req, no) || await oneAny(no);
   if (!['DONE', 'BACK', 'BILL'].includes(job.shop)) bad('เปิดใบสอบเทียบต่อได้เมื่อซ่อมเสร็จแล้ว');
   if (job.calQuote) return job.calQuote;
-  const out = await (await pool()).request()
-    .output('QNNo', sql.NVarChar(30), null)
-    .input('CustomerID', sql.NVarChar(20), job.cid)
-    .input('CustomerName', sql.NVarChar(255), job.cust)
-    .input('QuotationType', sql.NVarChar(30), 'Calibration')
-    .input('Subject', sql.NVarChar(255), 'สอบเทียบต่อจากซ่อม ' + no)
-    .input('QuoPrice', sql.Decimal(18, 2), 0)
-    .input('ControlBy', sql.NVarChar(100), job.sale)
-    .input('Remarks', sql.NVarChar(1000), 'เปิดจากใบซ่อม ' + no + (job.serial ? ' S/N ' + job.serial : ''))
-    .input('UserName', sql.NVarChar(100), userOf(req))
-    .execute('dbo.sp_Qt_Save');
-  const cal = out.output.QNNo;
-  await (await pool()).request().input('No', sql.NVarChar(30), no).input('Cal', sql.NVarChar(30), cal)
-    .query('UPDATE dbo.Qt_RepairStage SET CalQuote = @Cal WHERE QNNo = @No');
-  return cal;
+  /* ล็อกแถวงานซ่อมแล้วตรวจซ้ำ : กดพร้อมกันสองครั้งได้ใบเดียว ถ้าผูกไม่สำเร็จใบใหม่ไม่ค้าง */
+  return inTran(async tx => {
+    const cur = await new sql.Request(tx).input('No', sql.NVarChar(30), no)
+      .query('SELECT CalQuote FROM dbo.Qt_RepairStage WITH (UPDLOCK, HOLDLOCK) WHERE QNNo = @No');
+    if (!cur.recordset[0]) bad('ยังไม่ได้รับเครื่อง');
+    if (cur.recordset[0].CalQuote) return t(cur.recordset[0].CalQuote);
+    const out = await new sql.Request(tx)
+      .output('QNNo', sql.NVarChar(30), null)
+      .input('CustomerID', sql.NVarChar(20), job.cid)
+      .input('CustomerName', sql.NVarChar(255), job.cust)
+      .input('QuotationType', sql.NVarChar(30), 'Calibration')
+      .input('Subject', sql.NVarChar(255), 'สอบเทียบต่อจากซ่อม ' + no)
+      .input('QuoPrice', sql.Decimal(18, 2), 0)
+      .input('ControlBy', sql.NVarChar(100), job.sale)
+      .input('Remarks', sql.NVarChar(1000), 'เปิดจากใบซ่อม ' + no + (job.serial ? ' S/N ' + job.serial : ''))
+      .input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Qt_Save');
+    const cal = out.output.QNNo;
+    await new sql.Request(tx).input('No', sql.NVarChar(30), no).input('Cal', sql.NVarChar(30), cal)
+      .query('UPDATE dbo.Qt_RepairStage SET CalQuote = @Cal WHERE QNNo = @No');
+    return cal;
+  });
+}
+/* ใบในขอบเขตแต่ช่างยังไม่ได้ถูกตั้ง (one() ของช่างเห็นเฉพาะงานตัวเอง) */
+async function oneAny(no) {
+  const rq = (await pool()).request().input('Me', sql.NVarChar(100), null).input('TechMe', sql.NVarChar(100), null).input('No', sql.NVarChar(30), no);
+  const q = await rq.query(`SET NOCOUNT ON; ${SELECT} AND j.QNNo = @No;`);
+  return q.recordset[0] ? mapRow(q.recordset[0]) : bad('ไม่พบใบซ่อม');
 }
 
 const photoDir = path.join(__dirname, '..', '..', 'data', 'repair-photos');
+/* ชื่อไฟล์มีเวลาต่อท้าย รูปใหม่ไม่ทับรูปเดิม (ชื่อเดิมเก็บใน Qt_RepairEditHist) */
 function photoName(no, kind, ext) {
-  return String(no).replace(/[^\w.-]/g, '_') + '-' + kind + '.' + ext;
+  return String(no).replace(/[^\w.-]/g, '_') + '-' + kind + '-' + Date.now().toString(36) + '.' + ext;
 }
 async function savePhoto(req) {
   const b = req.body || {};
   const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
-  const job = await one(req, no);
-  if (!job) bad('ไม่พบใบซ่อม');
+  await assertJob(req, no);
   const kind = b.kind === 'sign' ? 'sign' : 'photo';
   const m = String(b.data || '').match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
   if (!m) bad('ไฟล์ต้องเป็นรูปภาพ');
@@ -359,10 +446,16 @@ async function savePhoto(req) {
   const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
   const name = photoName(no, kind, ext);
   await fs.promises.mkdir(photoDir, { recursive: true });
-  await fs.promises.writeFile(path.join(photoDir, name), buf);
-  const col = kind === 'sign' ? 'SignFile' : 'PhotoFile';
-  await (await pool()).request().input('No', sql.NVarChar(30), no).input('F', sql.NVarChar(80), name)
-    .query(`UPDATE dbo.Qt_RepairStage SET ${col} = @F WHERE QNNo = @No`);
+  const file = path.join(photoDir, name);
+  await fs.promises.writeFile(file, buf);
+  try {
+    await (await pool()).request().input('QNNo', sql.NVarChar(30), no).input('Kind', sql.VarChar(5), kind)
+      .input('File', sql.NVarChar(80), name).input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Qt_SetRepairPhoto');
+  } catch (e) {
+    await fs.promises.unlink(file).catch(() => {});
+    throw e;
+  }
   return name;
 }
 function photoPath(name) {
@@ -373,6 +466,6 @@ function photoPath(name) {
 }
 
 module.exports = {
-  STAGES, snapshot, one, setting, setStage, mapRow, stageLogs, sends, saveSend, setSend, costs, savePart, deletePart, report,
+  STAGES, snapshot, one, setting, saveSetting, cancelSend, assertJob, setStage, mapRow, stageLogs, sends, saveSend, setSend, costs, savePart, deletePart, report,
   saveHours, assess, storageFee, techs, products, instrument, openCalQuote, savePhoto, photoPath,
 };

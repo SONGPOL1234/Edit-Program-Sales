@@ -17,6 +17,17 @@ const lv = ListView($("list"), {
   title: "บันทึกล่าสุด", unit: "บรรทัด", csvName: "Server_Log", empty: "ไม่มี log", limit: 500,
 });
 
+const dep = ListView($("dep"), {
+  cols: [{ k: "key", t: "เส้นทาง" }, { k: "n", t: "ครั้ง", type: "num" }, { k: "last", t: "ล่าสุด", type: "date" },
+    { k: "user", t: "ผู้เรียกล่าสุด" }, { k: "agent", t: "โปรแกรม", wrap: true }, { k: "successor", t: "ใช้แทน" }],
+  title: "เส้นทางเก่า", unit: "เส้นทาง", csvName: "Deprecated_Calls", empty: "ไม่มีการเรียกเส้นทางเก่าตั้งแต่เปิดเซิร์ฟเวอร์", sort: { k: "n", desc: true },
+});
+fetch("/api/logs/deprecated").then(r => r.json()).then(d => {
+  dep.set(d.rows || []);
+  document.getElementById("depNote").textContent = "นับตั้งแต่เปิดเซิร์ฟเวอร์ " + String(d.since || "").replace("T", " ").slice(0, 16)
+    + " · เลิกใช้ " + (d.sunset || "") + " · ถ้ายังมีการเรียก ให้ย้ายโปรแกรมนั้นไปเส้นใหม่ก่อนวันเลิกใช้ (log ที่ kind = deprecated เก็บข้ามการเปิดใหม่)";
+}).catch(() => {});
+
 function loadStats() {
   return fetch("/api/logs/stats?window=15").then(r => r.json()).catch(() => ({ ok: false, errors: 0, warnings: 0, alert: false }));
 }

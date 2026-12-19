@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>งานรอ PO</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>งานรอ PO</h1>
+  <span class="nav"><a href="./">ไปป์ไลน์การขาย</a> · <a href="../quotation/">ใบเสนอราคา</a> · <a href="../kpi/dashboard.html?v=kpi" data-roles="SALES_MGR GM MD ADMIN">KPI sales</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>คะแนนรายคน ปีนี้</h2>
+  <div id="score" class="panel"><p class="note">กำลังโหลด…</p></div>
+  <p class="note">หน้านี้คืองานรอ PO ไม่ใช่สกอร์การ์ด คะแนนรายเดือนอยู่ที่ KPI sales ของโมดูล kpi</p>
+</main>
+<script src="waitpo.js"></script>
+</body>
+</html>

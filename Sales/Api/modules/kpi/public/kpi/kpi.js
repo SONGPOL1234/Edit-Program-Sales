@@ -85,7 +85,7 @@ function rollup(code, list) {
   const nums = withData.map(x => x.num);
   const dens = withData.map(x => x.den);
   const same = nums.every(v => v != null) && dens.every(v => v != null) && nums.every(v => v === nums[0]) && dens.every(v => v === dens[0]);
-  let actual = null, num = null, den = null;
+  let actual, num = null, den = null;
   if (same) {
     actual = sample.actual; num = sample.num; den = sample.den;
   } else if (withData.every(x => x.den == null)) {
@@ -133,10 +133,6 @@ function tile(l, v, s, tone) {
   return `<div class="kpi" style="--k:var(--${tone})"><div class="l"><i class="dot" style="--c:var(--${tone})"></i>${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 }
 
-function tileVal(line) {
-  if (!line || line.actual == null) return "–";
-  return line.unit === "%" ? line.actual.toFixed(0) + "%" : num(Math.round(line.actual * 10) / 10);
-}
 function lineHtml(x) {
   const r = ratioOf(x);
   const w = r == null ? 0 : Math.min(100, r * 100);

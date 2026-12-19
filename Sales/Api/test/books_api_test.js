@@ -29,7 +29,7 @@ async function call(path, body) {
     ok(badQn.status === 400, 'ใบเสนอราคาที่ไม่มีถูกปฏิเสธ', badQn.body);
     const both = await call('/api/account/expense', { date: '2099-12-01', payee: 'ผู้ทดสอบ', title: TITLE, amount: 1, qn: 'QN-NO-SUCH', classNo: 'TR-NO' });
     ok(both.status === 400, 'ผูกทั้งใบเสนอราคาและรุ่นอบรมไม่ได้', both.body);
-    const gone = await call('/api/account/expense-void', { id: expenseId });
+    const gone = await call('/api/account/expense-void', { id: expenseId, reason: 'ทดสอบ' });
     ok(gone.status === 200, 'ยกเลิกรายจ่าย', gone.body);
     const after = await call('/api/account/expenses');
     ok(!after.body.rows.some(x => x.id === expenseId), 'รายจ่ายที่ยกเลิกไม่โผล่ในรายการ');
@@ -87,7 +87,7 @@ async function call(path, body) {
       }
     }
   } finally {
-    if (expenseId) await p.request().input('Id', sql.Int, expenseId).query('DELETE dbo.Ac_Expense WHERE ExpenseId = @Id');
+    if (expenseId) await p.request().input('Id', sql.Int, expenseId).query("DELETE dbo.Ac_EditHist WHERE Tbl = 'EXPENSE' AND RowId = @Id; DELETE dbo.Ac_Expense WHERE ExpenseId = @Id");
     await p.request().input('T', sql.NVarChar(200), TITLE).query('DELETE dbo.Ac_Expense WHERE Title = @T');
     await p.request().query('DELETE dbo.Ac_Budget WHERE BudgetYear = 2099 AND BudgetMonth = 12');
     if (statusParty && statusBefore) {

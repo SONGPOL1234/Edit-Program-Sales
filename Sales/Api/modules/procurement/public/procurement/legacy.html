@@ -5,12 +5,13 @@
 <title>ใบขอซื้อ / ใบสั่งซื้อ โปรแกรมเดิม</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 </head>
 <body>
 <header>
   <h1>ใบขอซื้อ / ใบสั่งซื้อ โปรแกรมเดิม</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="menu.html">procurement</a> · <a href="../product/purchase.html#po">ใบสั่งซื้อระบบนี้</a> · <a href="../finance/payable.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">เจ้าหนี้ผู้ขาย</a></span>
+  <span class="nav"><a href="purchase.html#po">ใบสั่งซื้อระบบนี้</a> · <a href="../finance/payable.html" data-roles="ACCOUNT SALES_MGR GM MD ADMIN">เจ้าหนี้ผู้ขาย</a></span>
   <span class="asof">CalLAB · อ่านอย่างเดียว</span>
 </header>
 <main>
@@ -21,7 +22,7 @@
       <div><label>&nbsp;</label><button class="btn primary" id="poLoad">โหลด</button></div></div></div>
     <div id="poList"></div>
     <p class="note">ใบสั่งซื้อจากหน้าจอ Purchase Order ของโปรแกรมเดิม · สถานะมาจากตั้งหนี้ (AP) ที่อ้างเลข PO นี้ : ยังไม่ตั้งหนี้ = รอของ / ใบกำกับ, ตั้งหนี้แล้ว, จ่ายแล้ว (มีใบสำคัญจ่าย)
-      · ใบสั่งซื้อที่ออกในระบบนี้ (เลข PO-V…) อยู่ที่หน้า <a href="../product/purchase.html#po">ใบสั่งซื้อและรับของ</a> · คลิกแถวเพื่อดูรายการ</p>
+      · ใบสั่งซื้อที่ออกในระบบนี้ (เลข PO-V…) อยู่ที่หน้า <a href="purchase.html#po">ใบสั่งซื้อและรับของ</a> · คลิกแถวเพื่อดูรายการ</p>
   </section>
   <section id="pr" hidden><div class="panel"><div class="filters">
       <div><label>ตั้งแต่</label><input type="date" id="prFrom"></div><div><label>ถึง</label><input type="date" id="prTo"></div>

@@ -19,24 +19,28 @@ const validCell = x => {
   return `${ListView.date(x.valid)}${d < 0 ? `<span class="age late">หมดอายุแล้ว ${-d} วัน</span>` : d <= 7 ? `<span class="badge t-amber">อีก ${d} วัน</span>` : ""}${est}`;
 };
 ListView.tabs("tabs");
+const priTone = p => p >= 900 ? "danger" : p >= 500 ? "amber" : p >= 200 ? "warning" : "neutral";
+const priCell = x => x.pri == null ? "" : `<span class="badge t-${priTone(x.pri)}" title="คะแนนเร่งด่วน ${x.pri}">${x.pri >= 900 ? "ด่วนมาก" : x.pri >= 500 ? "ด่วน" : x.pri >= 200 ? "ควรทำ" : "ปกติ"}</span>`;
 const due = ListView($("dueList"), {
   search: { ph: "เรื่อง ลูกค้า เหตุ", keys: ["title", "who", "why"] },
   selects: [{ k: "sale", label: "Sale", all: "ทุกคน" }],
   chips: { k: "kind", label: "ชนิด", tones: KIND },
   kpis: [{ l: "งานที่ถึงกำหนด", tone: "brand" }, ...Object.entries(KIND).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.kind === k }))],
-  cols: [{ k: "when", t: "เมื่อ", type: "date", html: x => `<span class="${x.when < today ? "age late" : ""}">${ListView.date(x.when)}</span>` },
+  cols: [{ k: "pri", t: "สำคัญ", sortBy: x => x.pri || 0, html: priCell, csv: x => x.pri },
+    { k: "when", t: "เมื่อ", type: "date", html: x => `<span class="${x.when < today ? "age late" : ""}">${ListView.date(x.when)}</span>` },
     { k: "kind", t: "ชนิด", type: "badge", tones: KIND }, { k: "title", t: "เรื่อง", html: x => x.kind === "INVOICE" ? `<a href="#due" data-inv="${esc(x.title)}" title="บันทึกการทวง"><b>${esc(x.title)}</b></a>`
       : x.kind === "ACTIVITY" ? `<a href="#due" data-follow="${esc(x.title)}" data-id="${x.act || ""}" title="บันทึกผลการติดต่อ"><b>${esc(x.title)}</b></a>`
       : `<a href="${href(x)}"><b>${esc(x.title)}</b></a>` },
     { k: "who", t: "ลูกค้า", wrap: true }, { k: "why", t: "เหตุ", wrap: true }, { k: "sale", t: "Sale" }],
-  title: "วันนี้ต้องทำ", unit: "งาน", csvName: "My_Work_Due", empty: "ไม่มีงานที่ถึงกำหนด", sort: { k: "when" },
+  title: "วันนี้ต้องทำ", unit: "งาน", csvName: "My_Work_Due", empty: "ไม่มีงานที่ถึงกำหนด", sort: { k: "pri", desc: true },
 });
 const open = ListView($("openList"), {
   search: { ph: "QN ลูกค้า Sale", keys: ["no", "cid", "cust", "sale", "refer"] },
   selects: [{ k: "type", label: "ธุรกิจ", all: "ทุกประเภท" }, { k: "sale", label: "Sale", all: "ทุกคน" }],
   chips: { k: "st", tones: ListView.QST },
   quick: [{ t: "ถึงนัดติดตาม", f: x => x.next && x.next <= today }, { t: "ราคาใกล้หมดอายุ (7 วัน)", f: soon },
-    { t: "ราคาหมดอายุแล้ว", f: x => x.valid && x.valid < today }, { t: "อีกกลุ่มส่งมา", f: x => x.mine === "REFER" }],
+    { t: "ราคาหมดอายุแล้ว", f: x => x.valid && x.valid < today }, { t: "อีกกลุ่มส่งมา", f: x => x.mine === "REFER" },
+    { t: "มูลค่าสูง + เร่งด่วน", f: x => (x.pri || 0) >= 500 }],
   kpis: [
     { l: "ใบที่ยังเปิด", tone: "brand", v: sum, money: true },
     { l: "รอ PO", tone: "warning", f: x => x.st === "WAIT_PO", v: sum, money: true },
@@ -45,7 +49,8 @@ const open = ListView($("openList"), {
     { l: "ราคาใกล้หมดอายุ (7 วัน)", tone: "amber", f: soon, v: sum, money: true },
     { l: "อีกกลุ่มส่งมา", tone: "violet", f: x => x.mine === "REFER", v: sum, money: true },
   ],
-  cols: [{ k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a>` },
+  cols: [{ k: "pri", t: "สำคัญ", sortBy: x => x.pri || 0, html: priCell, csv: x => x.pri },
+    { k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a>` },
     { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, { k: "type", t: "ธุรกิจ" },
     { k: "st", t: "สถานะ", html: x => ListView.qst(x.st, x.stText), csv: x => x.stText },
     { k: "mine", t: "ที่มา", type: "badge", tones: MINE },
@@ -53,7 +58,7 @@ const open = ListView($("openList"), {
     { k: "next", t: "นัดติดตาม", type: "date", html: x => x.next ? `<span class="${x.next <= today ? "badge t-danger" : ""}">${ListView.date(x.next)}</span>` : "" },
     { k: "amount", t: "มูลค่า", type: "money" },
     { k: "sale", t: "Sale", html: x => esc(x.sale) + (x.refer && x.mine !== "REFER" ? `<span class="age">ผู้แนะนำ ${esc(x.refer)}</span>` : "") }],
-  title: "ใบที่ยังเปิด", unit: "ใบ", sum: "amount", csvName: "My_Work_Open", empty: "ไม่มีใบที่ยังเปิดอยู่", sort: { k: "next" },
+  title: "ใบที่ยังเปิด", unit: "ใบ", sum: "amount", csvName: "My_Work_Open", empty: "ไม่มีใบที่ยังเปิดอยู่", sort: { k: "pri", desc: true },
 });
 const train = ListView($("trainList"), {
   search: { ph: "รุ่น หลักสูตร ลูกค้า", keys: ["classNo", "course", "cid"] },

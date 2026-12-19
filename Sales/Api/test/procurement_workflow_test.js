@@ -25,11 +25,10 @@ async function post(path, body, roles) {
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const today = iso(new Date());
 const addDays = (s, n) => iso(new Date(new Date(s + 'T00:00:00').getTime() + n * 864e5));
-const yesterday = addDays(today, -1);
 
 (async () => {
   const p = await pool();
-  let productId = null, qn = null;
+  let productId, qn = null;
   const purchase = async () => (await get('product/purchase')).body;
   const order = async no => (await purchase()).orders.find(o => o.no === no);
   const PO = (no, roles) => ({ act: (a, b) => post('procurement/purchase-orders/' + a, { no, ...(b || {}) }, roles) });
@@ -146,6 +145,12 @@ const yesterday = addDays(today, -1);
     r = await post('product/po', { supplier: SUP, lines: [{ id: productId, qty: 50, cost: 5000 }] }, 'STAFF');
     const B = r.body.no;
     r = await PO(B, 'STAFF').act('submit');
+    ok(r.status === 400 && /3 ราย/.test(r.body.error || ''), 'เกินวงเงินขอราคา ยังไม่มีราคา 3 ราย ส่งอนุมัติไม่ได้', r.body);
+    {   /* ราคาผู้ขาย 3 ราย (Procurement_Edit : สินค้าทุกบรรทัด) */
+      const others = (await p.request().input('S', sql.VarChar(10), SUP).query(`SELECT TOP 2 SupplierCode FROM dbo.Pd_Supplier WHERE Active = 1 AND SupplierCode <> @S ORDER BY SupplierCode`)).recordset;
+      for (const [i, code] of [SUP, ...others.map(x => x.SupplierCode)].entries()) await post('procurement/supplier-price', { id: productId, supplier: code, price: 5000 + i * 100 }, 'STAFF');
+    }
+    r = await PO(B, 'STAFF').act('submit');
     ok(r.status === 200 && r.body.st === 'WAITAPP' && r.body.level === 2, 'ยอด 250,000 ต้อง GM / MD', r.body);
     r = await PO(B, 'SALES_MGR').act('approve');
     o = await order(B);
@@ -252,6 +257,8 @@ const yesterday = addDays(today, -1);
     try {
       await p.request().input('S', sql.VarChar(10), SUP).input('K', sql.VarChar(20), SKU).input('No', sql.NVarChar(30), qn).query(`
         DELETE dbo.Qt_RepairSend WHERE SupplierCode = @S;
+        DELETE h FROM dbo.Pd_EditHist h WHERE (h.Tbl = 'SUPPLIER' AND h.RowId = @S) OR (h.Tbl = 'PO' AND h.RowId IN (SELECT VendorPONo FROM dbo.Pd_PurchaseOrder WHERE SupplierCode = @S))
+          OR (h.Tbl = 'PRICE' AND h.RowId IN (SELECT CONVERT(NVARCHAR(12), p.ProductId) + N'/' + sp.SupplierCode FROM dbo.Pd_SupplierPrice sp JOIN dbo.Pd_Product p ON p.ProductId = sp.ProductId WHERE p.Sku = @K));
         DELETE g FROM dbo.Pd_PoPayLog g JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = g.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
         DELETE c FROM dbo.Pd_PoCredit c JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = c.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;
         DELETE ch FROM dbo.Pd_PoCharge ch JOIN dbo.Pd_PoReceipt r ON r.ReceiptId = ch.ReceiptId JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = r.VendorPONo WHERE h.SupplierCode = @S;

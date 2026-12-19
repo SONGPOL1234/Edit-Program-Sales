@@ -317,9 +317,9 @@ function openLogModal(keys){
       <div><label>นัดติดตามครั้งถัดไป</label><input type="date" id="lNext"></div>
       <div style="grid-column:1/-1"><label>บันทึกเพิ่มเติม</label><textarea id="lNote"></textarea></div>
     </div><div class="err" id="lErr"></div>
-    ${hist.length?`<table class="hist"><thead><tr><th>วันที่</th><th>ผู้ติดต่อ</th><th>ลูกค้า</th><th>ช่องทาง</th><th>ผล</th><th>เหตุผล</th><th>นัดถัดไป</th><th>บันทึก</th><th>เครื่อง</th></tr></thead><tbody>
+    ${hist.length?`<table class="hist"><thead><tr><th>วันที่</th><th>ผู้ติดต่อ</th><th>ลูกค้า</th><th>ช่องทาง</th><th>ผล</th><th>เหตุผล</th><th>นัดถัดไป</th><th>บันทึก</th><th>เครื่อง</th><th></th></tr></thead><tbody>
       ${hist.map(L=>`<tr><td>${fmtD(L.date)}</td><td>${esc(L.by)}</td><td>${esc(L.person)}</td><td>${CHANNEL[L.ch]}</td><td>${RESULT[L.res]}</td>
-        <td>${L.reason?REASON[L.reason]+(L.comp?" : "+esc(L.comp):""):""}</td><td>${fmtD(L.next)}</td><td style="white-space:normal">${esc(L.note)}</td><td>${L.keys.length}</td></tr>`).join("")}
+        <td>${L.reason?REASON[L.reason]+(L.comp?" : "+esc(L.comp):""):""}</td><td>${fmtD(L.next)}</td><td style="white-space:normal">${esc(L.note)}</td><td>${L.keys.length}</td><td style="white-space:nowrap">${logAct(L)}</td></tr>`).join("")}
       </tbody></table>`:`<div class="sub" style="margin-top:10px">ยังไม่มีประวัติการติดตาม</div>`}
   </div><div class="mfoot"><button class="btn" id="lCancel">ยกเลิก</button><button class="btn primary" id="lSave">บันทึก</button></div>`);
   updateScopeInfo();
@@ -344,6 +344,38 @@ async function saveLog(){
   closeModal(); await save0();
 }
 /* โหลดข้อมูลใหม่หลังบันทึกที่เรียก API เองแล้ว */
+/* ปุ่มแก้/ยกเลิกบันทึกติดตาม (เจ้าของบันทึกหรือผู้จัดการ · ผล "ยกเลิกงาน" ยกเลิกไม่ได้) */
+const logAct=L=>L.canEdit?`<button class="btn sm" data-ledit="${L.id}" title="แก้ไขบันทึกนี้">แก้ไข</button>${L.res==="CANCEL"?"":` <button class="btn sm danger" data-lvoid="${L.id}" title="ลบบันทึกที่ลงผิด (เก็บประวัติไว้)">ลบ</button>`}`:"";
+function openLogEdit(id){
+  const L=LOGS.find(x=>String(x.id)===String(id)); if(!L) return;
+  const opt=(o,sel)=>Object.entries(o).map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v}</option>`).join("");
+  openModal(`แก้ไขบันทึกติดตาม · ${fmtD(L.date)}`, `<div class="mcont">
+    <div class="sub">ผล: <b>${RESULT[L.res]}</b> (แก้ผลไม่ได้ ถ้าผิดให้ลบแล้วบันทึกใหม่) · ใช้กับ ${L.keys.length} เครื่องที่บันทึกพร้อมกัน</div>
+    <div class="form">
+      <div><label>ผู้ติดต่อฝั่งลูกค้า</label><input type="text" id="eP" value="${esc(L.person)}"></div>
+      <div><label>ช่องทาง</label><select id="eCh">${opt(CHANNEL,L.ch)}</select></div>
+      <div><label>นัดติดตามครั้งถัดไป</label><input type="date" id="eNext" value="${L.next||""}"></div>
+      <div style="grid-column:1/-1"><label>บันทึกเพิ่มเติม</label><textarea id="eNote">${esc(L.note)}</textarea></div>
+      <div style="grid-column:1/-1"><label>เหตุผลที่แก้ *</label><input type="text" id="eWhy" placeholder="เช่น ลงช่องทางผิด"></div>
+    </div><div class="err" id="eErr"></div>
+  </div><div class="mfoot"><button class="btn" id="lCancel">ยกเลิก</button><button class="btn primary" id="eSave" data-id="${L.id}">บันทึกการแก้ไข</button></div>`);
+}
+async function saveLogEdit(id){
+  const why=$("eWhy").value.trim(); if(!why){ $("eErr").textContent="กรุณาใส่เหตุผลที่แก้"; return; }
+  $("eSave").disabled=true; busy(true);
+  try { await api("logs-edit",{ id, person:$("eP").value.trim(), ch:$("eCh").value, next:$("eNext").value, note:$("eNote").value.trim(), reason:why }); }
+  catch(e){ $("eErr").textContent="บันทึกไม่สำเร็จ: "+e.message; $("eSave").disabled=false; busy(false); return; }
+  busy(false); closeModal(); await save0();
+}
+async function voidLog(id){
+  const L=LOGS.find(x=>String(x.id)===String(id)); if(!L) return;
+  const why=prompt(`ลบบันทึกติดตามวันที่ ${fmtD(L.date)} (${L.keys.length} เครื่อง)\nเหตุผล (จำเป็น)`,""); if(why===null) return;
+  if(!why.trim()){ alert("กรุณาใส่เหตุผล"); return; }
+  busy(true);
+  try { await api("logs-void",{ id, reason:why.trim() }); closeModal(); }
+  catch(e){ alert("ลบไม่สำเร็จ: "+e.message); }
+  busy(false); await save0();
+}
 async function save0(){ busy(true); try { load(await api("data")); } catch(e){ alert("โหลดข้อมูลใหม่ไม่ได้: "+e.message); } busy(false); render(); }
 function levelOf(x){ return x.days<0?"เกินกำหนด":x.days<=30?"30":x.days<=60?"60":"90"; }
 function custMailHTML(g){
@@ -454,7 +486,7 @@ $("list").addEventListener("click",e=>{
   if(gm){ const g=groups[+gm.closest(".grp").dataset.g]; openModal("ตัวอย่างอีเมลแจ้งลูกค้า · "+g.cust, `<div class="mcont">${custMailHTML(g)}</div>`); return; }
   const mk=e.target.closest(".qmake");
   if(mk){
-    const {g,mode,plan}=qPreview(mk.closest(".qfoot"));
+    const {mode,plan}=qPreview(mk.closest(".qfoot"));
     if(!plan.length) return;
     mk.disabled=true;
     save("quotes", {ids:plan.flatMap(p=>p.items.map(x=>x.id)), mode}); return;
@@ -562,6 +594,9 @@ $("mClose").onclick=closeModal;
 $("modal").addEventListener("click",e=>{
   if(e.target.id==="modal"||e.target.id==="lCancel") closeModal();
   if(e.target.id==="lSave") saveLog();
+  if(e.target.id==="eSave") saveLogEdit(Number(e.target.dataset.id));
+  const le=e.target.closest("[data-ledit]"); if(le) openLogEdit(le.dataset.ledit);
+  const lv=e.target.closest("[data-lvoid]"); if(lv) voidLog(Number(lv.dataset.lvoid));
 });
 $("modal").addEventListener("change",e=>{
   if(e.target.id==="lRes"||e.target.id==="lReason"){
@@ -687,7 +722,7 @@ function calIndex(){
 const mondayOf = s => { const d=new Date(s+"T00:00:00"); const wd=(d.getDay()+6)%7; d.setDate(d.getDate()-wd); return isoLocal(d); };
 function renderCal(){
   const idx=calIndex(), ref=new Date(calRef+"T00:00:00");
-  let days=[], title="";
+  let days=[], title;
   if(calMode==="month"){
     const first=isoLocal(new Date(ref.getFullYear(), ref.getMonth(), 1)), start=mondayOf(first);
     for(let i=0;i<42;i++) days.push(addDays(start,i));
@@ -835,8 +870,8 @@ function openCustomer(cid){
       ${hist.map(h=>`<tr><td>${fmtD(h.d)}${h.nw?' <span class="badge b-90">รอบใหม่</span>':""}</td><td><a class="tllink" data-k="${esc(h.x.key)}">${esc(h.x.calid)}</a></td><td>${esc(h.x.desc)}</td><td>${esc(h.rn)}</td><td>${esc(h.qn)}</td><td>${esc(h.cert)}</td></tr>`).join("")}
     </tbody></table></div><div class="sub">รอบที่อยู่ในงาน Recall (Rc_RecallTask → Rc_CalEvent)</div></div>
     <div class="cd-sec"><h4>ประวัติการติดต่อ (${logs.length})</h4>
-      ${logs.length?`<div class="cd-scroll"><table class="hist"><thead><tr><th>วันที่</th><th>Sale</th><th>ผู้ติดต่อลูกค้า</th><th>ช่องทาง</th><th>ผล</th><th>เหตุผล</th><th>นัดถัดไป</th><th>เครื่อง</th><th>บันทึก</th></tr></thead><tbody>
-      ${logs.map(L=>`<tr><td>${fmtD(L.date)}</td><td>${esc(L.by)}</td><td>${esc(L.person)}</td><td>${CHANNEL[L.ch]}</td><td>${RESULT[L.res]}</td><td>${L.reason?REASON[L.reason]+(L.comp?" : "+esc(L.comp):""):""}</td><td>${fmtD(L.next)}</td><td>${L.keys.length}</td><td style="white-space:normal">${esc(L.note)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">ยังไม่มีการติดต่อ</div>`}</div>
+      ${logs.length?`<div class="cd-scroll"><table class="hist"><thead><tr><th>วันที่</th><th>Sale</th><th>ผู้ติดต่อลูกค้า</th><th>ช่องทาง</th><th>ผล</th><th>เหตุผล</th><th>นัดถัดไป</th><th>เครื่อง</th><th>บันทึก</th><th></th></tr></thead><tbody>
+      ${logs.map(L=>`<tr><td>${fmtD(L.date)}</td><td>${esc(L.by)}</td><td>${esc(L.person)}</td><td>${CHANNEL[L.ch]}</td><td>${RESULT[L.res]}</td><td>${L.reason?REASON[L.reason]+(L.comp?" : "+esc(L.comp):""):""}</td><td>${fmtD(L.next)}</td><td>${L.keys.length}</td><td style="white-space:normal">${esc(L.note)}</td><td style="white-space:nowrap">${logAct(L)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">ยังไม่มีการติดต่อ</div>`}</div>
     <div class="cd-sec"><h4>ใบเสนอราคา</h4><div class="cd-scroll"><table class="hist"><thead><tr><th>เลขที่</th><th>ประเภท</th><th>RN</th><th>เครื่อง</th><th>ยอด (ประมาณ)</th><th>วันที่</th></tr></thead><tbody>
       ${drafts.map(Q=>`<tr><td class="qno">${esc(Q.no)}</td><td>ร่างใหม่ · ${QMODE[Q.mode]}</td><td>${esc(Q.rns.join(", "))}</td><td>${Q.keys.length}</td><td>${fmtM(Q.amount)}</td><td>${fmtD(Q.created)}</td></tr>`).join("")}
       ${[...qmap.entries()].sort((a,b)=>b[1].last.localeCompare(a[1].last)).map(([qn,q])=>`<tr><td>${esc(qn)}</td><td>QN เดิม</td><td>${esc([...q.rns].join(", "))}</td><td>${q.n}</td><td>${fmtM(q.v)}</td><td>${fmtD(q.last)}</td></tr>`).join("")}

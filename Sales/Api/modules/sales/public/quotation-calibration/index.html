@@ -6,17 +6,27 @@
 <title>เขียนใบเสนอราคา</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <style>
 /* หน้าเอกสาร : ชิ้นส่วนหลักอยู่ในธีม (.dochead .steps .docgrid .sect .checks .savebar .selbar .dd) ที่นี่มีเฉพาะการจัดวางของหน้านี้ */
 main{max-width:1700px}
-.it td{white-space:nowrap}
-.it td.wrap{white-space:normal;min-width:240px}
-.it input,.it select{min-height:26px;padding:2px 6px;font-size:var(--fs-sm)}
+.it td{white-space:nowrap;vertical-align:middle}
+.it td.wrap{white-space:normal;min-width:180px}
+.it input,.it select{min-height:26px;padding:2px 6px;font-size:var(--fs-sm);width:100%;box-sizing:border-box}
+.it .svc-tag{display:inline-block;white-space:nowrap}
+.it th.svc-col,.it td.svc-cell{width:1%;padding-left:6px;padding-right:6px;vertical-align:middle}
+.it td.id-cell{width:1%;white-space:nowrap;max-width:7rem}
+.it td.id-cell input{min-width:4.5rem;width:6rem}
+.it tr.tag-row > td{border-bottom:0;padding-bottom:2px;vertical-align:middle}
+.it tr.tag-row + tr > td{border-top:0;padding-top:2px}
+.it tr.fault-row > td{border-top:0;padding-top:2px;vertical-align:top}
+.it tr.fault-row .lmeta,.it tr.fault-row .fault-in{margin:0}
+.it .fault-in{display:block;min-height:2.6rem;resize:vertical;width:100%;box-sizing:border-box;font:inherit}
 .it .num{width:70px;text-align:right}
 .it .num2{width:100px;text-align:right}
-.it .dev{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:4px}
 .it tr.row{cursor:pointer}
-.it .ln-acts{display:flex;gap:4px}
+.it .ln-acts{display:flex;gap:4px;flex-wrap:nowrap}
+.it th{white-space:nowrap}
 .addbar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line-soft)}
 .addbar input{flex:1 1 360px;width:auto}
 .catbox{max-height:240px;overflow:auto;border-bottom:1px solid var(--line-soft)}
@@ -38,8 +48,8 @@ main{max-width:1700px}
 <body>
 <header>
   <h1>เขียนใบเสนอราคา</h1>
+  <span class="nav"><a href="../quotation/">รายการใบ</a> · <a href="../status/">สถานะงาน</a> · <a href="../product/">สินค้า</a></span>
   <span class="nav" id="dbName"></span>
-  <span class="nav">ระบบขาย · <a href="../sales/">ภาพรวมขาย</a> · <a href="../home/">เมนู</a> · <a href="../quotation/">รายการใบ</a> · <a href="../status/">สถานะงาน</a> · <a href="../product/">สินค้า</a></span>
   <span class="sp"></span>
   <label>เปิดใบ <input type="text" id="openNo" list="qnList" placeholder="เช่น QN12701/26" style="width:150px"></label><datalist id="qnList"></datalist>
   <button class="btn sm ondark" id="bOpen">เปิด</button>
@@ -64,8 +74,9 @@ main{max-width:1700px}
 <div class="mback" id="modal"><div class="mbox"><div class="mhead" id="mHead"></div><div id="mBody"></div></div></div>
 <script src="../shared/listview.js"></script>
 <script src="../shared/activitylog.js"></script>
-<script src="../shared/api.js"></script>
-<script src="../shared/pcal.js"></script>
-<script src="app.js"></script>
+<script src="../shared/api.js?v=qt1"></script>
+<script src="../shared/quote-money.js?v=qt1"></script>
+<script src="../shared/pcal.js?v=qt1"></script>
+<script src="app.js?v=qt3"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@
 <title>ไปป์ไลน์การขาย</title>
 <link rel="stylesheet" href="../shared/sales.css">
 <script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
 <style>
 .board{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:10px;margin-bottom:12px}
@@ -25,7 +26,7 @@
 <body>
 <header>
   <h1>ไปป์ไลน์การขาย</h1>
-  <span class="nav">ระบบขาย · <a href="../home/">เมนู</a> · <a href="../crm/">crm</a> · <a href="../customers/">ลูกค้า</a> · <a href="../quotation/">ใบเสนอราคา</a></span>
+  <span class="nav"><a href="waitpo.html">งานรอ PO</a> · <a href="../customers/">ลูกค้า</a> · <a href="../quotation/">ใบเสนอราคา</a></span>
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
@@ -92,6 +93,8 @@
     </div>
     <div class="mfoot"><span class="err" data-err></span><span class="okmsg" id="eOk"></span><span class="sp"></span>
       <a class="btn" id="bToCus" hidden title="สร้างลูกค้าใหม่จากผู้สนใจนี้ แล้วผูกกับดีล">สร้างเป็นลูกค้า</a>
+      <button class="btn danger" id="bVoid" hidden title="ดีลที่สร้างผิด ไม่นับเป็นไม่ได้งาน">ยกเลิกดีลนี้</button>
+      <button class="btn" id="bReopen" hidden title="ผู้จัดการ · กลับไปขั้นก่อนปิด">เปิดดีลใหม่</button>
       <button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
   </div></div>
 </main>

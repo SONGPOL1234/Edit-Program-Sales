@@ -9,12 +9,23 @@ const { sql, pool } = require('../../db');
 const { userOf, str, num, bad, wrap } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
 const { taxIdOk } = require('../../lib/taxId');
+const { scopeOf, MY_CUST, Forbidden } = require('../../routes/scope');
 
 const router = express.Router();
 const t = v => (v == null ? '' : String(v).trim());
 const n = v => (v == null ? null : Number(v));
 const cidOf = v => { const s = str(v, 20); if (!s || !/^[A-Za-z0-9_-]+$/.test(s)) bad('รหัสลูกค้าไม่ถูกต้อง'); return s; };
 const canCredit = req => has(req.user, 'ACCOUNT', ...MANAGERS);
+/* Sale แก้ได้เฉพาะลูกค้าของตัวเอง หรือลูกค้าที่ยังไม่มีผู้ดูแลกลุ่ม 1 / 2 (กติกาเดียวกับการออกใบเสนอราคา) */
+async function assertEditCust(req, cid) {
+  const sc = scopeOf(req);
+  if (sc.seeAll || !cid) return;
+  const r = await (await pool()).request().input('Me', sql.NVarChar(100), sc.me).input('C', sql.NVarChar(20), cid).query(`
+    SELECT ok = 1 WHERE @C IN ${MY_CUST} OR NOT EXISTS (
+      SELECT 1 FROM dbo.Cus_Party p LEFT JOIN dbo.Cus_GroupSale gs ON gs.PartyID = p.PartyID AND gs.GroupCode = 'G2'
+      WHERE p.CustomerNo = @C AND (p.SaleID IS NOT NULL OR gs.SaleID IS NOT NULL))`);
+  if (!r.recordset.length) throw new Forbidden('แก้ทะเบียนได้เฉพาะลูกค้าที่อยู่ในความดูแลของคุณ');
+}
 /* เรียก proc โดยแนบเหตุผล / ผู้แก้ให้ trigger ประวัติ แล้วล้างค่าเสมอ (connection ใน pool ใช้ซ้ำ) */
 const withCtx = body => `
   EXEC sys.sp_set_session_context @key = N'cus_reason', @value = @Reason;
@@ -155,6 +166,7 @@ const FIELDS = { type: 10, legal: 1, name: 200, certName: 200, nameTH: 200, tax:
 router.post('/save', wrap(async (req, res) => {
   const b = req.body || {};
   const cid = b.cid ? cidOf(b.cid) : null;
+  await assertEditCust(req, cid);
   const j = {};
   for (const [k, max] of Object.entries(FIELDS)) if (k in b) j[k] = str(b[k], max) || '';
   if ('saleId' in b) j.saleId = num(b.saleId, 'Sale ผู้ดูแล', 1, 1e9);
@@ -195,6 +207,7 @@ router.post('/contact', wrap(async (req, res) => {
   const b = req.body || {};
   const j = { name: str(b.name, 150), position: str(b.position, 100), phone: str(b.phone, 100), mobile: str(b.mobile, 50), email: str(b.email, 200),
     isDefault: b.isDefault ? 1 : 0, isRecall: b.isRecall ? 1 : 0, active: b.active === false ? 0 : 1 };
+  await assertEditCust(req, cidOf(b.cid));
   const r = await (await pool()).request()
     .input('ContactID', sql.Int, b.id ? num(b.id, 'ผู้ติดต่อ', 1, 1e9) : null)
     .input('CustomerNo', sql.VarChar(20), cidOf(b.cid))
@@ -207,6 +220,7 @@ router.post('/contact', wrap(async (req, res) => {
 router.post('/address', wrap(async (req, res) => {
   const b = req.body || {};
   if (!ADDR[b.type]) bad('ประเภทที่อยู่ไม่ถูกต้อง');
+  await assertEditCust(req, cidOf(b.cid));
   await (await pool()).request()
     .input('CustomerNo', sql.VarChar(20), cidOf(b.cid))
     .input('AddrType', sql.VarChar(10), b.type)

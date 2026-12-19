@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ช่วยตัดสินใจ</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+.tips{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.tip{display:block;border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:var(--r);padding:10px 12px;background:var(--panel);text-decoration:none;color:var(--text)}
+.tip:hover{background:var(--hover);border-color:var(--line-strong)}
+.tip.danger{border-left-color:var(--danger)}
+.tip.warning{border-left-color:var(--warning)}
+.tip.violet{border-left-color:var(--violet)}
+.tip.info{border-left-color:var(--info)}
+.tip.teal{border-left-color:var(--teal)}
+.tip b{display:block;margin-bottom:2px}
+.tip>a{display:block;text-decoration:none;color:inherit}
+.tip-actions .btn{font-size:var(--fs-sm)}
+.utabs{margin-bottom:12px}
+.sec{display:none}
+.sec.on{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>ช่วยตัดสินใจ</h1>
+  <span class="nav"><a href="../my-work/">งานของฉัน</a> · <a href="../pipeline/">ไปป์ไลน์</a> · <a href="../recall/">Recall</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <p class="note">แนะนำจากกฎและประวัติในระบบ · ไม่เรียกโมเดลภายนอก · ขอบเขตตามลูกค้าที่คุณดูแล</p>
+  <div class="kpis" id="kpis"></div>
+  <div class="utabs" id="tabs" role="tablist">
+    <button type="button" class="on" data-tab="tips">ผู้ช่วยขาย</button>
+    <button type="button" data-tab="health">สุขภาพลูกค้า</button>
+    <button type="button" data-tab="forecast">พยากรณ์ขาย</button>
+    <button type="button" data-tab="recall">Recall คาดการณ์</button>
+  </div>
+  <section class="panel sec on" id="sec-tips">
+    <h2>สิ่งที่ควรทำต่อ</h2>
+    <div class="tips" id="tips"></div>
+  </section>
+  <section class="sec" id="sec-health"><div id="health"></div></section>
+  <section class="sec" id="sec-forecast"><div id="forecast"></div></section>
+  <section class="sec" id="sec-recall"><div id="recall"></div></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

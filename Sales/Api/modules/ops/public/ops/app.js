@@ -1,6 +1,6 @@
 (async function () {
 "use strict";
-/* สรุปผู้บริหาร : แท็บภาพรวม (เงิน ขาย คะแนนทีม + เรื่องที่ต้องทำ) สุขภาพระบบ สรุปรายสัปดาห์ ประวัติการตรวจ */
+/* สรุปผู้บริหาร : แท็บภาพรวม (เงิน ขาย คะแนนทีม + เรื่องที่ต้องทำ) รายงานแต่ละโมดูล สุขภาพระบบ สรุปรายสัปดาห์ ประวัติการตรวจ */
 const $ = id => document.getElementById(id);
 const LV = ListView, esc = LV.esc, money = LV.money;
 const money0 = v => Math.round(+v || 0).toLocaleString("en-US");
@@ -30,7 +30,7 @@ let period = ["month", "custom"].includes(qs.get("p")) ? qs.get("p") : "year";
 let cFrom = qs.get("from") || "", cTo = qs.get("to") || "";
 if (period === "custom" && !(cFrom && cTo && cFrom <= cTo)) period = "year";
 let dashPack = null, accNow = null, accPrev = null, scoreNow = null, scorePrev = null, stamp = "";
-let work = null, checks = [], failed = [], dept = "all", weekLoaded = false, timer = null;
+let work = null, checks = [], failed = [], dept = "all", weekLoaded = false, modLoaded = false, timer = null;
 let arNow = null, arPrior = null;
 const scoreCache = new Map();
 
@@ -182,7 +182,7 @@ function rollup(code, people, linesOf) {
   const nums = withData.map(x => x.num);
   const dens = withData.map(x => x.den);
   const same = nums.every(v => v != null) && dens.every(v => v != null) && nums.every(v => v === nums[0]) && dens.every(v => v === dens[0]);
-  let actual = null, num = null, den = null;
+  let actual, num = null, den = null;
   if (same) { actual = sample.actual; num = sample.num; den = sample.den; }
   else if (withData.every(x => x.den == null)) num = actual = withData.reduce((s, x) => s + (x.num || 0), 0);
   else if (withData.every(x => x.num != null && x.den > 0)) {
@@ -371,7 +371,7 @@ function workItems() {
   const buy = work && work.buy;
   if (buy) add("hot", buy.late, "ใบสั่งซื้อเลยกำหนดส่ง", "", "จัดซื้อ", "../procurement/#late");
   const short = ((work && work.demand && work.demand.rows) || []).filter(x => x.ready === false).length;
-  add("warn", short, "ลูกค้ารอของไม่พอส่ง", "", "จัดซื้อ", "../product/purchase.html#dm");
+  add("warn", short, "ลูกค้ารอของไม่พอส่ง", "", "จัดซื้อ", "../procurement/purchase.html#dm");
   const repair = work && work.repair;
   if (repair) {
     const shop = repair.shop || {};
@@ -519,6 +519,7 @@ async function load() {
   paintStory();
   await loadScores();
   if (weekLoaded) await loadWeek();
+  if (modLoaded) await loadMods();
   if (!checks.length) await run();
 }
 async function run() {
@@ -545,6 +546,76 @@ async function loadWeek() {
   ]);
   weekLate.set((d.overdue || []).map(x => ({ ...x, days: x.due ? Math.max(0, daySpan(x.due, d.asof)) : null })));
 }
+
+/* ---------- รายงานแต่ละโมดูล ---------- */
+const ACT = { EDIT: "แก้", VOID: "ยกเลิก", CANCEL: "ยกเลิก", DELETE: "ลบ", REOPEN: "ถอยเป็นร่าง", REVISE: "ออก Revision", VOIDPAY: "ยกเลิกการจ่าย",
+  VOIDGR: "ยกเลิกใบรับ", CLEAR: "ล้างการวางบิล", MOVE: "ย้ายรุ่น", ADD: "เพิ่มคน", NAME: "แก้ชื่อ", DISC_OK: "อนุมัติส่วนลด", DISC_NO: "ไม่อนุมัติส่วนลด",
+  PRICE: "แก้ราคา", COST: "แก้ต้นทุน", HOURS: "แก้ชั่วโมง", DEVICE: "แก้ข้อมูลเครื่อง", INTAKE: "แก้การรับเครื่อง", STORAGE: "ค่าฝาก", PHOTO: "รูป", SIGN: "ลายเซ็น", MARK: "ระบุสาเหตุ" };
+const MODS = [
+  ["sales", "ขาย (ใบเสนอราคา)", "../sales/", m => [
+    { l: "ส่งใบเสนอราคา", v: m.qNewAmt, money: true, s: m.qNew + " ใบ", tone: "brand" },
+    { l: "ได้ PO", v: m.wonAmt, money: true, s: m.won + " ใบ · แพ้ " + m.lost + " ใบ", tone: "success" },
+    { l: "รอ PO (ณ วันนี้)", v: m.waitPoAmt, money: true, s: m.waitPo + " ใบ", tone: "warning" },
+    { l: "ออก Revision", v: m.revs, s: "ครั้ง", tone: m.revs ? "amber" : "neutral" }],
+    [["../sales/", "ใบเสนอราคา"], ["../quotation/approve.html", "อนุมัติ"], ["../kpi/dashboard.html", "แดชบอร์ดขาย"], ["../kpi/analytics.html", "รายงานบริหาร"]]],
+  ["crm", "CRM (ติดตามลูกค้า)", "../crm/", m => [
+    { l: "กิจกรรม", v: m.acts, s: "เสร็จ " + m.done, tone: "brand" },
+    { l: "นัดเลยกำหนด (ณ วันนี้)", v: m.overdue, s: "ยังไม่ทำ", tone: m.overdue ? "danger" : "success" },
+    { l: "ยกเลิกกิจกรรม", v: m.voided, s: "รายการ", tone: m.voided ? "amber" : "neutral" }],
+    [["../crm/", "CRM"], ["../pipeline/", "ไปป์ไลน์"], ["../pipeline/waitpo.html", "งานรอ PO"], ["../customers/quality.html", "ความพึงพอใจ / ข้อร้องเรียน"], ["../recall/", "เรียกกลับสอบเทียบ"]]],
+  ["finance", "บัญชี", "../finance/menu.html", m => [
+    { l: "เงินเข้า", v: m.cashIn, money: true, tone: "success" },
+    { l: "เงินออก", v: m.cashOut, money: true, tone: "brand" },
+    { l: "ลูกหนี้เกินกำหนด (ณ วันนี้)", v: m.overAr, money: true, s: m.overArN + " ใบ · ค้างทั้งหมด " + money0(m.openAr), tone: m.overArN ? "danger" : "success" },
+    { l: "เจ้าหนี้ครบใน 7 วัน", v: m.apDue, money: true, s: m.apDueN + " ใบ", tone: m.apDueN ? "warning" : "success" }],
+    [["../finance/income.html", "รายงานรายได้"], ["../finance/collect.html#aging", "อายุหนี้"], ["../finance/payable.html", "เจ้าหนี้"], ["../finance/tax.html", "ภาษี"], ["../finance/budget.html", "งบประมาณ"]]],
+  ["training", "อบรม", "../training/menu.html", m => [
+    { l: "รุ่นที่เริ่ม", v: m.classes, s: m.classCancel ? "ยกเลิก " + m.classCancel + " รุ่น" : "รุ่น", tone: "brand" },
+    { l: "ลงทะเบียน", v: m.regAmt, money: true, s: m.regs + " คน", tone: "success" },
+    { l: "วางบิลรอรับเงิน (ณ วันนี้)", v: m.unpaid, money: true, s: m.unpaidN + " ราย", tone: m.unpaidN ? "warning" : "success" }],
+    [["../training/#ov", "ภาพรวม"], ["../training/#pay", "ค้างชำระ"], ["../training/#cost", "ต้นทุนรุ่น"], ["../training/#warn", "คำเตือนรุ่น"]]],
+  ["repair", "ซ่อม", "../repair/menu.html", m => [
+    { l: "รับเครื่อง / ส่งคืน", v: m.recv, s: "ส่งคืน " + m.back + (m.repeat ? " · ซ่อมซ้ำ " + m.repeat : ""), tone: "brand" },
+    { l: "กำไรจริงงานที่ส่งคืน", v: m.gp, money: true, tone: m.gp < 0 ? "danger" : "success" },
+    { l: "งานค้าง (ณ วันนี้)", v: m.open, s: m.late ? "เลยเกณฑ์ " + m.late : "ไม่มีงานเลยเกณฑ์", tone: m.late ? "danger" : "info" }],
+    [["../repair/#rep", "รายงาน"], ["../repair/#st", "บอร์ด"], ["../repair/#send", "ผู้รับเหมา"]]],
+  ["procurement", "จัดซื้อ", "../procurement/menu.html", m => [
+    { l: "ใบสั่งซื้อ", v: m.poAmt, money: true, s: m.po + " ใบ", tone: "brand" },
+    { l: "รับของเข้า", v: m.recv, money: true, s: m.hold ? "รออนุมัติราคา " + m.hold : "", tone: "success" },
+    { l: "รออนุมัติ / เลยกำหนดส่ง (ณ วันนี้)", v: m.waitApp, s: "เลยกำหนด " + m.late + " ใบ", tone: m.late ? "danger" : m.waitApp ? "warning" : "success" },
+    { l: "เจ้าหนี้ครบใน 7 วัน", v: m.apDue, money: true, tone: m.apDue ? "warning" : "success" }],
+    [["../procurement/#ov", "ภาพรวม"], ["../procurement/#late", "เลยกำหนดส่ง"], ["../procurement/#rpt", "ผลงานผู้ขาย"], ["../procurement/purchase.html#po", "ใบสั่งซื้อ"]]],
+];
+const MODNAME = Object.fromEntries(MODS.map(x => [x[0], x[1]]));
+const edits = ListView($("editList"), {
+  search: { ph: "เลขที่ ผู้แก้ เหตุผล", keys: ["ref", "by", "reason", "what"] },
+  selects: [{ k: "modName", label: "โมดูล", all: "ทุกโมดูล" }, { k: "act", label: "ทำ", all: "ทุกอย่าง" }, { k: "by", label: "ผู้แก้", all: "ทุกคน" }],
+  cols: [
+    { k: "at", t: "เมื่อ" }, { k: "modName", t: "โมดูล" }, { k: "what", t: "รายการ" }, { k: "ref", t: "เลขที่", type: "key" },
+    { k: "act", t: "ทำ" }, { k: "by", t: "ผู้แก้" }, { k: "reason", t: "เหตุผล", wrap: true },
+  ],
+  title: "การแก้ / ยกเลิกในช่วงนี้", unit: "ครั้ง", csvName: "Module_Edits", empty: "ไม่มีการแก้หรือยกเลิกในช่วงนี้", sort: { k: "at", desc: true }, limit: 500,
+});
+async function loadMods() {
+  const { from, to } = currentRange(asofOf());
+  const d = await api("/api/ops/modules?" + new URLSearchParams({ from, to }));
+  modLoaded = true;
+  $("modAsof").textContent = LV.date(d.from) + " ถึง " + LV.date(d.to);
+  $("mods").innerHTML = MODS.map(([k, name, home, , links]) => `<section class="panel"><div class="sec-h"><h2>${esc(name)}</h2>
+    <span>${d.editN[k] ? `<a href="#mod" data-mod="${k}">แก้ / ยกเลิก ${d.editN[k]} ครั้ง</a>` : "ไม่มีการแก้ / ยกเลิก"}</span><a class="end" href="${home}">เปิดโมดูล</a></div>
+    <div class="kpis tight" data-k="${k}"></div>
+    <nav class="links noprint">${links.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join("")}</nav></section>`).join("");
+  MODS.forEach(([k, , , figs]) => LV.kpis($("mods").querySelector(`[data-k="${k}"]`), figs(d.modules[k] || {})));
+  edits.set(d.edits.map(e => ({ ...e, modName: MODNAME[e.mod] || e.mod, act: ACT[e.action] || e.action, what: e.tbl })));
+}
+$("mods").onclick = e => {
+  const a = e.target.closest("[data-mod]"); if (!a) return;
+  e.preventDefault();
+  const sel = [...$("editList").querySelectorAll("select")].find(x => [...x.options].some(o => o.value === MODNAME[a.dataset.mod]));
+  if (sel) { sel.value = MODNAME[a.dataset.mod]; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+  $("editList").scrollIntoView({ behavior: "smooth" });
+};
+$("modPrint").onclick = () => print();
 
 /* ---------- ปิดเดือน ---------- */
 const dlg = LV.dialog("dlgClose");
@@ -581,8 +652,133 @@ async function closeMonth() {
   finally { closing = false; $("cmGo").disabled = false; }
 }
 
+/* ---------- KPI เซลล์สอบเทียบ (แบบประเมิน sales-calibration-kpi.xlsx) ---------- */
+const GTONE = { A: "success", B: "teal", C: "amber", D: "warning", E: "danger" };
+const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const TCODES = ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "4.1"];
+let SCK = null, sckLoaded = false, sckSel = null;
+const pct = (v, d) => v == null ? "" : (v * 100).toFixed(d == null ? 2 : d) + "%";
+const gBadge = g => g ? `<span class="badge t-${GTONE[g]}">${g}</span>` : `<span class="lmeta">—</span>`;
+const isBaht = u => u === "บาท";
+const fmtV = (v, unit) => v == null ? "" : isBaht(unit) ? money0(v) : (+v).toLocaleString("en-US");
+const sckList = ListView($("sckList"), {
+  search: { ph: "ชื่อเซลล์", keys: ["name"] },
+  kpis: [
+    { l: "เซลล์", tone: "brand" },
+    { l: "KPI ตั้งแต่ 60", tone: "success", f: x => x.kpi70 != null && x.kpi70 >= 60 },
+    { l: "KPI ต่ำกว่า 50", tone: "danger", f: x => x.kpi70 != null && x.kpi70 < 50 },
+    { l: "หัวข้อยังไม่ครบ 8", tone: "warning", f: x => x.have < x.of },
+    { l: "ยังไม่กรอก Part D/E", tone: "amber", f: x => !x.de },
+  ],
+  cols: [
+    { k: "name", t: "ชื่อพนักงาน", type: "key" }, { k: "position", t: "ตำแหน่ง" },
+    { k: "kpi70", t: "KPI (เต็ม 70)", type: "num" },
+    { k: "de30", t: "หยุดงาน+วินัย (30)", type: "num" },
+    { k: "total", t: "รวม (100)", type: "num" },
+    { k: "haveTxt", t: "หัวข้อที่มีผล", sortBy: x => x.have },
+    ...TCODES.map((c, i) => ({ t: c, html: x => gBadge(x.topics[i].grade), csv: x => x.topics[i].grade || "", sortBy: x => x.topics[i].level || 0 })),
+  ],
+  title: "เซลล์กลุ่มสอบเทียบ", unit: "คน", csvName: "SalesCal_KPI", empty: "ไม่มีข้อมูลปีนี้", sort: { k: "total", desc: true },
+  onRow: x => showSck(x),
+});
+function sckMonthRows(p) {
+  const done = SCK.doneMonths, curM = +SCK.asOf.slice(5, 7), yr = +SCK.asOf.slice(0, 4);
+  const lastM = yr > SCK.year ? 12 : curM;
+  const cell = (v, unit, m) => m >= lastM + 1 ? "" : fmtV(v == null ? 0 : v, unit);
+  const tot = c => p.m[c].reduce((a, v) => a + (+v || 0), 0);
+  const rows = SCK.rows.map(r => ({ t: r.t, label: r.label, unit: r.unit, vals: p.m[r.code].map((v, i) => cell(v, r.unit, i + 1)), total: fmtV(tot(r.code), r.unit) }));
+  /* แถวคำนวณ (สีจาง) : อัตราต่อเดือนแบบเดียวกับชีต */
+  const rate = (a, b, f) => p.m[a].map((v, i) => i + 1 > lastM ? "" : (+p.m[b][i] || 0) > 0 ? f(+v || 0, +p.m[b][i]) : "");
+  const calc = [
+    { t: "1.1", label: "อัตราเติบโตเทียบเดือนเดียวกัน", unit: "%", vals: rate("REV", "BASE", (a, b) => pct((a - b) / b, 1)), total: p.topics[0].rate == null ? "" : pct(p.topics[0].rate, 1) + (done < lastM ? " *" : "") },
+    { t: "1.2", label: "ฐานจำนวนลูกค้าปีก่อนตามพอร์ต (ณ สิ้นช่วง)", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.BCUST || 0) },
+    { t: "1.3", label: "ลูกค้าเก่าที่สูญเสีย (ณ สิ้นช่วง)", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.LOST || 0) },
+    { t: "2.1", label: "% ยอด Cert Error", unit: "%", vals: rate("CERT", "REV", (a, b) => pct(a / b)), total: pct(p.topics[3].rate) },
+    { t: "2.2", label: "% ยอด Complaint", unit: "%", vals: rate("CMP", "REV", (a, b) => pct(a / b)), total: pct(p.topics[4].rate) },
+    { t: "2.3", label: "งานที่เตรียมไม่ครบ", unit: "งาน", vals: p.m.OS_ALL.map((v, i) => i + 1 > lastM ? "" : String((+v || 0) - (+p.m.OS_OK[i] || 0))), total: p.topics[5].result == null ? "" : String(p.topics[5].result) },
+    { t: "3.1", label: "อัตราหัวข้อ Road Map", unit: "%", vals: rate("RM_DONE", "RM_DUE", (a, b) => pct(a / b, 0)), total: pct(p.topics[6].rate, 0) },
+    { t: "4.1", label: "อัตราการติดตาม Recall", unit: "%", vals: rate("RC_FOL", "RC_DUE", (a, b) => pct(a / b, 0)), total: pct(p.topics[7].rate, 0) },
+  ].map(x => ({ ...x, calc: true }));
+  const out = rows.concat(calc).sort((a, b) => a.t.localeCompare(b.t));
+  /* Part D/E รายเดือน (แถว 39-51 ของชีต) */
+  if (p.hr) {
+    const lab = Object.fromEntries(SCK.factors.map(f => [f.code, f]));
+    const DE = ["Late", "SickCert", "SickNoCert", "BizAdv", "BizNoAdv", "UnpaidAdv", "UnpaidNoAdv", "OtherLeave", "Vacation", "Ordain", "WarnVerbal", "WarnWritten", "Suspend"];
+    const extra = { Vacation: ["ลาพักร้อนใช้ไป (ไม่ตัดคะแนน)", "วัน"], Ordain: ["ลาบวช / ลาคลอด (ไม่ตัดคะแนน)", "วัน"] };
+    for (const c of DE) {
+      const f = lab[c], label = f ? f.label : extra[c][0], unit = f ? f.unit : extra[c][1];
+      out.push({ t: f && f.part === "E" ? "E" : "D", label, unit, vals: p.hr[c].map((v, i) => i + 1 > lastM ? "" : (v ? String(v) : "0")), total: String(p.hr[c].reduce((a, v) => a + (+v || 0), 0)) });
+    }
+  }
+  return out;
+}
+function showSck(p) {
+  sckSel = p.name;
+  const rows = sckMonthRows(p);
+  const fmtRes = x => x.result == null ? "" : x.kind === "count" ? x.result + " งาน" : x.t === "1.1" || x.t === "2.1" || x.t === "2.2" ? money0(x.result) + " บาท" : x.result.toLocaleString("en-US");
+  const fmtBase = x => x.t === "1.1" || x.t === "2.1" || x.t === "2.2" ? money0(x.base) + " บาท" : x.base.toLocaleString("en-US");
+  $("sckDetail").innerHTML = `<section class="panel">
+    <div class="sck-h"><h2>${esc(p.name)}</h2><span>${esc(p.position || "")}</span>
+      <span>KPI <b>${p.kpi70 == null ? "—" : p.kpi70}</b> / 70</span><span>หยุดงาน+วินัย <b>${p.de ? p.de.score30 : "—"}</b> / 30</span><span>รวม <b>${p.total == null ? "—" : p.total}</b> / 100</span><span>หัวข้อที่มีผล ${p.have} / ${p.of}${p.have < p.of ? " (ยังไม่ครบ)" : ""}</span></div>
+    <div class="gridwrap"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>หัวข้อ</th><th class="r">น้ำหนัก</th><th class="r">ฐาน</th><th class="r">ผล</th><th class="r">%</th><th>เป้า</th><th>ระดับ</th><th class="r">คะแนน</th></tr></thead>
+    <tbody>${p.topics.map(x => `<tr><td>${x.t}</td><td>${esc(x.name)}</td><td class="r">${x.weight}</td><td class="r">${fmtBase(x)}</td><td class="r">${fmtRes(x)}</td>
+      <td class="r">${x.kind === "count" ? "" : pct(x.rate, x.t === "2.1" || x.t === "2.2" ? 2 : 1)}</td><td>${esc(x.target)}</td><td>${gBadge(x.grade)}</td><td class="r">${x.score == null ? "" : x.score}</td></tr>`).join("")}</tbody></table></div>
+    <div class="gridwrap"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>รายการ</th><th>หน่วย</th>${MON.map(m => `<th class="r">${m}</th>`).join("")}<th class="r">รวมปี</th></tr></thead>
+    <tbody>${rows.map(r => `<tr${r.calc ? ' class="calc"' : ""}><td>${r.t}</td><td>${esc(r.label)}</td><td>${esc(r.unit)}</td>${r.vals.map(v => `<td class="r">${v}</td>`).join("")}<td class="r"><b>${r.total}</b></td></tr>`).join("")}</tbody></table></div>
+    ${p.de ? `<div class="gridwrap"><table class="sub sck-t"><thead><tr><th>Part</th><th>รายการ</th><th class="r">ทั้งปี</th><th>หน่วย</th><th class="r">ตัด ×</th><th class="r">ตัดคะแนน</th></tr></thead><tbody>${p.de.lines.map(x => `<tr><td>${x.part}</td><td>${esc(x.label)}</td><td class="r">${x.qty}</td><td>${esc(x.unit)}</td><td class="r">${x.factor}</td><td class="r">${x.cut}</td></tr>`).join("")}
+      <tr><td>D</td><td>ลาพักร้อน มีสิทธิ์ ${p.de.vacRight} วัน ใช้ไป ${p.de.vacation} วัน</td><td class="r">คงเหลือ ${p.de.vacLeft}</td><td>วัน</td><td class="r">ไม่ตัด</td><td></td></tr>
+      <tr class="calc"><td></td><td>รวมตัด D ${p.de.dCut} + E ${p.de.eCut} = <b>${p.de.cut}</b> · ระดับ ${p.de.level} / 10</td><td></td><td></td><td></td><td class="r"><b>${p.de.score30} / 30</b></td></tr></tbody></table></div>` : `<p class="note">ยังไม่ได้กรอก Part D/E (หยุดงาน วินัย) ของปีนี้ : กรอกที่ <a href="../kpi/salescal.html#hr">หน้าข้อมูล KPI</a></p>`}
+    ${SCK.doneMonths < 12 ? `<p class="note">* ข้อ 1.1 รวมปีเทียบเฉพาะเดือนที่จบแล้ว (${SCK.doneMonths} เดือน) เดือนปัจจุบันยังไม่ครบเดือน</p>` : ""}
+  </section>`;
+  $("sckDetail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+async function loadSck() {
+  const y = $("sckYear").value || new Date().getFullYear();
+  const d = await api("/api/ops/salescal?" + new URLSearchParams({ year: y }));
+  SCK = d; sckLoaded = true;
+  $("sckAsof").textContent = "ข้อมูลถึง " + LV.date(d.asOf);
+  const list = d.sales.filter(x => x.name !== "(ไม่ระบุ)").map(x => ({ ...x, haveTxt: x.have + " / " + x.of, de30: x.de ? x.de.score30 : null }));
+  sckList.set(list);
+  const cur = list.find(x => x.name === sckSel);
+  if (cur) showSck(cur); else $("sckDetail").innerHTML = `<p class="note">กดชื่อเพื่อดูชีตรายเดือนและแบบประเมินของคนนั้น</p>`;
+}
+(function () {
+  const now = new Date().getFullYear();
+  $("sckYear").innerHTML = Array.from({ length: 4 }, (_, i) => now - i).map(y => `<option>${y}</option>`).join("");
+})();
+$("sckYear").onchange = () => loadSck().catch(e => { $("err").textContent = e.message; });
+$("sckPrint").onclick = () => print();
+/* Export : ชีตรายเดือนของทุกคนต่อกัน (หัวคอลัมน์แบบเดียวกับชีต ตัวอย่าง-รายเดือน) + สรุปแบบประเมิน */
+$("sckCsv").onclick = () => {
+  if (!SCK) return;
+  const cv = v => { v = String(v == null ? "" : v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const out = [["KPI เซลล์สอบเทียบ ปี " + SCK.year, "ข้อมูลถึง " + SCK.asOf]];
+  for (const p of sckList.shown()) {
+    out.push([], ["ชื่อพนักงาน", p.name, "ตำแหน่ง", p.position || "", "KPI (เต็ม 70)", p.kpi70 == null ? "" : p.kpi70, "หัวข้อที่มีผล", p.haveTxt,
+      "หยุดงาน+วินัย (30)", p.de ? p.de.score30 : "", "รวม (100)", p.total == null ? "" : p.total]);
+    out.push(["รหัส", "รายการ", "หน่วย", ...MON, "รวมปี"]);
+    for (const r of sckMonthRows(p)) out.push([r.t, r.label, r.unit, ...r.vals.map(v => String(v).replace(/,/g, "")), String(r.total).replace(/,/g, "")]);
+    out.push(["ข้อ", "หัวข้อ", "น้ำหนัก", "ฐาน", "ผล", "%", "เป้า", "ระดับ", "คะแนน"]);
+    for (const x of p.topics) out.push([x.t, x.name, x.weight, x.base, x.result, x.rate == null ? "" : Math.round(x.rate * 10000) / 100 + "%", x.target, x.grade || "", x.score == null ? "" : x.score]);
+    if (p.de) {
+      out.push(["Part", "รายการ", "ทั้งปี", "หน่วย", "ตัด ×", "ตัดคะแนน"]);
+      for (const x of p.de.lines) out.push([x.part, x.label, x.qty, x.unit, x.factor, x.cut]);
+      out.push(["", "รวมตัด D + E", p.de.cut, "", "ระดับ " + p.de.level, p.de.score30 + " / 30"]);
+    }
+  }
+  const text = "\ufeff" + out.map(r => r.map(cv).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  a.download = "SalesCal_Monthly_" + SCK.year + ".csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
 /* ---------- เหตุการณ์ ---------- */
-const tabs = LV.tabs("tabs", t => { if (t === "week" && !weekLoaded) loadWeek().catch(e => { $("err").textContent = e.message; }); });
+const tabs = LV.tabs("tabs", t => {
+  if (t === "week" && !weekLoaded) loadWeek().catch(e => { $("err").textContent = e.message; });
+  if (t === "mod" && !modLoaded) loadMods().catch(e => { $("err").textContent = e.message; });
+  if (t === "sck" && !sckLoaded) loadSck().catch(e => { $("err").textContent = e.message; });
+});
 function repaintPeriod() {
   const u = new URL(location.href);
   ["p", "from", "to"].forEach(k => u.searchParams.delete(k));
@@ -590,6 +786,7 @@ function repaintPeriod() {
   if (period === "custom") { u.searchParams.set("from", cFrom); u.searchParams.set("to", cTo); }
   history.replaceState(null, "", u);
   loadAr().then(() => { paintStory(); return loadScores(); }).catch(err => { $("err").textContent = err.message; });
+  if (modLoaded) loadMods().catch(err => { $("err").textContent = err.message; });
 }
 $("period").onclick = e => {
   const b = e.target.closest("[data-p]"); if (!b) return;

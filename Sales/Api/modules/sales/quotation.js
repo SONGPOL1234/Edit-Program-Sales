@@ -8,8 +8,10 @@ const express = require('express');
 const { sql, pool } = require('../../db');
 const { bad, BadRequest, userOf, str, date, num, inTran, wrap } = require('../../routes/util');
 const { has, MANAGERS } = require('../../routes/auth');
-const { scopeOf, saleKey, MY_CUST, SK, assertMine } = require('../crm/scope');
+const { scopeOf, saleKey, MY_CUST, SK, assertMine } = require('../../routes/scope');
 const { checkSave, SETTABLE } = require('./quoteSave');
+const editor = require('./quoteEditor');
+const quoteMoney = require('../../public/shared/quote-money');
 
 /* ขอบเขตใบเสนอราคาของ Sale (เหมือน crm) : ลูกค้าของฉัน หรือเป็น Control By / ผู้แนะนำในใบ  @Me = NULL เห็นทั้งหมด */
 const QT_MINE = a => `(@Me IS NULL OR ${a}.CustomerID IN ${MY_CUST} OR ${SK(a + '.ControlBy')} = @Me OR ${SK(a + '.ReferSaleName')} = @Me)`;
@@ -47,6 +49,27 @@ async function ownerFor(req, no, asked) {
   return sc.sale || asked;
 }
 const isMgr = req => has(req.user, ...MANAGERS);
+
+/* กติกาแก้ใบ (Quotation_Lock.sql)  fn_Qt_EditLock : STATUS = ได้ PO ขึ้นไป / ปิดแล้ว  LEGACY = ใบจาก CalLAB  REV = ส่งแล้ว ต้องออก Revision */
+async function assertEdit(db, no, part) {
+  await db.request().input('QNNo', sql.NVarChar(30), no).input('Part', sql.VarChar(10), part).execute('dbo.sp_Qt_AssertEdit');
+}
+/* หน้า List : ใบที่ล็อกแล้วยังบันทึก PO / Invoice / ผู้ติดต่อ / หมายเหตุ ได้ แต่ห้ามเปลี่ยนลูกค้า ยอด และวันที่ของใบ */
+async function assertSaveLock(db, no, f) {
+  const o = (await db.request().input('No', sql.NVarChar(30), no).query(`
+    SELECT Lock = dbo.fn_Qt_EditLock(QNNo), CustomerID, CustomerName, QuoPrice, CurrencyCode, QuotationType, Subject, ControlBy,
+           Inq = ${d10('InquiryDate')}, Sub = ${d10('SubmitDate')}, Due = ${d10('DueDate')}
+    FROM dbo.Qt_Quotation WHERE QNNo = @No`)).recordset[0];
+  if (!o || !o.Lock) return;
+  const t = v => String(v == null ? '' : v).trim();
+  const changed = t(o.CustomerID) !== t(f.CustomerID) || t(o.CustomerName) !== t(f.CustomerName)
+    || Math.abs(Number(o.QuoPrice || 0) - Number(f.QuoPrice || 0)) > 0.005
+    || (t(o.CurrencyCode) || 'THB') !== (t(f.CurrencyCode) || 'THB')
+    || (t(o.QuotationType) || 'Calibration') !== (t(f.QuotationType) || 'Calibration')
+    || t(o.Subject) !== t(f.Subject) || t(o.ControlBy) !== t(f.ControlBy)
+    || t(o.Inq) !== t(f.InquiryDate) || t(o.Sub) !== t(f.SubmitDate) || t(o.Due) !== t(f.DueDate);
+  if (changed) await assertEdit(db, no, 'DOC');
+}
 
 const DB2UI = { DRAFT: 'DRAFT', WAIT_PO: 'WAIT', PARTIAL_PO: 'PARTIAL', PO_RECEIVED: 'PO', JOB_RECEIVED: 'JOB', INVOICED: 'INV', LOST: 'LOST', CANCELLED: 'CANCEL' };
 const UI2DB = Object.fromEntries(Object.entries(DB2UI).map(([d, u]) => [u, d]));
@@ -100,8 +123,10 @@ router.get('/lookups', wrap(async (req, res) => {
     INSERT #qt_cust SELECT DISTINCT CustomerID, EndUserName, 3, NULL FROM dbo.Rc_Equipment WHERE CustomerID IS NOT NULL AND EndUserName IS NOT NULL;
     IF COL_LENGTH('dbo.Cus_Party', 'LegacyCustomerID') IS NOT NULL
         EXEC sp_executesql N'INSERT #qt_cust SELECT ISNULL(LegacyCustomerID, CustomerNo), AccountName, 1, NULL FROM dbo.Cus_Party WHERE MergedInto IS NULL AND (LegacyCustomerID IS NOT NULL OR IsActive = 1)';
+    /* Sale เห็นเฉพาะลูกค้าในขอบเขต · รายชื่อ Sale ในทะเบียนยังให้ครบเพื่อเลือก Control By / ผู้แนะนำ */
     SELECT CustomerID, CustomerName FROM (
-        SELECT CustomerID, CustomerName, n = ROW_NUMBER() OVER (PARTITION BY CustomerID ORDER BY Pr, D DESC) FROM #qt_cust) x
+        SELECT CustomerID, CustomerName, n = ROW_NUMBER() OVER (PARTITION BY CustomerID ORDER BY Pr, D DESC) FROM #qt_cust
+        WHERE @Me IS NULL OR CustomerID IN ${MY_CUST}) x
     WHERE n = 1 ORDER BY CustomerID;
 
     SELECT ReasonCode, ReasonText FROM dbo.Rc_CancelReason ORDER BY ReasonCode;
@@ -120,7 +145,7 @@ router.get('/lookups', wrap(async (req, res) => {
 }));
 
 /* ---------------------------------------------------------------------
-   GET /api/quotation/data   หน้า Quotation List : ทุกใบ + เครื่องในใบ + บันทึกการติดตาม (โหลดครั้งเดียว กรองในเบราว์เซอร์)
+   GET /api/quotation/data   หน้า Quotation List : ใบในขอบเขต + เครื่อง + บันทึกติดตาม (กรองที่ server ด้วย QT_MINE)
    ?year=26  จำกัดปีของเลข QN ตั้งแต่ปีนี้ (ถ้าข้อมูลจริงมีหลายปีจนช้า)
    --------------------------------------------------------------------- */
 router.get('/data', wrap(async (req, res) => {
@@ -144,7 +169,8 @@ router.get('/data', wrap(async (req, res) => {
                                AND (h.Note = N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision)
                                  OR h.Note LIKE N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision) + N' · %'))
                        THEN 1 ELSE 0 END,
-           HasPo = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationFile f WHERE f.QNNo = q.QNNo AND f.Kind = 'PO') THEN 1 ELSE 0 END,
+Lock = dbo.fn_Qt_EditLock(q.QNNo), EditToken = ${editor.versionSql('q.EditVersion')},
+            HasPo = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationFile f WHERE f.QNNo = q.QNNo AND f.Kind = 'PO') THEN 1 ELSE 0 END,
            RevStale = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationRevision v WHERE v.QNNo = q.QNNo)
                             AND ((SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC) IS NULL
                               OR (SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC)
@@ -162,7 +188,7 @@ router.get('/data', wrap(async (req, res) => {
     WHERE q.QNNo IN (SELECT QNNo FROM #qt_ok)
     ORDER BY i.QNNo, i.LineNum;
 
-    SELECT g.QNNo, D = ${d10('g.ContactDate')}, g.Channel, g.ResultCode, NextD = ${d10('g.NextFollowDate')}, g.ContactName, g.Note, g.CreatedBy,
+    SELECT g.LogID, g.QNNo, D = ${d10('g.ContactDate')}, g.Channel, g.ResultCode, NextD = ${d10('g.NextFollowDate')}, g.ContactName, g.Note, g.CreatedBy,
            Created = CONVERT(VARCHAR(19), g.CreatedAt, 126)
     FROM dbo.Qt_FollowUpLog g JOIN dbo.Qt_Quotation q ON q.QNNo = g.QNNo
     WHERE q.QNNo IN (SELECT QNNo FROM #qt_ok)
@@ -178,11 +204,11 @@ router.get('/data', wrap(async (req, res) => {
     q: quotes.map(x => [x.QNNo, x.CustomerID || '', x.CustomerName, x.Inq, x.Sub, x.Due, money(x.QuoPrice), DB2UI[x.QStatus] || x.QStatus,
       x.SourceType, x.PONo || '', x.PODate, money(x.OrderReceived), x.RequestNo || '', x.Remarks || '', x.OrderNo || '',
       x.LostReasonCode || '', x.ContactName || '', x.ContactTel || '', x.InvoiceNo || '', x.InvDate, x.QuotationType || '',
-      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0, x.HasPo ? 1 : 0]),
+      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0, x.HasPo ? 1 : 0, x.Lock || '', x.EditToken]),
     it: items.filter(x => qi.has(x.QNNo)).map(x => [qi.get(x.QNNo), x.CalID || '', D.id(x.Description), x.SerialNo || '', x.Cert || '',
       x.OldReceiveNo || '', x.Due, money(x.LineTotal), x.NewReceiveNo || '', x.Model || '', M.id(x.Manufacturer), x.Cal, x.RecallID, x.LineStatus, x.OldQNNo || '']),
     desc: D.a, manuf: M.a,
-    logs: logs.filter(x => qi.has(x.QNNo)).map(x => ({ no: x.QNNo, date: x.D, ch: x.Channel, res: x.ResultCode, next: x.NextD || '',
+    logs: logs.filter(x => qi.has(x.QNNo)).map(x => ({ id: x.LogID, no: x.QNNo, date: x.D, ch: x.Channel, res: x.ResultCode, next: x.NextD || '',
       who: x.ContactName || '', note: x.Note || '', by: x.CreatedBy || '', created: x.Created })),
   });
 }));
@@ -357,7 +383,9 @@ router.post('/save', wrap(async (req, res) => {
   const user = userOf(req);
   if (no) await assertQuote(req, no); else await assertOpenCust(req, f.CustomerID);
   f.ControlBy = await ownerFor(req, no, f.ControlBy);
+  if (no) await assertSaveLock(await pool(), no, f);
   work.user = user; work.mgr = isMgr(req);
+  const reopenReason = str(b.reopenReason, 300);
   if (!no && f.CustomerID) await assertCredit(await pool(), f.CustomerID, f.QuoPrice);
   if (no && f.CustomerID) {
     const o = (await (await pool()).request().input('No', sql.NVarChar(30), no).query('SELECT QuoPrice FROM dbo.Qt_Quotation WHERE QNNo = @No')).recordset[0];
@@ -368,8 +396,9 @@ router.post('/save', wrap(async (req, res) => {
     let old = null, oldReason = null;
     if (no) {
       const o = (await new sql.Request(tx).input('No', sql.NVarChar(30), no)
-        .query('SELECT QStatus, LostReasonCode FROM dbo.Qt_Quotation WITH (UPDLOCK) WHERE QNNo = @No')).recordset[0];
+        .query(`SELECT QStatus, LostReasonCode, v=${editor.versionSql('EditVersion')} FROM dbo.Qt_Quotation WITH (UPDLOCK) WHERE QNNo = @No`)).recordset[0];
       if (!o) bad('ไม่พบใบเสนอราคา ' + no);
+      editor.checkVersion(o.v, b.version);
       old = o.QStatus; oldReason = o.LostReasonCode;
     }
     const r = new sql.Request(tx);
@@ -391,7 +420,7 @@ router.post('/save', wrap(async (req, res) => {
 
     const dbSt = UI2DB[st];
     if (dbSt !== (old || 'DRAFT') || (st === 'LOST' && reason !== oldReason)) {
-      await setStatus(tx, saved, { st, po: f.PONo, poDate: f.PODate, order: f.OrderReceived, rn: rns[0], reason, user, mgr: work.mgr, advanceReason: work.advanceReason });
+      await setStatus(tx, saved, { st, po: f.PONo, poDate: f.PODate, order: f.OrderReceived, rn: rns[0], reason, user, mgr: work.mgr, advanceReason: work.advanceReason, reopenReason });
     }
     return saved;
   });
@@ -455,20 +484,24 @@ async function assertWork(db, no, o) {
     if (!party || party.CustomerStatus !== 'ACTIVE')
       bad('ทำงานก่อน PO ได้เฉพาะลูกค้าประจำ หรือใส่เลข PO และไฟล์ PO');
     if (!o.advanceReason) bad('กรุณาระบุเหตุผลที่ต้องทำงานก่อน PO');
-    /* ผู้อนุมัติ = ผู้กดบันทึก ต้องเป็นผู้จัดการฝ่ายขาย / GM / MD (ไม่รับชื่อที่พิมพ์เอง) */
-    if (!o.mgr) bad('ทำงานก่อน PO ต้องให้ผู้จัดการฝ่ายขาย / GM / MD เป็นผู้กดบันทึก');
+    /* ผู้กดบันทึก = ชื่อในประวัติ (Sale กดเองได้ ไม่รับชื่อที่พิมพ์เองจาก client) */
     o.advanceBy = o.user;
   }
   return g;
 }
 
 async function setStatus(tx, no, o) {
+  /* ย้อนสถานะ / เปิดใบที่ปิดแล้ว : ผู้จัดการ + เหตุผล  ใบที่ออก Invoice และการกลับเป็นร่าง : ไม่ได้ */
+  await new sql.Request(tx).input('QNNo', sql.NVarChar(30), no).input('NewStatus', sql.VarChar(12), UI2DB[o.st])
+    .input('IsMgr', sql.Bit, o.mgr ? 1 : 0).input('Reason', sql.NVarChar(300), o.reopenReason || null)
+    .execute('dbo.sp_Qt_AssertTransition');
   const g = await assertWork(tx, no, o);
+  if (o.reopenReason) o.note = `ย้อนสถานะ: ${o.reopenReason}` + (o.note ? ` · ${o.note}` : '');
   if (o.st === 'WAIT' && Number(g.Revision) > 0) {
     const mark = `ส่ง Revision ${g.Revision}`;
     o.note = o.note && o.note.indexOf(mark) < 0 ? `${mark} · ${o.note}` : (o.note || mark);
   }
-  if (o.st === 'JOB' && o.advanceReason) o.note = `ทำงานก่อน PO: ${o.advanceReason} · อนุมัติโดย ${o.advanceBy}`;
+  if (o.st === 'JOB' && o.advanceReason) o.note = `ทำงานก่อน PO: ${o.advanceReason} · บันทึกโดย ${o.advanceBy}`;
   await new sql.Request(tx)
     .input('QNNo', sql.NVarChar(30), no).input('NewStatus', sql.VarChar(12), UI2DB[o.st])
     .input('PONo', sql.NVarChar(50), o.st === 'PO' ? o.po : null).input('PODate', sql.Date, o.st === 'PO' ? o.poDate : null)
@@ -489,7 +522,7 @@ router.post('/status', wrap(async (req, res) => {
   const st = UI2DB[b.st] && SETTABLE.concat('SUBMIT').includes(b.st) ? (b.st === 'SUBMIT' ? 'WAIT' : b.st) : bad('สถานะไม่ถูกต้อง');
   const o = { st, po: str(b.po, 50), poDate: date(b.poDate, 'PO Date'), order: num(b.order, 'Order Received', 0), rn: str(b.rn, 30),
     reason: str(b.reason, 20), note: str(b.note, 500), user: userOf(req), mgr: isMgr(req),
-    advanceReason: str(b.advanceReason, 300) };
+    advanceReason: str(b.advanceReason, 300), reopenReason: str(b.reopenReason, 300) };
   if (st === 'PO' && !o.po) bad('กรุณาใส่ PO No.');
   if (st === 'JOB' && !o.rn) bad('กรุณาใส่ RN');
   if (st === 'LOST' && !o.reason) bad('กรุณาเลือกเหตุผลที่ไม่ได้งาน');
@@ -502,6 +535,11 @@ router.post('/status', wrap(async (req, res) => {
         .execute('dbo.sp_Qt_AddFollowUp');
     }
   });
+  /* Phase 3 : workflow + จองสต็อกเมื่อได้ PO / ส่งของ / ปิดใบ */
+  try {
+    const { afterQuoteStatus } = require('../crm/workflow');
+    await afterQuoteStatus(no, st, o.user, { po: o.po || null, order: o.order || null });
+  } catch (_) { /* ไม่ให้ workflow ทำให้บันทึกสถานะหลักล้ม */ }
   res.json({ ok: true });
 }));
 
@@ -518,6 +556,44 @@ router.post('/followup', wrap(async (req, res) => {
     .input('Note', sql.NVarChar(500), str(b.note, 500)).input('NextFollowDate', sql.Date, date(b.next, 'วันนัดติดตาม'))
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Qt_AddFollowUp');
+  res.json({ ok: true });
+}));
+
+/* บันทึกการติดตามที่จะแก้ / ยกเลิก : ต้องเปิดใบนั้นได้  สิทธิ์ผู้บันทึก / ผู้จัดการ ตรวจใน sp_Qt_FollowUpGuard */
+async function logQuote(req, id) {
+  if (!Number.isInteger(id) || id <= 0) bad('ไม่พบบันทึกการติดตาม');
+  const g = (await (await pool()).request().input('Id', sql.Int, id)
+    .query('SELECT QNNo FROM dbo.Qt_FollowUpLog WHERE LogID = @Id')).recordset[0];
+  if (!g) bad('ไม่พบบันทึกการติดตาม (อาจถูกยกเลิกไปแล้ว)');
+  await assertQuote(req, g.QNNo);
+  return g.QNNo;
+}
+
+/* POST /api/quotation/followup-edit   { id, date, ch, res, next, who, note, reason }   แก้บันทึกการติดตาม (ค่าเดิมเก็บใน Qt_FollowUpLogHist) */
+router.post('/followup-edit', wrap(async (req, res) => {
+  const b = req.body || {}, id = Number(b.id);
+  await logQuote(req, id);
+  const d = date(b.date, 'วันที่ติดต่อ') || bad('กรุณาใส่วันที่');
+  if (!CHANNELS.includes(b.ch)) bad('ช่องทางไม่ถูกต้อง');
+  if (!FRESULTS.includes(b.res)) bad('ผลการติดตามไม่ถูกต้อง');
+  await (await pool()).request()
+    .input('LogID', sql.Int, id).input('ContactDate', sql.Date, d).input('Channel', sql.VarChar(10), b.ch)
+    .input('ResultCode', sql.VarChar(20), b.res).input('ContactName', sql.NVarChar(150), str(b.who, 150))
+    .input('Note', sql.NVarChar(500), str(b.note, 500)).input('NextFollowDate', sql.Date, date(b.next, 'วันนัดติดตาม'))
+    .input('User', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, isMgr(req) ? 1 : 0)
+    .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .execute('dbo.sp_Qt_EditFollowUp');
+  res.json({ ok: true });
+}));
+
+/* POST /api/quotation/followup-void   { id, reason }   ยกเลิกบันทึกที่ลงผิด : ย้ายไปประวัติ ไม่นับใน KPI */
+router.post('/followup-void', wrap(async (req, res) => {
+  const b = req.body || {}, id = Number(b.id);
+  await logQuote(req, id);
+  await (await pool()).request()
+    .input('LogID', sql.Int, id).input('Reason', sql.NVarChar(300), str(b.reason, 300))
+    .input('User', sql.NVarChar(100), userOf(req)).input('IsMgr', sql.Bit, isMgr(req) ? 1 : 0)
+    .execute('dbo.sp_Qt_VoidFollowUp');
   res.json({ ok: true });
 }));
 
@@ -610,14 +686,16 @@ router.get('/doc', wrap(async (req, res) => {
                              AND NOT EXISTS (SELECT 1 FROM dbo.Qt_StatusHist h WHERE h.QNNo = q.QNNo
                                AND (h.Note = N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision)
                                  OR h.Note LIKE N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision) + N' · %'))
-                       THEN 1 ELSE 0 END
+                       THEN 1 ELSE 0 END,
+           Lock = dbo.fn_Qt_EditLock(q.QNNo), EditToken = ${editor.versionSql('q.EditVersion')},
+           PendingBy = (SELECT TOP 1 a.RequestedBy FROM dbo.Qt_QuoteApproval a WHERE a.QNNo = q.QNNo AND a.Status = 'PENDING' ORDER BY a.ApprovalId DESC)
     FROM dbo.Qt_Quotation q WHERE q.QNNo = @No;
     SELECT i.*, DueD = ${d10('i.DueDate')}, POD = ${d10('i.PODate')}, FcD = ${d10('i.ForecastDate')}, InvD = ${d10('i.InvoiceDate')},
            CertNo = r.LastCertNo, CalD = ${d10('r.LastCalDate')}
     FROM dbo.Qt_QuotationItem i
     LEFT JOIN dbo.v_Rc_RecallList r ON r.RecallID = i.RecallID
     WHERE i.QNNo = @No ORDER BY i.LineNum;
-    SELECT D = ${d10('ContactDate')}, Channel, ResultCode, NextD = ${d10('NextFollowDate')}, ContactName, Note, CreatedBy
+    SELECT LogID, D = ${d10('ContactDate')}, Channel, ResultCode, NextD = ${d10('NextFollowDate')}, ContactName, Note, CreatedBy
     FROM dbo.Qt_FollowUpLog WHERE QNNo = @No ORDER BY ContactDate, LogID;
     SELECT D = ${d10('ChangedAt')}, FromStatus, ToStatus, Note, ChangedBy FROM dbo.Qt_StatusHist WHERE QNNo = @No ORDER BY ChangedAt, HistID;
     SELECT Revision, QuoPrice, LinesJson, D = ${d10('CreatedAt')} FROM dbo.Qt_QuotationRevision WHERE QNNo = @No ORDER BY Revision;
@@ -627,7 +705,9 @@ router.get('/doc', wrap(async (req, res) => {
   /* Sale เปิดได้เฉพาะใบของลูกค้าตัวเอง หรือที่ตัวเองเป็น Control By / ผู้แนะนำ */
   await assertQuote(req, no);
   const n = v => (v == null ? 0 : Number(v));
+  const me = userOf(req), mgr = isMgr(req);
   res.json({
+    version: h.EditToken, lock: h.Lock || '', mgr, canWithdraw: !!h.PendingBy && (mgr || h.PendingBy === me),
     no: h.QNNo, rev: h.Revision, st: DB2UI[h.QStatus] || h.QStatus, type: h.QuotationType || 'Calibration', legacy: h.CreatedBy === 'CalLAB',
     date: (h.QStatus === 'DRAFT' ? h.Inq : h.Sub) || h.Inq || h.Sub || '', cn: h.CustomerReqNo || '',
     branch: h.Branch || '', sender: h.Sender || '', quoteBy: h.ControlBy || '', appr: h.ApprovedBy || '',
@@ -646,6 +726,7 @@ router.get('/doc', wrap(async (req, res) => {
     internalRemark: h.Remarks || '', amount: n(h.QuoPrice), hasCost: !!c,
     review: h.Review || '', approval: h.Approval || '', below: !!h.Below, revStale: !!h.RevStale, unsentRev: !!h.UnsentRev, high: h.Gate != null && n(h.QuoPrice) >= n(h.Gate), openDisc: n(h.OpenDisc),
     lines: lines.map(l => ({ ln: l.LineNum, k: l.RecallID || null,
+      svc: l.ServiceType || '', pair: l.PairID || '', fault: l.FaultDetail || '',
       rc: l.RecallID ? { calid: l.CalID || '', due: l.DueD || '', rn: l.OldReceiveNo || '', oldqn: l.OldQNNo || '' } : null,
       calid: l.CalID || '', due: l.DueD || '', oldRn: l.OldReceiveNo || '', lastCert: l.CertNo || '', calDate: l.CalD || '',
       desc: l.Description || '', manuf: l.Manufacturer || '', model: l.Model || '', sn: l.SerialNo || '',
@@ -662,7 +743,8 @@ router.get('/doc', wrap(async (req, res) => {
       com: n(c && c.ComPct), sub: n(c && c.SubContract), others: n(c && c.OthersCal), remark: c ? c.RemarkCal || '' : '',
       pCost: n(c && c.ProdCost), pCom: n(c && c.ProdComPct), pTax: n(c && c.ProdTaxVat), pOthers: n(c && c.ProdOthers), pRemark: c ? c.RemarkProd || '' : '',
     },
-    logs: logs.map(x => ({ date: x.D, ch: x.Channel, res: x.ResultCode, next: x.NextD || '', who: x.ContactName || '', note: x.Note || '', by: x.CreatedBy || '' })),
+    logs: logs.map(x => ({ id: x.LogID, date: x.D, ch: x.Channel, res: x.ResultCode, next: x.NextD || '', who: x.ContactName || '', note: x.Note || '', by: x.CreatedBy || '',
+      canEdit: x.ResultCode !== 'CALLAB' && (mgr || x.CreatedBy === me) })),
     hist: hist.map(histRow),
     revs: revs.map(v => {
       let L = []; try { L = JSON.parse(v.LinesJson) || []; } catch (_) { /* ข้ามฉบับที่อ่านไม่ได้ */ }
@@ -670,6 +752,21 @@ router.get('/doc', wrap(async (req, res) => {
     }),
   });
 }));
+
+/* ต้นทุนของใบ (หน้า Calibration แท็บ Cost)  ว่าง = ไม่แตะ */
+function costOf(b) {
+  if (!b.cost) return null;
+  const c = b.cost, nn = (v, k) => num(v, 'Cost ' + k, 0) || 0;
+  const C = { OnSiteDate: date(c.onDate, 'On-Site Date'), OnSiteArea: str(c.area, 255), EngCostPerDay: nn(c.eng, 'Eng'), EngStaff: toInt(c.engN) || 0,
+      LeadCostPerDay: nn(c.lead, 'Lead'), LeadStaff: toInt(c.leadN) || 0, OilPerKm: nn(c.oil, 'Oil'), Km: toInt(c.km) || 0,
+      Transport: str(c.trans, 255), TransCostPerTrip: nn(c.transC, 'Trans'), Trips: toInt(c.transN) || 0,
+      Hotel: str(c.hotel, 255), HotelCostPerNight: nn(c.hotelC, 'Hotel'), Rooms: toInt(c.hotelN) || 0,
+      ComPct: num(c.com, 'COM %', 0, 100) || 0, SubContract: nn(c.sub, 'Sub Contract'), OthersCal: nn(c.others, 'Others'), RemarkCal: str(c.remark, 1000),
+      ProdCost: nn(c.pCost, 'Product'), ProdComPct: num(c.pCom, 'COM %', 0, 100) || 0, ProdTaxVat: nn(c.pTax, 'Tax'), ProdOthers: nn(c.pOthers, 'Others'),
+      RemarkProd: str(c.pRemark, 1000) };
+  /* ใบที่ไม่เคยมีต้นทุนและไม่ได้กรอกอะไร : ไม่สร้างแถว (v_Qt_Margin จะได้ไม่นับเป็นกำไร 100%) */
+  return b.costNew && !Object.values(C).some(v => v) ? null : C;
+}
 
 /* ---------------------------------------------------------------------
    POST /api/quotation/doc   { no (ว่าง = ใบใหม่), h:{...}, lines:[...], cost:{...} }   ปุ่ม Save ของหน้า Quotation Calibration
@@ -700,64 +797,90 @@ router.post('/doc', wrap(async (req, res) => {
     if (!known.recordset.length) bad('ผู้แนะนำต้องเป็นเซลล์ที่ยังอยู่ในทะเบียน');
   }
   const L = b.lines.map((l, i) => ({
+    ...editor.lineMeta(l, H.FeeType),
+    CustomerID: str(l.custId, 20) || H.CustomerID,
     OrigLine: l.ln == null ? null : toInt(l.ln), RecallID: l.k == null ? null : toInt(l.k),
     Description: str(l.desc, 255), Manufacturer: str(l.manuf, 100), Model: str(l.model, 100), SerialNo: str(l.sn, 100),
     DiscountPct: num(l.disc, `ส่วนลดบรรทัด ${i + 1}`, 0, 100) || 0, Qty: num(l.qty, `จำนวนบรรทัด ${i + 1}`, 0.01, 1e9) ?? 1,
     UnitPrice: num(l.up, `ราคาบรรทัด ${i + 1}`, 0) || 0, LastPrice: num(l.last, 'ราคาครั้งก่อน', 0),
     TISI: str(l.tisi, 10), ANAB: str(l.anab, 10), ItemType: str(l.type, 30), CertType: str(l.cert, 20),
+    CalID: str(l.calid, 30),
   }));
-  const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
-  const sub = round2(L.reduce((s, l) => s + round2((l.Qty || 0) * (l.UnitPrice || 0) * (1 - (l.DiscountPct || 0) / 100)), 0));
-  let specialPct = null;
-  if (h.specialMode === 'pct') {
-    specialPct = num(h.specialPct, 'ส่วนลดทั้งใบ %', 0, 100) || 0;
-    H.SpecialDiscount = round2(sub * specialPct / 100);
-  } else {
-    const special = num(h.special, 'ส่วนลดทั้งใบ', 0) || 0;
-    if (special > sub + 0.001) bad('ส่วนลดทั้งใบมากกว่ายอดหลังส่วนลดรายการ');
-    H.SpecialDiscount = round2(special);
+  const seen = new Set();
+  for (const l of L) {
+    if (!l.PairID) continue;
+    const key = `${l.PairID}:${l.ServiceType}`;
+    if (seen.has(key)) bad('บริการซ้ำในคู่รายการเดียวกัน');
+    seen.add(key);
   }
-  let C = null;
-  if (b.cost) {
-    const c = b.cost, nn = (v, k) => num(v, 'Cost ' + k, 0) || 0;
-    C = { OnSiteDate: date(c.onDate, 'On-Site Date'), OnSiteArea: str(c.area, 255), EngCostPerDay: nn(c.eng, 'Eng'), EngStaff: toInt(c.engN) || 0,
-      LeadCostPerDay: nn(c.lead, 'Lead'), LeadStaff: toInt(c.leadN) || 0, OilPerKm: nn(c.oil, 'Oil'), Km: toInt(c.km) || 0,
-      Transport: str(c.trans, 255), TransCostPerTrip: nn(c.transC, 'Trans'), Trips: toInt(c.transN) || 0,
-      Hotel: str(c.hotel, 255), HotelCostPerNight: nn(c.hotelC, 'Hotel'), Rooms: toInt(c.hotelN) || 0,
-      ComPct: num(c.com, 'COM %', 0, 100) || 0, SubContract: nn(c.sub, 'Sub Contract'), OthersCal: nn(c.others, 'Others'), RemarkCal: str(c.remark, 1000),
-      ProdCost: nn(c.pCost, 'Product'), ProdComPct: num(c.pCom, 'COM %', 0, 100) || 0, ProdTaxVat: nn(c.pTax, 'Tax'), ProdOthers: nn(c.pOthers, 'Others'),
-      RemarkProd: str(c.pRemark, 1000) };
-    /* ใบที่ไม่เคยมีต้นทุนและไม่ได้กรอกอะไร : ไม่สร้างแถว (v_Qt_Margin จะได้ไม่นับเป็นกำไร 100%) */
-    if (b.costNew && !Object.values(C).some(v => v)) C = null;
-  }
+  const pct = h.specialMode === 'pct';
+  const special = pct ? 0 : num(h.special, 'ส่วนลดทั้งใบ', 0) || 0;
+  const totals = quoteMoney.totals({ lines: L.map(l => ({ qty: l.Qty, up: l.UnitPrice, disc: l.DiscountPct })),
+    special, specialMode: h.specialMode, specialPct: pct ? num(h.specialPct, 'ส่วนลดทั้งใบ %', 0, 100) : 0 });
+  if (special > totals.sub + 0.001) bad('ส่วนลดทั้งใบมากกว่ายอดหลังส่วนลดรายการ');
+  H.SpecialDiscount = totals.special;
+  const C = costOf(b);
+  if (no) await assertEdit(await pool(), no, 'DOC');
   if (no) await assertQuote(req, no); else await assertOpenCust(req, H.CustomerID);
   H.ControlBy = await ownerFor(req, no, H.ControlBy);
   if (H.CustomerID) {
-    const gross = L.reduce((s, l) => s + (l.Qty || 0) * (l.UnitPrice || 0) * (1 - (l.DiscountPct || 0) / 100), 0) - (H.SpecialDiscount || 0);
+    const gross = totals.net;
     const old = no ? (await (await pool()).request().input('No', sql.NVarChar(30), no).query('SELECT QuoPrice FROM dbo.Qt_Quotation WHERE QNNo = @No')).recordset[0] : null;
     if (!old) await assertCredit(await pool(), H.CustomerID, gross);
     else if (gross > Number(old.QuoPrice || 0) + 0.005) await assertCredit(await pool(), H.CustomerID, gross, 'เพิ่มยอดใบเสนอราคาไม่ได้');
   }
-  const r = await (await pool()).request()
-    .output('QNNo', sql.NVarChar(30), no)
-    .input('HeaderJson', sql.NVarChar(sql.MAX), JSON.stringify(H))
-    .input('LinesJson', sql.NVarChar(sql.MAX), JSON.stringify(L))
-    .input('CostJson', sql.NVarChar(sql.MAX), C ? JSON.stringify(C) : null)
-    .input('UserName', sql.NVarChar(100), userOf(req))
-    .execute('dbo.sp_Qt_SaveDocument');
-  const savedNo = r.output.QNNo;
-  const lineCust = JSON.stringify((b.lines || []).map((l, i) => ({ Ord: i + 1, CustomerID: str(l.custId, 20) || H.CustomerID })));
-  await (await pool()).request().input('No', sql.NVarChar(30), savedNo).input('Pct', sql.Decimal(5, 2), specialPct)
-    .input('Lines', sql.NVarChar(sql.MAX), lineCust)
-    .query(`UPDATE dbo.Qt_Quotation SET SpecialDiscountPct = @Pct WHERE QNNo = @No;
-            UPDATE i SET CustomerID = NULLIF(j.CustomerID, N'')
-            FROM dbo.Qt_QuotationItem i
-            JOIN OPENJSON(@Lines) WITH (Ord INT, CustomerID NVARCHAR(20)) j ON j.Ord = i.LineNum
-            WHERE i.QNNo = @No`);
-  res.json({ ok: true, no: savedNo });
+  const result = await inTran(async tx => {
+    if (no) {
+      await editor.lockVersion(tx, no, b.version);
+      await assertEdit(tx, no, 'DOC');
+    }
+    const json = JSON.stringify(L);
+    const r = await tx.request()
+      .output('QNNo', sql.NVarChar(30), no)
+      .input('HeaderJson', sql.NVarChar(sql.MAX), JSON.stringify(H))
+      .input('LinesJson', sql.NVarChar(sql.MAX), json)
+      .input('CostJson', sql.NVarChar(sql.MAX), C ? JSON.stringify(C) : null)
+      .input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Qt_SaveDocument');
+    const saved = r.output.QNNo;
+    // sp_Qt_SaveDocument numbers lines by their JSON ordinal; use that exact same array.
+    await tx.request().input('No', sql.NVarChar(30), saved).input('Pct', sql.Decimal(5, 2), pct ? totals.pct : null)
+      .input('Lines', sql.NVarChar(sql.MAX), json).input('Count', sql.Int, L.length)
+      .input('Net', sql.Decimal(18, 2), totals.net)
+      .query(`UPDATE dbo.Qt_Quotation SET SpecialDiscountPct=@Pct WHERE QNNo=@No AND QuoPrice=@Net;
+              IF @@ROWCOUNT<>1 THROW 50970, N'ยอดบันทึกไม่ตรงกับยอดคำนวณ กรุณาตรวจราคาและส่วนลด', 1;
+              UPDATE i SET CustomerID=j.CustomerID, CalID=COALESCE(j.CalID,i.CalID), ServiceType=j.ServiceType,
+                           PairID=j.PairID, FaultDetail=j.FaultDetail
+              FROM dbo.Qt_QuotationItem i
+              JOIN OPENJSON(@Lines) a ON CONVERT(int,a.[key])+1=i.LineNum
+              CROSS APPLY OPENJSON(a.value) WITH (CustomerID NVARCHAR(20), CalID NVARCHAR(30),
+                ServiceType VARCHAR(4), PairID VARCHAR(64), FaultDetail NVARCHAR(2000)) j
+              WHERE i.QNNo=@No;
+              IF @@ROWCOUNT<>@Count THROW 50971, N'จำนวนบรรทัดไม่ตรงกับใบที่บันทึก', 1;`);
+    return { ok: true, no: saved, version: await editor.versionOf(tx, saved) };
+  });
+  res.json(result);
 }));
 
-/* POST /api/quotation/lines   { no, lines:[LineNum], st, po, poDate, fc, inv, rn, reason }   ปุ่ม Update ในแท็บ Status */
+/* POST /api/quotation/cost   { no, cost:{...} }   แก้เฉพาะต้นทุน : ใช้ได้กับใบจาก CalLAB และใบที่ส่งแล้ว (หัวใบ / รายการล็อก) */
+router.post('/cost', wrap(async (req, res) => {
+  const b = req.body || {}, no = qn(b.no);
+  if (!b.cost || typeof b.cost !== 'object') bad('ไม่มีข้อมูลต้นทุน');
+  const C = costOf(b);
+  await assertQuote(req, no);
+  const version = await inTran(async tx => {
+    await editor.lockVersion(tx, no, b.version);
+    await tx.request().input('QNNo', sql.NVarChar(30), no)
+      .input('CostJson', sql.NVarChar(sql.MAX), JSON.stringify(C)).input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Qt_SaveCost');
+    await tx.request().input('No', sql.NVarChar(30), no)
+      .query('UPDATE dbo.Qt_Quotation SET UpdatedAt=SYSDATETIME() WHERE QNNo=@No');
+    return editor.versionOf(tx, no);
+  });
+  res.json({ ok: true, no, version });
+}));
+
+/* POST /api/quotation/lines   { no, lines:[LineNum], st, po, poDate, fc, inv, rn, reason, reopenReason }   ปุ่ม Update ในแท็บ Status */
 router.post('/lines', wrap(async (req, res) => {
   const b = req.body || {}, no = qn(b.no);
   if (!LINE_ST.includes(b.st)) bad('สถานะไม่ถูกต้อง');
@@ -767,9 +890,19 @@ router.post('/lines', wrap(async (req, res) => {
   await assertQuote(req, no);
   const db = await pool();
   const work = { st: b.st, po: str(b.po, 50), advanceReason: str(b.advanceReason, 300), user: userOf(req), mgr: isMgr(req) };
+  const reopenReason = str(b.reopenReason, 300);
+  await db.request().input('QNNo', sql.NVarChar(30), no).input('LineNums', sql.NVarChar(sql.MAX), lines.join(','))
+    .input('NewStatus', sql.VarChar(10), b.st).input('IsMgr', sql.Bit, work.mgr ? 1 : 0).input('Reason', sql.NVarChar(300), reopenReason)
+    .execute('dbo.sp_Qt_AssertLineTransition');
   await assertWork(db, no, work);
+  if (reopenReason) {
+    await db.request().input('No', sql.NVarChar(30), no).input('User', sql.NVarChar(100), userOf(req))
+      .input('Note', sql.NVarChar(500), `ย้อนสถานะบรรทัด ${lines.join(', ')} เป็น ${b.st}: ${reopenReason}`.slice(0, 500))
+      .query(`INSERT dbo.Qt_StatusHist (QNNo, FromStatus, ToStatus, Note, ChangedBy)
+              SELECT QNNo, QStatus, QStatus, @Note, @User FROM dbo.Qt_Quotation WHERE QNNo = @No`);
+  }
   if (work.st === 'JOB' && work.advanceReason) {
-    await db.request().input('No', sql.NVarChar(30), no).input('Note', sql.NVarChar(500), `ทำงานก่อน PO: ${work.advanceReason} · อนุมัติโดย ${work.advanceBy}`).input('User', sql.NVarChar(100), userOf(req))
+    await db.request().input('No', sql.NVarChar(30), no).input('Note', sql.NVarChar(500), `ทำงานก่อน PO: ${work.advanceReason} · บันทึกโดย ${work.advanceBy}`).input('User', sql.NVarChar(100), userOf(req))
       .query(`INSERT dbo.Qt_StatusHist (QNNo, FromStatus, ToStatus, Note, ChangedBy)
               SELECT QNNo, QStatus, QStatus, @Note, @User FROM dbo.Qt_Quotation WHERE QNNo = @No`);
   }
@@ -782,6 +915,12 @@ router.post('/lines', wrap(async (req, res) => {
     .input('ReasonCode', sql.VarChar(20), b.st === 'LOST' ? str(b.reason, 20) : null)
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Qt_UpdateLines');
+  if (['PO', 'INV', 'LOST', 'CANCEL'].includes(b.st)) {
+    try {
+      const { afterQuoteStatus } = require('../crm/workflow');
+      await afterQuoteStatus(no, b.st, userOf(req), { lines, lineStatus: true });
+    } catch (_) { /* ข้าม */ }
+  }
   res.json({ ok: true });
 }));
 
@@ -938,10 +1077,18 @@ router.post('/send', wrap(async (req, res) => {
   const h = q.recordsets[0][0];
   if (!h) bad('ไม่พบใบเสนอราคา');
   const lines = q.recordsets[1].map(i => `- ${String(i.Description || '').trim()}  ${i.Qty} x ${i.UnitPrice}`).join('\n');
+  let portalLine = '';
+  try {
+    const { ensureQuoteLink, portalHref } = require('../crm/portal');
+    const token = await ensureQuoteLink(no, userOf(req), 14);
+    const href = portalHref('QUOTE', token, req);
+    const abs = href.startsWith('http') ? href : `${req.protocol}://${req.get('host')}${href}`;
+    portalLine = `\nดูใบ / อนุมัติ / แนบ PO ออนไลน์: ${abs}`;
+  } catch (_) { /* ไม่มีตารางพอร์ทัลก็ส่งเมลตามเดิม */ }
   const subject = `ใบเสนอราคา ${h.QNNo}`;
   const text = [`ใบเสนอราคา ${h.QNNo}`, h.CustomerName || '', h.Subject || '',
     `ยอด ${h.QuoPrice} ${String(h.CurrencyCode || '').trim()}`, h.PriceValidity ? `ยืนราคา ${h.PriceValidity}` : '',
-    lines].filter(Boolean).join('\n');
+    lines, portalLine].filter(Boolean).join('\n');
   const user = userOf(req);
   const start = req.body.startClock === true || req.body.startClock === 1 || req.body.startClock === '1';
   await inTran(async tx => {
@@ -958,8 +1105,9 @@ router.post('/send', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-require('./quoteRev').mount(router, { wrap, sql, pool, userOf, qn, assertQuote, assertCredit, money, bad });
-require('./quoteApprove').mount(router, { wrap, sql, pool, userOf, str, date, num, bad, qn, bit, money, DB2UI, QT_MINE, CHANNELS, d10, assertQuote, scopeOf });
-require('./quoteFile').mount(router, { wrap, sql, pool, userOf, bad, qn, num, assertQuote, d10, DB2UI });
+require('./quoteRev').mount(router, { wrap, sql, pool, userOf, qn, assertQuote, assertCredit, money, bad, assertEdit });
+require('./quoteApprove').mount(router, { wrap, sql, pool, userOf, str, date, num, bad, qn, bit, money, DB2UI, QT_MINE, CHANNELS, d10, assertQuote, scopeOf, isMgr });
+require('./quoteFile').mount(router, { wrap, sql, pool, userOf, bad, qn, num, str, assertQuote, d10, DB2UI, isMgr });
+editor.mount(router, { qn, assertQuote, assertOpenCust });
 
 module.exports = router;
