@@ -177,18 +177,20 @@ BEGIN
         JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode IN (''SALES_MGR'', ''GM'', ''MD'')
         WHERE g.DiscountStatus = ''P'' AND ISNULL(g.DiscountBy, N'''') <> u.DisplayName;';
 
-    /* ค่าฝากเครื่องซ่อมที่ส่งคืนแล้วแต่ยังไม่อยู่ในใบแจ้งหนี้ : แจ้งบัญชี (วิวมาจาก Repair_Edit.sql ขั้น 40) */
+    /* ค่าฝากเครื่องซ่อมที่ส่งคืนแล้วแต่ยังไม่อยู่ในใบแจ้งหนี้ : แจ้งบัญชี (วิวมาจาก Repair_Edit.sql ขั้น 40)
+       ใช้ dynamic SQL : ตอนติดตั้งทั้งชุด ขั้น 16 สร้าง v_Qt_RepairJob รุ่นที่ยังไม่มี InvoiceNo วิวนี้จึงใช้ไม่ได้จนถึงขั้น 40 */
     IF OBJECT_ID('dbo.v_Qt_StorageToBill', 'V') IS NOT NULL
+        EXEC sys.sp_executesql N'
         INSERT #n (LoginName, Kind, Title, Body, Href, DocRef)
-        SELECT DISTINCT u.LoginName, 'STORAGE_BILL',
-               N'ค่าฝากรอเรียกเก็บ ' + b.QNNo,
-               ISNULL(b.CustomerName, N'') + N' · ' + FORMAT(b.StorageCharge, 'N2') + N' บาท',
-               N'/finance/storagebill.html',
+        SELECT DISTINCT u.LoginName, ''STORAGE_BILL'',
+               N''ค่าฝากรอเรียกเก็บ '' + b.QNNo,
+               ISNULL(b.CustomerName, N'''') + N'' · '' + FORMAT(b.StorageCharge, ''N2'') + N'' บาท'',
+               N''/finance/storagebill.html'',
                b.QNNo
         FROM dbo.v_Qt_StorageToBill b
         JOIN dbo.Sys_User u ON u.IsActive = 1
-        JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode = 'ACCOUNT'
-        WHERE b.Due = 1 AND b.StorageBilledInv IS NULL;
+        JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode = ''ACCOUNT''
+        WHERE b.Due = 1 AND b.StorageBilledInv IS NULL;';
 
     DELETE n
     FROM dbo.Sys_Notify n

@@ -63,6 +63,12 @@ CREATE TABLE dbo.Kpi_Definition (
     IsActive      BIT           NOT NULL DEFAULT 1
 );
 GO
+/* รันซ้ำ : Kpi_Rules.sql (ขั้น 31) เปลี่ยนหมวดเป็น Balanced Scorecard (FINANCE / CUSTOMER / PROCESS / LEARN) และตั้ง CHECK ใหม่
+   ถอด CHECK ก่อน MERGE ด้านล่างซึ่งยังใช้หมวดเดิม แล้วขั้น 31 จัดหมวดและตั้ง CHECK กลับเมื่อรันทั้งชุด */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_Kpi_Definition_Cat' AND parent_object_id = OBJECT_ID('dbo.Kpi_Definition')
+           AND definition NOT LIKE '%RESULT%')
+    ALTER TABLE dbo.Kpi_Definition DROP CONSTRAINT CK_Kpi_Definition_Cat;
+GO
 /* รันซ้ำได้ : อัปเดตชุด KPI ให้เป็นค่าล่าสุด (v4 เพิ่ม KPI กลุ่ม 2 / v2 เพิ่มความพึงพอใจ/ข้อร้องเรียน และทบทวนคำขอ ตาม ISO/IEC 17025) */
 ;WITH src (KpiCode, Category, KpiName, Unit, Direction, DefaultTarget, DefaultWeight, Formula, SortNo) AS (
   SELECT * FROM (VALUES
