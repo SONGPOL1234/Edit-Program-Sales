@@ -558,4 +558,7 @@ router.post('/reserve-sync', wrap(async (req, res) => {
   res.json({ ok: true, updated: Number(r.Updated) || 0, reservedTotal: Number(r.ReservedTotal) || 0 });
 }));
 
+/* นับสต็อกเป็นรอบ : modules/product/count.js */
+require('./count')(router);
+
 module.exports = router;

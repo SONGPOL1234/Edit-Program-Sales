@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จับคู่สามทาง</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>จับคู่สามทาง</h1>
+  <span class="nav"><a href="purchase.html#po">ใบสั่งซื้อและรับของ</a> · <a href="today.html">งานวันนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="utabs" id="tabs"><button data-st="" class="on">ยังไม่จ่ายครบ</button><button data-st="ALL">ทั้งหมด</button></div>
+  <div id="list"></div>
+  <p class="note">ใบรับของแต่ละใบเทียบสามยอด : ราคาในใบสั่ง × จำนวนที่รับ · ราคาที่รับจริง · ยอดใบแจ้งหนี้ผู้ขาย (สินค้า + VAT)
+    · ตอนรับของระบบกันรับเกินยอดสั่งและราคาที่ต่างเกินเกณฑ์อยู่แล้ว ตอนจ่ายกันยอดใบแจ้งหนี้ที่ต่างเกินเกณฑ์
+    หน้านี้ให้เห็นส่วนต่างที่ยังอยู่ในเกณฑ์ และใบที่ยังไม่มีเลขใบแจ้งหนี้ ก่อนจ่ายเงิน</p>
+</main>
+<script src="match.js"></script>
+</body>
+</html>

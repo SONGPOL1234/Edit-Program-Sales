@@ -51,5 +51,7 @@ $SalesInstallOrder = @(
     @{ N = 47; File = 'Database\Portal_Booking.sql' },
     @{ N = 48; File = 'Database\Assistant_Log.sql' },
     @{ N = 49; File = 'Database\Rental.sql' },
-    @{ N = 50; File = 'Database\Portal_SelfService.sql' }
+    @{ N = 50; File = 'Database\Portal_SelfService.sql' },
+    @{ N = 51; File = 'Database\Stock_Count.sql' },
+    @{ N = 52; File = 'Database\Procurement_Match.sql' }
 )

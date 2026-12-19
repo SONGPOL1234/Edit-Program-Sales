@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>นับสต็อก</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+  .cnt input[type=number]{width:90px}
+  .cnt input.n{width:160px}
+</style>
+</head>
+<body>
+<header>
+  <h1>นับสต็อก</h1>
+  <span class="nav"><a href="./">สต็อกสินค้า</a> · <a href="today.html">งานวันนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">เปิดรอบ → ระบบจำยอดในบัญชีของสินค้าที่ยังใช้อยู่ (ทั้งร้านหรือหมวดเดียว) → กรอกยอดที่นับได้ บันทึกได้หลายครั้ง → ผู้จัดการอีกคนลงยอด
+    · ส่วนต่าง = นับได้ − ยอดในบัญชีตอนเปิดรอบ ของที่เข้า / ออกระหว่างนับไม่ต้องหักเอง · ส่วนต่างตั้งแต่ 5,000 บาทต่อบรรทัดต้องมีหมายเหตุ</p>
+
+  <div class="mback" id="dOpen"><div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3>เปิดรอบนับ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label for="oCat">หมวด</label><select id="oCat"><option value="">ทั้งร้าน</option></select></div>
+      <div class="w4"><label for="oNote">หมายเหตุ</label><input id="oNote" maxlength="300" placeholder="เช่น นับสิ้นไตรมาส"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="oSave">เปิดรอบ</button></div>
+  </div></div>
+
+  <div class="mback" id="dCount"><div class="mbox" style="max-width:1100px">
+    <div class="mhead"><h3 id="cT">รอบนับ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="kpis" id="cKpi"></div>
+      <div class="form" style="margin:8px 0">
+        <div class="w2"><label for="cQ">ค้นหา</label><input id="cQ" placeholder="SKU ชื่อ ยี่ห้อ รุ่น"></div>
+        <div class="w2"><label for="cOnly">แสดง</label><select id="cOnly"><option value="">ทุกบรรทัด</option><option value="todo">ยังไม่นับ</option><option value="diff">มีส่วนต่าง</option></select></div>
+      </div>
+      <div class="gridwrap cnt" style="max-height:calc(100vh - 360px)"><table class="grid"><thead><tr>
+        <th>SKU</th><th>สินค้า</th><th>หน่วย</th><th class="r">ในบัญชี (ตอนเปิด)</th><th class="r">นับได้</th><th class="r">ส่วนต่าง</th><th class="r">มูลค่าส่วนต่าง</th><th class="r">เข้า/ออกระหว่างนับ</th><th>หมายเหตุ</th><th>ผู้นับ</th>
+      </tr></thead><tbody id="cLines"></tbody></table></div>
+      <div class="form" id="cCanBox" hidden style="margin-top:8px"><div class="w4"><label for="cReason">เหตุผลที่ยกเลิก</label><input id="cReason" maxlength="300"></div></div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
+      <button class="btn" data-close>ปิด</button>
+      <button class="btn danger" id="cCancel" hidden>ยกเลิกรอบ</button>
+      <button class="btn" id="cSave" hidden>บันทึกยอดนับ</button>
+      <button class="btn primary" id="cPost" hidden>ลงยอด</button>
+    </div>
+  </div></div>
+</main>
+<script src="count.js"></script>
+</body>
+</html>

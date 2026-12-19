@@ -136,6 +136,19 @@ const addDays = (s, n) => iso(new Date(new Date(s + 'T00:00:00').getTime() + n *
     r = await post('product/receive-po', { no: A, doc: 'D-A2', date: today, lines: [{ line: 1, qty: 6, cost: 6300 }] }, 'STAFF');
     o = await order(A);
     ok(r.status === 200 && o.st === 'RECEIVED' && o.lines[0].orderCost === 6000 && o.lines[0].cost === 6300, 'รับครบ ราคาตอนสั่งยังอยู่', o && o.lines);
+    /* จับคู่สามทาง (ขั้น 52) : รับราคา 6,300 ทั้งสองครั้ง สั่งไว้ 6,000 = ราคาต่าง 5% */
+    r = await get('procurement/three-way?status=ALL', 'SALE');
+    ok(r.status === 403, 'Sale ดูจับคู่สามทางไม่ได้', r.status);
+    r = await get('procurement/three-way?status=XX', 'ACCOUNT');
+    ok(r.status === 400, 'สถานะจับคู่ผิด : 400', r.status);
+    r = await get('procurement/three-way', 'ACCOUNT');
+    const tw = (r.body.rows || []).filter(x => x.VendorPONo === A);
+    const tw1 = tw.find(x => x.ReceiptId === rc1) || {};
+    ok(r.status === 200 && tw.length === 2 && tw.every(x => x.MatchStatus === 'PRICE' && +x.PriceVarPct === 5 && x.PoOpenQty === 0),
+      'จับคู่สามทาง : สองใบรับ ราคาต่าง 5% ไม่ค้างส่ง', tw.map(x => [x.MatchStatus, x.PriceVarPct, x.PoOpenQty]));
+    ok(tw1.PoAmt === 24000 && tw1.RecAmt === 25200 && tw1.SupInvoiceNo === 'INV-A1', 'ใบรับแรก : ตามใบสั่ง 24,000 รับจริง 25,200', tw1);
+    r = await get('procurement/three-way?status=NO_INV', 'GM');
+    ok(r.status === 200 && !r.body.rows.some(x => x.VendorPONo === A), 'ราคาต่างมาก่อนไม่มีใบแจ้งหนี้', r.status);
     r = await post('product/receive-po', { no: A, doc: 'D-A3', lines: [{ line: 1, qty: 1 }] }, 'STAFF');
     ok(r.status === 400, 'ใบรับครบแล้วรับซ้ำไม่ได้', r.body);
     r = await PO(A, 'STAFF').act('cancel', { reason: 'ทดสอบ' });

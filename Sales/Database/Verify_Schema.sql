@@ -127,6 +127,10 @@ IF OBJECT_ID(N'dbo.Rt_Contract') IS NULL OR OBJECT_ID(N'dbo.v_Rt_Unit') IS NULL 
     THROW 50934, N'ยังไม่มีงานเช่าเครื่องมือ : รัน Rental.sql', 1;
 IF OBJECT_ID(N'dbo.sp_Cust_PortalRepairDecide') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalTrainRegister') IS NULL OR OBJECT_ID(N'dbo.v_Cust_PortalClass') IS NULL
     THROW 50935, N'ยังไม่มีงานที่ลูกค้าทำเองในพอร์ทัล : รัน Portal_SelfService.sql', 1;
+IF OBJECT_ID(N'dbo.sp_Pd_CountPost') IS NULL OR OBJECT_ID(N'dbo.v_Pd_Count') IS NULL
+    THROW 50936, N'ยังไม่มีการนับสต็อกเป็นรอบ : รัน Stock_Count.sql', 1;
+IF OBJECT_ID(N'dbo.v_Pd_ThreeWay') IS NULL
+    THROW 50937, N'ยังไม่มีรายงานจับคู่สามทาง : รัน Procurement_Match.sql', 1;
 
 IF DATABASE_PRINCIPAL_ID(N'SalesApp') IS NULL
    OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%' OR t.name LIKE N'Rt[_]%')

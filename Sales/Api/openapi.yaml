@@ -525,6 +525,56 @@ paths:
       responses:
         "200":
           description: ok
+  /api/product/counts:
+    get:
+      tags: [crm]
+      summary: รอบนับสต็อก (?status=OPEN|POSTED|CANCELLED)
+      responses:
+        "200":
+          description: ok
+  /api/product/count:
+    get:
+      tags: [crm]
+      summary: รอบนับหนึ่งรอบพร้อมบรรทัด (?id=)
+      responses:
+        "200":
+          description: ok
+  /api/product/count/open:
+    post:
+      tags: [crm]
+      summary: เปิดรอบนับ ทั้งร้านหรือรายหมวด (STAFF/MGR)
+      responses:
+        "200":
+          description: ok
+        "400":
+          description: ผิดกติกา
+  /api/product/count/set:
+    post:
+      tags: [crm]
+      summary: บันทึกยอดนับ { id, lines:[{productId, qty, note}] } (STAFF/MGR)
+      responses:
+        "200":
+          description: ok
+        "400":
+          description: ผิดกติกา
+  /api/product/count/post:
+    post:
+      tags: [crm]
+      summary: ลงยอดส่วนต่างเป็นการปรับสต็อก ผู้ลงต้องไม่ใช่ผู้เปิด (ผู้จัดการ)
+      responses:
+        "200":
+          description: ok
+        "400":
+          description: ผิดกติกา
+  /api/product/count/cancel:
+    post:
+      tags: [crm]
+      summary: ยกเลิกรอบนับ ต้องมีเหตุผล (STAFF/MGR)
+      responses:
+        "200":
+          description: ok
+        "400":
+          description: ผิดกติกา
   /api/product/category:
     post:
       tags: [crm]
@@ -843,6 +893,13 @@ paths:
     get:
       tags: [procurement]
       summary: แดชบอร์ดจัดซื้อ
+      responses:
+        "200":
+          description: ok
+  /api/procurement/three-way:
+    get:
+      tags: [procurement]
+      summary: จับคู่สามทาง ใบสั่ง ↔ ใบรับ ↔ ใบแจ้งหนี้ (?status=AMOUNT|PRICE|NO_INV|OK|ALL; บัญชี ผู้จัดการ)
       responses:
         "200":
           description: ok

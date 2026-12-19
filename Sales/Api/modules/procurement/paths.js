@@ -3,7 +3,7 @@
    Sale ที่ไม่มีบทบาทจัดซื้อจะถูกตัดคอลัมน์ต้นทุนออก */
 const { wrap } = require('../../routes/util');
 const { deprecate } = require('../../routes/deprecate');
-const { sql } = require('../../db');
+const { sql, pool } = require('../../db');
 const D = require('./data');
 const { PURCHASE, APPROVE, RECEIVE, PAY, SETTING, ASK } = require('./perm');
 
@@ -96,6 +96,21 @@ module.exports = function mount(router) {
     res.json({ ok: true, rows: await D.payables() });
   }));
   router.post('/supplier-invoices/pay', PAY, wrap(async (req, res) => { await D.payReceipt(req); res.json({ ok: true }); }));
+  /* จับคู่สามทาง ใบสั่ง ↔ ใบรับ ↔ ใบแจ้งหนี้ผู้ขาย (ขั้น 52 v_Pd_ThreeWay) ?status=AMOUNT|PRICE|NO_INV|OK|ALL ค่าเริ่ม = ยังไม่จ่ายครบ */
+  router.get('/three-way', PAY, wrap(async (req, res) => {
+    const st = String(req.query.status || '').toUpperCase();
+    if (st && !['AMOUNT', 'PRICE', 'NO_INV', 'OK', 'ALL'].includes(st)) return res.status(400).json({ ok: false, error: 'สถานะไม่ถูกต้อง' });
+    const r = await (await pool()).request().input('St', sql.VarChar(10), st && st !== 'ALL' ? st : null)
+      .input('All', sql.Bit, st ? 1 : 0).query(`
+      SELECT TOP 1000 ReceiptId, VendorPONo, SupplierCode, SupplierName, Currency, FxRate,
+             ReceiptDate = CONVERT(CHAR(10), ReceiptDate, 23), DocNo, SupInvoiceNo, DueDate = CONVERT(CHAR(10), DueDate, 23),
+             PaidDate = CONVERT(CHAR(10), PaidDate, 23), PaidAmt, Lines, Qty, PoAmt, RecAmt, PriceVar, PriceVarPct, PriceLines,
+             GoodsThb, VatAmt, Expect, InvoiceAmt, InvVar, MatchStatus, PoOpenQty, PoStatus
+      FROM dbo.v_Pd_ThreeWay
+      WHERE (@St IS NULL OR MatchStatus = @St) AND (@All = 1 OR PaidDate IS NULL)
+      ORDER BY CASE MatchStatus WHEN 'AMOUNT' THEN 0 WHEN 'PRICE' THEN 1 WHEN 'NO_INV' THEN 2 ELSE 3 END, ReceiptDate DESC`);
+    res.json({ ok: true, rows: r.recordset });
+  }));
   router.get('/purchase-history', wrap(async (req, res) => {
     send(req, res, { ok: true, rows: await D.loadReceipts() });
   }));
