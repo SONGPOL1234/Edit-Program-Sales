@@ -320,11 +320,25 @@ async function report(req) {
            Charge = SUM(CASE WHEN j.BackDate >= @from AND j.WarrantyMode = 'C' THEN 1 ELSE 0 END)
     FROM dbo.v_Qt_RepairJob j
     WHERE ${SCOPE} AND j.RecStage IS NOT NULL
-    GROUP BY ISNULL(j.Tech, N'(ไม่ระบุ)') ORDER BY Done DESC, Tech;`);
+    GROUP BY ISNULL(j.Tech, N'(ไม่ระบุ)') ORDER BY Done DESC, Tech;
+    /* รุ่นที่เข้าซ่อมบ่อย 12 เดือน : จำนวน ซ่อมซ้ำ เวลาซ่อม ต้นทุน และอาการล่าสุด ให้ช่างและ Sale เห็นปัญหาประจำรุ่น */
+    SELECT TOP (30) Model = LTRIM(RTRIM(j.Model)), n = COUNT(*),
+           Repeat = SUM(CASE WHEN j.RepeatOf IS NOT NULL THEN 1 ELSE 0 END),
+           OpenN = SUM(CASE WHEN j.IsOpen = 1 THEN 1 ELSE 0 END),
+           AvgTat = AVG(CASE WHEN j.BackDate IS NOT NULL THEN CAST(j.TatDays AS DECIMAL(9,1)) END),
+           AvgCost = AVG(CASE WHEN j.HasActual = 1 THEN j.ActualCost END),
+           Free = SUM(CASE WHEN j.WarrantyMode = 'F' THEN 1 ELSE 0 END),
+           LastSymptom = (SELECT TOP (1) ISNULL(NULLIF(LTRIM(x.FoundNote), N''), x.Symptom) FROM dbo.v_Qt_RepairJob x
+                          WHERE LTRIM(RTRIM(x.Model)) = LTRIM(RTRIM(j.Model)) AND x.ReceivedDate >= @from
+                            AND ISNULL(NULLIF(LTRIM(x.FoundNote), N''), x.Symptom) IS NOT NULL ORDER BY x.ReceivedDate DESC)
+    FROM dbo.v_Qt_RepairJob j
+    WHERE ${SCOPE} AND j.ReceivedDate >= @from AND NULLIF(LTRIM(RTRIM(j.Model)), N'') IS NOT NULL AND j.Model <> N'-'
+    GROUP BY LTRIM(RTRIM(j.Model)) ORDER BY n DESC, Repeat DESC, Model;`);
   const r1 = v => v == null ? null : Math.round(Number(v) * 10) / 10;
   return {
     months: q.recordsets[0].map(r => ({ month: t(r.Month), n: n(r.n), avgTat: r1(r.AvgTat), maxTat: n(r.MaxTat), repeat: n(r.Repeat), sales: m2(r.Sales), cost: m2(r.Cost) })),
     techs: q.recordsets[1].map(r => ({ tech: t(r.Tech), done: n(r.Done), avgTat: r1(r.AvgTat), open: n(r.OpenN), late: n(r.LateN), repeat: n(r.Repeat), free: n(r.Free), charge: n(r.Charge) })),
+    models: (q.recordsets[2] || []).map(r => ({ model: t(r.Model), n: n(r.n), repeat: n(r.Repeat), open: n(r.OpenN), avgTat: r1(r.AvgTat), avgCost: r.AvgCost == null ? null : m2(r.AvgCost), free: n(r.Free), symptom: t(r.LastSymptom) })),
   };
 }
 

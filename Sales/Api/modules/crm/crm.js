@@ -180,6 +180,29 @@ router.get('/my-work', wrap(async (req, res) => {
     ) sdue
     UNION ALL
     SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
+      /* ลูกค้าส่ง PO แล้วแต่ของยังไม่พอ : บอกกำหนดเข้าจากใบสั่งซื้อผู้ขายที่ยังค้างรับ (ETA เร็วสุด) ให้ Sale แจ้งลูกค้าได้
+         ไม่มีใบสั่งซื้อ = ยังไม่ได้สั่ง  เลย ETA = ผู้ขายส่งช้า */
+      SELECT TOP (40) Kind = 'ETA', WhenDate = ISNULL(e.ETA, @today), Title = d.QNNo, Who = d.CustomerName,
+             Ref = N'รอสินค้า ' + d.Sku + N' ลูกค้ารอ ' + CONVERT(NVARCHAR(20), CAST(d.Qty AS DECIMAL(12,0)))
+                   + N' พร้อมขาย ' + CONVERT(NVARCHAR(20), CAST(ISNULL(p.Available, 0) AS DECIMAL(12,0)))
+                   + CASE WHEN e.VendorPONo IS NULL THEN N' · ยังไม่มีใบสั่งซื้อผู้ขาย'
+                          WHEN e.ETA IS NULL THEN N' · สั่งแล้ว ' + e.VendorPONo + N' ยังไม่มีกำหนดเข้า'
+                          WHEN e.ETA < @today THEN N' · เลยกำหนดเข้า ' + CONVERT(NVARCHAR(10), e.ETA, 103) + N' มา '
+                               + CONVERT(NVARCHAR(10), DATEDIFF(DAY, e.ETA, @today)) + N' วัน (' + e.VendorPONo + N')'
+                          ELSE N' · กำหนดเข้า ' + CONVERT(NVARCHAR(10), e.ETA, 103) + N' (' + e.VendorPONo + N')' END,
+             Sale = d.ControlBy
+      FROM dbo.v_Pd_SalesDemand d
+      JOIN dbo.Pd_Product p ON p.ProductId = d.ProductId
+      OUTER APPLY (SELECT TOP (1) h.VendorPONo, h.ETA FROM dbo.Pd_PurchaseOrderLine l
+                   JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
+                   WHERE l.ProductId = d.ProductId AND h.Status IN ('APPROVED','SENT','PARTIAL') AND l.Qty > ISNULL(l.QtyReceived, 0)
+                   ORDER BY CASE WHEN h.ETA IS NULL THEN 1 ELSE 0 END, h.ETA) e
+      WHERE ISNULL(p.Available, 0) < d.Qty
+        AND (@User IS NULL OR ${SK('d.ControlBy')} = @UK OR ${SK('d.ReferSaleName')} = @UK)
+      ORDER BY ISNULL(e.ETA, @today)
+    ) edue
+    UNION ALL
+    SELECT Kind, CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
       /* นัดติดตามจากบันทึกการติดต่อ (Crm_Activity) ที่ถึงกำหนดแล้วยังไม่ปิด : Title = รหัสลูกค้า, Ref = สิ่งที่ต้องทำ */
       SELECT TOP (80) Kind = 'ACTIVITY', WhenDate = a.NextDate, Title = a.CustomerNo, Who = p.AccountName,
              Ref = ISNULL(a.NextAction, N'ติดตามต่อจาก : ' + a.Subject)

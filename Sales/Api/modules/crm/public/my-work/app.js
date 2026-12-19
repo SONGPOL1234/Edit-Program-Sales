@@ -2,9 +2,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = ListView.esc;
-const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"], REPAIR: ["งานซ่อม", "amber"], STOCK: ["ของเข้าแล้ว", "success"], ACTIVITY: ["นัดติดต่อ", "indigo"], TRAIN: ["อบรม", "teal"] };
+const KIND = { QUOTE: ["ใบเสนอราคา", "info"], RECALL: ["Recall", "violet"], CONTRACT: ["สัญญา", "teal"], INVOICE: ["ใบแจ้งหนี้", "danger"], REPAIR: ["งานซ่อม", "amber"], STOCK: ["ของเข้าแล้ว", "success"], ETA: ["รอของเข้า", "warning"], ACTIVITY: ["นัดติดต่อ", "indigo"], TRAIN: ["อบรม", "teal"] };
 const MINE = { OWN: ["ดูแลเอง", "info"], REFER: ["อีกกลุ่มส่งมา", "violet"] };
-const href = x => x.kind === "QUOTE" || x.kind === "REPAIR" || x.kind === "STOCK" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "TRAIN" ? "../training/#lead" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
+const href = x => x.kind === "QUOTE" || x.kind === "REPAIR" || x.kind === "STOCK" || x.kind === "ETA" ? `../quotation/#qn=${encodeURIComponent(x.title)}` : x.kind === "RECALL" ? "../recall/" : x.kind === "TRAIN" ? "../training/#lead" : x.kind === "INVOICE" ? "#due" : "../customers/contracts.html";
 const today = new Date().toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 /* วันยืนราคา : Due Date ของใบ  ใบที่ไม่มี (ใบเก่าจาก CalLAB) ประมาณจากวันส่ง + 30 วัน */

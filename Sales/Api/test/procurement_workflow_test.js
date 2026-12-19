@@ -112,6 +112,10 @@ const addDays = (s, n) => iso(new Date(new Date(s + 'T00:00:00').getTime() + n *
     r = await PO(A, 'STAFF').act('send', { date: today });
     let o = await order(A);
     ok(r.status === 200 && o.st === 'SENT' && o.sent === today && o.eta === addDays(today, 10), 'ส่งผู้ขายแล้ว เก็บวันส่ง', o);
+    const myWork = async () => (await get('crm/my-work?user=' + encodeURIComponent(USER))).body.due || [];
+    let eta = (await myWork()).find(x => x.kind === 'ETA' && x.title === qn);
+    const dmy = addDays(today, 10).split('-').reverse().join('/');
+    ok(eta && eta.when === addDays(today, 10) && eta.why.includes('กำหนดเข้า ' + dmy) && eta.why.includes(A), 'Sale เห็นกำหนดของเข้าจากใบสั่งซื้อผู้ขาย', eta);
 
     console.log('รับของ');
     r = await post('product/receive-po', { no: A, lines: [{ line: 1, qty: 4 }] }, 'ACCOUNT');
@@ -131,6 +135,8 @@ const addDays = (s, n) => iso(new Date(new Date(s + 'T00:00:00').getTime() + n *
     ok(rcpt.D === today && rcpt.Due === addDays(today, 45) && rcpt.SupInvoiceNo === 'INV-A1' && rcpt.Lines === 1, 'ครบกำหนดจ่าย = วันรับ + เครดิต 45 วัน', rcpt);
     const w = (await get('crm/my-work?user=' + encodeURIComponent(USER))).body.due.find(x => x.kind === 'STOCK' && x.title === qn);
     ok(!!w, 'ของเข้าพอส่ง Sale เห็นในงานของฉัน', w);
+    eta = (await myWork()).find(x => x.kind === 'ETA' && x.title === qn);
+    ok(!eta, 'ของเข้าพอแล้ว ไม่แสดงรอของเข้า', eta);
     dm = (await get('procurement/demand', 'GM')).body.rows.find(x => x.sku === SKU);
     ok(dm && dm.ready, 'ลูกค้าที่รอ พร้อมส่งแล้ว', dm);
     r = await post('product/receive-po', { no: A, doc: 'D-A2', date: today, lines: [{ line: 1, qty: 6, cost: 6300 }] }, 'STAFF');

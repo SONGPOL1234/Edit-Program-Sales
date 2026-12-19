@@ -173,9 +173,10 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 - วาง TLS ไว้หน้า server ตามตัวอย่างใน `deploy/Caddyfile` หรือ `deploy/web.config` แล้วตั้ง `TRUST_PROXY=1` อย่าเปิด `HOST=0.0.0.0` ให้เครื่องอื่นเข้าตรงที่พอร์ตของ Node
 - ให้โปรเซสขึ้นเองหลังรีบูต: `tools/install-service.ps1` (NSSM, pm2 หรือ Task Scheduler) log อยู่ที่ `logs/server.log`
 - สำรองฐานและโฟลเดอร์ไฟล์แนบคู่กัน: `tools/backup-sales.ps1 -Register` งาน SQL Agent `Sales - Nightly Backup` สำรองเฉพาะฐาน
+- ทดสอบกู้คืนทุกสัปดาห์: `tools/restore-test.ps1 -Database CalLAB -Register` (อาทิตย์ 03:00) ตรวจไฟล์ .bak ล่าสุด กู้เป็น `CalLAB_RestoreTest` แล้ว DBCC CHECKDB เทียบจำนวนแถวตารางหลัก เตือนถ้าไฟล์เก่ากว่า 48 ชั่วโมง แล้วลบฐานทดสอบ ผลอยู่ที่ `logs/restore-test_*.txt` ไม่ผ่าน = exit 1
 - ข้อผิดพลาด 500 ส่งข้อความกลางพร้อมรหัสอ้างอิง รายละเอียด SQL อยู่ใน `logs/server.log`
 - บันทึกการกระทำอยู่ที่ `/admin/audit.html` (ผู้จัดการ) หลังรัน `Audit_Log.sql`
-- แจ้งเตือนในระบบขึ้นที่หน้าแรก เมื่องาน `Sales - Notify` รันแล้ว การส่งอีเมลใช้ `SMTP_HOST` หรือ `NOTIFY_WEBHOOK` การส่ง LINE ใช้ `LINE_TOKEN` กับ `LINE_TO`
+- แจ้งเตือนในระบบขึ้นที่หน้าแรก เมื่องาน `Sales - Notify` รันแล้ว (รวมงานซ่อมเกินเกณฑ์ `REPAIR_LATE` และยอดขายกลางเดือนตามไม่ทันเป้า `KPI_PACE` ตั้งแต่วันที่ 15) การส่งอีเมลใช้ `SMTP_HOST` หรือ `NOTIFY_WEBHOOK` การส่ง LINE ใช้ `LINE_TOKEN` กับ `LINE_TO`
 - เรื่องรออนุมัติ (ใบเสนอราคา ใบสั่งซื้อ รายจ่าย ตัดหนี้ ส่วนลดอบรม) ส่งทุก 15 นาที 07:00-20:00 ด้วยงาน `Sales - Notify Approvals` (`node tools/notify-send.js --urgent`) ตั้ง `APP_URL` (เช่น `https://sales.บริษัท.co.th`) ข้อความจึงมีลิงก์ไปที่เอกสารนั้น กดแล้วต้องเข้าระบบก่อน แล้วหน้าเปิดเอกสารให้ (ไม่มีลิงก์ที่อนุมัติได้โดยไม่เข้าระบบ)
 - สรุปรายสัปดาห์อยู่ที่แท็บ "สรุปรายสัปดาห์" ของ `/ops/#week` (ที่อยู่เดิม `/ops/weekly.html` พาไปที่แท็บนี้) ส่งเช้าวันจันทร์ด้วยงาน `Sales - Weekly Report`
 - ที่อยู่เดิม `/api/sales`, `/api/sales-quotation`, `/sales-quotation/`, `/ops/dashboard.html`, `/ops/events.html`, `/kpi/` (งานรอ PO), `/kpi/quality.html`, `/product/purchase.html`, `/product/po-print.html` เส้นทางอ่านใน `modules/crm/paths.js` และเส้นทาง legacy ของซ่อมกับจัดซื้อจะเลิกใช้วันที่ 30 มิถุนายน 2027 เส้นทางที่ไม่มีหน้าจอเรียกไม่ทำหน้าใหม่ หน้า crm ที่ใช้งานอยู่ยังเรียก `/api/crm/overview`, `/my-work`, `/customers`, `/customer`, `/board`, `/kpi` เหมือนเดิม

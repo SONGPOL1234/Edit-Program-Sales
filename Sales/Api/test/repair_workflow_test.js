@@ -135,6 +135,15 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     ok(j.late && j.stageDays === 30 && j.stageLimit > 0 && j.returnLate, 'ซ่อมเสร็จค้าง 30 วัน เกินเกณฑ์ และเลยวันนัดส่งคืน', j);
     r = await get('crm/my-work?user=' + encodeURIComponent(USER));
     ok((r.body.due || []).some(x => x.kind === 'REPAIR' && x.title === A), 'งานของฉัน : ซ่อมเสร็จแล้วยังไม่ส่งคืน', (r.body.due || []).filter(x => x.kind === 'REPAIR'));
+    /* แจ้งเตือนเกิน SLA (Notify.sql) : เจ้าหน้าที่และผู้จัดการขายได้ เพราะเลยวันสัญญาคืน */
+    if ((await p.request().query("SELECT ok = CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_Sys_RefreshNotify')) LIKE '%REPAIR_LATE%' THEN 1 ELSE 0 END")).recordset[0].ok) {
+      await p.request().execute('dbo.sp_Sys_RefreshNotify');
+      const nr = (await p.request().input('No', sql.NVarChar(80), A).query(`
+        SELECT r.RoleCode, n = COUNT(*) FROM dbo.Sys_Notify n JOIN dbo.Sys_UserRole r ON r.LoginName = n.LoginName AND r.IsActive = 1
+        WHERE n.Kind = 'REPAIR_LATE' AND n.DocRef = @No GROUP BY r.RoleCode`)).recordset;
+      const has = code => nr.some(x => x.RoleCode === code && x.n > 0);
+      ok(has('STAFF') && has('SALES_MGR'), 'แจ้งเตือนงานซ่อมเลยวันสัญญาคืน : เจ้าหน้าที่ ผู้จัดการขาย', nr);
+    }
     r = await stage({ stage: 'BACK' });
     j = await job(A);
     ok(r.status === 200 && j.back === today && !j.open && j.tat === 0 && !j.late, 'ส่งคืน : ปิดงาน มีวันส่งคืนและเวลาซ่อม', j);
@@ -142,6 +151,8 @@ const SN = 'TSN-' + Date.now().toString(36).toUpperCase();
     ok(r.status === 400 && /Invoice/.test(r.body.error || ''), 'ยังไม่มี Invoice วางบิลไม่ได้', r.body);
     r = await get('repair/report', 'GM');
     ok(r.status === 200 && r.body.months.some(m => m.month === today.slice(0, 7) && m.n >= 1) && r.body.techs.some(t => t.tech === 'ช่างทดสอบ' && t.done >= 1), 'รายงานเวลาซ่อมรายเดือนและรายช่าง', r.body.techs);
+    const fm = (r.body.models || []).find(x => x.model === 'Fluke 87V');
+    ok(fm && fm.n >= 1 && fm.symptom, 'รายงานรุ่นที่เข้าซ่อมบ่อย มีอาการล่าสุด', fm);
 
     console.log('ซ่อมซ้ำในประกัน');
     r = await post('repair/stage', { no: B, stage: 'RECV', tech: 'ช่างทดสอบ', serial: SN, sender: 'ผู้ส่งทดสอบ', symptom: 'เสียซ้ำ' }, 'STAFF');

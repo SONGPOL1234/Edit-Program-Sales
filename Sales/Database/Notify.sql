@@ -227,6 +227,63 @@ BEGIN
                OR EXISTS (SELECT 1 FROM dbo.Rt_ContractUnit x JOIN dbo.Rt_Contract c ON c.ContractId = x.ContractId
                           WHERE x.UnitId = t.UnitId AND c.Status = ''BOOKED'' AND c.EndDate > t.CalDue));';
 
+    /* งานซ่อมเกินเกณฑ์ (SLA ใน Qt_RepairSetting) : ค้างในขั้นนานเกินเกณฑ์ หรือเลยวันที่สัญญาคืนลูกค้า
+       ขั้นในห้องซ่อม (รับ ตรวจ ซ่อม รออะไหล่) แจ้งช่างและเจ้าหน้าที่  ขั้นที่รอลูกค้า (เสนอราคา เสร็จ ส่งคืน) แจ้ง Sale ผู้ดูแลและเจ้าหน้าที่
+       เลยวันสัญญาคืนแจ้งผู้จัดการขายด้วย  ใช้ dynamic SQL : ReturnLate มีตั้งแต่ Repair_Counter.sql */
+    IF COL_LENGTH('dbo.v_Qt_RepairJob', 'ReturnLate') IS NOT NULL
+        EXEC sys.sp_executesql N'
+        INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+        SELECT DISTINCT u.LoginName, ''REPAIR_LATE'',
+               CASE WHEN j.ReturnLate = 1 THEN N''งานซ่อมเลยวันสัญญาคืน '' ELSE N''งานซ่อมค้างเกินเกณฑ์ '' END + j.QNNo,
+               ISNULL(j.CustomerName, j.CustomerID) + N'' · '' + ISNULL(j.Model, N'''')
+                 + N'' · ขั้น '' + CASE j.Stage WHEN ''RECV'' THEN N''รับเครื่อง'' WHEN ''CHECK'' THEN N''ตรวจอาการ'' WHEN ''QUOTE'' THEN N''รออนุมัติราคา''
+                                    WHEN ''FIX'' THEN N''ซ่อม'' WHEN ''PART'' THEN N''รออะไหล่'' WHEN ''DONE'' THEN N''ซ่อมเสร็จ'' WHEN ''BACK'' THEN N''ส่งคืนแล้วรอวางบิล'' ELSE j.Stage END
+                 + CASE WHEN j.IsLate = 1 THEN N'' '' + CONVERT(NVARCHAR(10), j.StageDays) + N'' วัน (เกณฑ์ '' + CONVERT(NVARCHAR(10), j.StageLimit) + N'')'' ELSE N'''' END
+                 + CASE WHEN j.ReturnLate = 1 THEN N'' · สัญญาคืน '' + CONVERT(NVARCHAR(10), j.ReturnDue, 103) ELSE N'''' END,
+               N''/quotation/#qn='' + j.QNNo,
+               j.QNNo,
+               j.ReturnDue
+        FROM dbo.v_Qt_RepairJob j
+        JOIN dbo.Sys_User u ON u.IsActive = 1
+        WHERE j.IsOpen = 1 AND (j.IsLate = 1 OR j.ReturnLate = 1)
+          AND (EXISTS (SELECT 1 FROM dbo.Sys_UserRole r WHERE r.LoginName = u.LoginName AND r.IsActive = 1
+                         AND (r.RoleCode = ''STAFF''
+                              OR (r.RoleCode = ''TECH'' AND j.Stage IN (''RECV'', ''CHECK'', ''FIX'', ''PART''))
+                              OR (r.RoleCode = ''SALES_MGR'' AND j.ReturnLate = 1)))
+               OR (j.Stage IN (''QUOTE'', ''DONE'', ''BACK'') OR j.ReturnLate = 1)
+                  AND REPLACE(REPLACE(LOWER(u.SaleName), N'' '', N''''), N''.'', N'''') = REPLACE(REPLACE(LOWER(j.ControlBy), N'' '', N''''), N''.'', N''''));';
+
+    /* ยอดขายกลางเดือนตามไม่ทันเป้า : ตั้งแต่วันที่ 15 ยอด PO ที่ได้เดือนนี้ (Control By) ต่ำกว่า 70% ของเป้าตามสัดส่วนวันที่ผ่านไป
+       แจ้ง Sale คนนั้นและผู้จัดการขาย  เป้ามาจาก Kpi_SalesTarget (รวมทุกธุรกิจของเดือน)  DocRef = ปีเดือน:ชื่อ Sale */
+    IF OBJECT_ID('dbo.Kpi_SalesTarget') IS NOT NULL AND DAY(GETDATE()) >= 15
+        EXEC sys.sp_executesql N'
+        DECLARE @d0 DATE = DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1);
+        DECLARE @pace DECIMAL(9,4) = CAST(DAY(GETDATE()) AS DECIMAL(9,4)) / DAY(EOMONTH(GETDATE()));
+        WITH t AS (
+            SELECT SaleName, SK = REPLACE(REPLACE(LOWER(SaleName), N'' '', N''''), N''.'', N''''), Target = SUM(TargetAmount)
+            FROM dbo.Kpi_SalesTarget WHERE KpiYear = YEAR(@d0) AND KpiMonth = MONTH(@d0) GROUP BY SaleName HAVING SUM(TargetAmount) > 0),
+        w AS (
+            SELECT SK = REPLACE(REPLACE(LOWER(ControlBy), N'' '', N''''), N''.'', N''''), Won = SUM(ISNULL(OrderReceived, QuoPrice))
+            FROM dbo.Qt_Quotation
+            WHERE QStatus IN (''PO_RECEIVED'', ''PARTIAL_PO'', ''JOB_RECEIVED'', ''INVOICED'') AND PODate >= @d0
+            GROUP BY REPLACE(REPLACE(LOWER(ControlBy), N'' '', N''''), N''.'', N'''')),
+        g AS (
+            SELECT t.SaleName, t.SK, t.Target, Won = ISNULL(w.Won, 0)
+            FROM t LEFT JOIN w ON w.SK = t.SK
+            WHERE ISNULL(w.Won, 0) < t.Target * @pace * 0.7)
+        INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
+        SELECT DISTINCT u.LoginName, ''KPI_PACE'',
+               N''ยอดขายเดือนนี้ตามไม่ทันเป้า : '' + g.SaleName,
+               N''ได้ '' + FORMAT(g.Won, ''N0'') + N'' จากเป้า '' + FORMAT(g.Target, ''N0'') + N'' บาท ('' + FORMAT(g.Won * 100.0 / g.Target, ''N0'')
+                 + N''%) · ผ่านเดือนมา '' + FORMAT(@pace * 100, ''N0'') + N''%'',
+               N''/insights/'',
+               CONVERT(CHAR(6), @d0, 112) + N'':'' + LEFT(g.SaleName, 70),
+               EOMONTH(@d0)
+        FROM g
+        JOIN dbo.Sys_User u ON u.IsActive = 1
+        WHERE REPLACE(REPLACE(LOWER(u.SaleName), N'' '', N''''), N''.'', N'''') = g.SK
+           OR EXISTS (SELECT 1 FROM dbo.Sys_UserRole r WHERE r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode = ''SALES_MGR'');';
+
     DELETE n
     FROM dbo.Sys_Notify n
     WHERE n.Source = 'JOB' AND n.ReadAt IS NULL
