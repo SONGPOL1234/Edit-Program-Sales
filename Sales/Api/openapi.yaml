@@ -1797,6 +1797,70 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
+  /api/portal/repairs:
+    get:
+      tags: [crm]
+      security: []
+      summary: "ใบซ่อมของลูกค้าที่รอตอบราคา (ขั้น QUOTE) และที่ตอบแล้วใน 180 วัน"
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/repair-decision:
+    post:
+      tags: [crm]
+      security: []
+      summary: "ลูกค้าอนุมัติ / ไม่อนุมัติราคาซ่อม (ครั้งเดียวต่อใบ ไม่อนุมัติต้องมีเหตุผล) แจ้ง Sale ผู้จัดการ เจ้าหน้าที่ ช่าง"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, no, decision, contact]
+              properties:
+                token: { type: string }
+                no: { type: string }
+                decision: { type: string, enum: [APPROVE, DECLINE] }
+                contact: { type: string }
+                note: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/classes:
+    get:
+      tags: [crm]
+      security: []
+      summary: "รุ่นอบรมสาธารณะที่ยังรับสมัคร (rows) และใบสมัครจากพอร์ทัลของลูกค้า (mine)"
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/portal/training-register:
+    post:
+      tags: [crm]
+      security: []
+      summary: "ลูกค้าสมัครอบรม ≤ 10 คน ลงทะเบียนที่มา WEB ราคาตามรุ่น แจ้งเจ้าหน้าที่อบรม"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, classNo, names, contact]
+              properties:
+                token: { type: string }
+                classNo: { type: string }
+                names: { type: array, items: { type: object, properties: { name: { type: string }, position: { type: string }, email: { type: string } } } }
+                contact: { type: string }
+                phone: { type: string }
+                email: { type: string }
+                note: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
   /api/portal/booking:
     post:
       tags: [crm]

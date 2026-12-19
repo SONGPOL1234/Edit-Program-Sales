@@ -478,6 +478,93 @@ publicRouter.post('/booking', wrap(async (req, res) => {
   res.json({ ok: true, id: r.output.BookingId });
 }));
 
+/* ลูกค้าทำเอง (Portal_SelfService.sql ขั้น 50) : ตอบราคาซ่อม และสมัครอบรมรุ่นสาธารณะ */
+const selfService = async () => (await (await pool()).request()
+  .query("SELECT ok = CASE WHEN OBJECT_ID('dbo.sp_Cust_PortalRepairDecide') IS NULL THEN 0 ELSE 1 END")).recordset[0].ok === 1;
+
+/* ใบซ่อมที่รอลูกค้าตอบราคา + ใบที่ตอบแล้วใน 180 วัน */
+publicRouter.get('/repairs', wrap(async (req, res) => {
+  const cid = await cidOfLink(await loadLink(str(req.query.token, 32)));
+  if (!(await selfService())) return res.json({ rows: [] });
+  const r = await (await pool()).request().input('C', sql.NVarChar(20), cid).query(`
+    SELECT TOP (30) j.QNNo, j.Subject, j.QuoPrice, j.Model, j.SerialNo, j.CalID, j.Symptom, j.FoundNote, j.Stage,
+           Inq = CONVERT(CHAR(10), j.InquiryDate, 23), x.Decision, x.ContactName, x.Note,
+           Decided = CONVERT(CHAR(16), x.CreatedAt, 120)
+    FROM dbo.v_Qt_RepairJob j
+    LEFT JOIN dbo.Cust_PortalRepairDecision x ON x.QNNo = j.QNNo
+    WHERE j.CustomerID = @C AND j.QStatus NOT IN ('LOST', 'CANCELLED')
+      AND ((j.Stage = 'QUOTE' AND x.DecisionId IS NULL) OR x.CreatedAt >= DATEADD(DAY, -180, SYSDATETIME()))
+    ORDER BY CASE WHEN x.DecisionId IS NULL THEN 0 ELSE 1 END, j.InquiryDate DESC`);
+  res.json({ rows: r.recordset.map(x => ({
+    no: t(x.QNNo), subject: t(x.Subject), amount: money(x.QuoPrice), model: t(x.Model), sn: t(x.SerialNo), calid: t(x.CalID),
+    symptom: t(x.Symptom), found: t(x.FoundNote), date: d(x.Inq), wait: !x.Decision && t(x.Stage) === 'QUOTE',
+    decision: t(x.Decision), by: t(x.ContactName), note: t(x.Note), decided: t(x.Decided),
+  })) });
+}));
+
+publicRouter.post('/repair-decision', wrap(async (req, res) => {
+  const b = req.body || {};
+  const link = await loadLink(str(b.token, 32));
+  const cid = await cidOfLink(link);
+  const decision = String(b.decision || '').toUpperCase();
+  await (await pool()).request()
+    .input('QNNo', sql.NVarChar(30), str(b.no, 30)).input('CustomerID', sql.NVarChar(20), cid)
+    .input('Decision', sql.VarChar(8), decision).input('ContactName', sql.NVarChar(100), str(b.contact, 100))
+    .input('Note', sql.NVarChar(500), str(b.note, 500)).input('LinkId', sql.BigInt, link.LinkId).input('Token', sql.Char(32), link.Token)
+    .execute('dbo.sp_Cust_PortalRepairDecide');
+  try {
+    const { logEvent } = require('./workflow');
+    await logEvent(decision === 'APPROVE' ? 'CUSTOMER_ACCEPT' : 'CUSTOMER_DECLINE', str(b.no, 30), { repair: true, note: str(b.note, 500) }, 'PORTAL');
+  } catch (_) { /* ข้ามถ้ายังไม่มี workflow */ }
+  res.json({ ok: true });
+}));
+
+/* รุ่นอบรมสาธารณะที่สมัครได้ + ใบสมัครจากพอร์ทัลของลูกค้านี้ */
+publicRouter.get('/classes', wrap(async (req, res) => {
+  const cid = await cidOfLink(await loadLink(str(req.query.token, 32)));
+  if (!(await selfService())) return res.json({ rows: [], mine: [] });
+  const r = await (await pool()).request().input('C', sql.NVarChar(20), cid).query(`
+    SELECT ClassNo, CourseCode, CourseName, Start = CONVERT(CHAR(10), StartDate, 23), Finish = CONVERT(CHAR(10), EndDate, 23),
+           Venue, SeatsLeft, Price, Days
+    FROM dbo.v_Cust_PortalClass ORDER BY StartDate, CourseName;
+    SELECT TOP (20) p.RegId, p.ClassNo, c.CourseName, Start = CONVERT(CHAR(10), c.StartDate, 23), g.Amount, g.PayStatus,
+           Pax = (SELECT COUNT(*) FROM dbo.Tr_Attendee a WHERE a.RegId = p.RegId AND a.Status = 'A'),
+           Names = (SELECT STRING_AGG(CONVERT(NVARCHAR(MAX), a.FullName), N', ') FROM dbo.Tr_Attendee a WHERE a.RegId = p.RegId AND a.Status = 'A'),
+           ClassStatus = c.Status, Sent = CONVERT(CHAR(10), p.CreatedAt, 23)
+    FROM dbo.Cust_PortalTrainReg p
+    JOIN dbo.Tr_Registration g ON g.RegId = p.RegId
+    JOIN dbo.v_Tr_ClassSummary c ON c.ClassNo = p.ClassNo
+    WHERE p.CustomerID = @C ORDER BY p.RegId DESC;`);
+  res.json({
+    rows: r.recordsets[0].map(x => ({
+      no: t(x.ClassNo), code: t(x.CourseCode), course: t(x.CourseName), start: d(x.Start), end: d(x.Finish),
+      venue: t(x.Venue), left: x.SeatsLeft, price: money(x.Price), days: x.Days,
+    })),
+    mine: r.recordsets[1].map(x => ({
+      id: x.RegId, no: t(x.ClassNo), course: t(x.CourseName), start: d(x.Start), amount: money(x.Amount), pay: t(x.PayStatus),
+      pax: x.Pax, names: t(x.Names), classStatus: t(x.ClassStatus), sent: d(x.Sent),
+    })),
+  });
+}));
+
+publicRouter.post('/training-register', wrap(async (req, res) => {
+  const b = req.body || {};
+  const link = await loadLink(str(b.token, 32));
+  const cid = await cidOfLink(link);
+  const names = (Array.isArray(b.names) ? b.names : []).slice(0, 11).map(x => ({
+    name: str(x && x.name, 150), position: str(x && x.position, 100), email: str(x && x.email, 150),
+  })).filter(x => x.name);
+  const r = await (await pool()).request()
+    .input('ClassNo', sql.VarChar(20), str(b.classNo, 20)).input('CustomerID', sql.NVarChar(20), cid)
+    .input('Names', sql.NVarChar(sql.MAX), JSON.stringify(names))
+    .input('ContactName', sql.NVarChar(100), str(b.contact, 100)).input('Phone', sql.NVarChar(50), str(b.phone, 50))
+    .input('Email', sql.NVarChar(150), str(b.email, 150)).input('Note', sql.NVarChar(500), str(b.note, 500))
+    .input('LinkId', sql.BigInt, link.LinkId)
+    .output('RegId', sql.Int)
+    .execute('dbo.sp_Cust_PortalTrainRegister');
+  res.json({ ok: true, id: r.output.RegId });
+}));
+
 /* OTP อีเมล → ได้ HUB token (พอร์ทัลหลายใบโดยไม่ login เต็มรูปแบบ) */
 publicRouter.post('/otp-request', wrap(async (req, res) => {
   const email = str((req.body || {}).email, 200);

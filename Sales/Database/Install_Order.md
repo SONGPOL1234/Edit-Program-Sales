@@ -55,6 +55,7 @@
 | 47 | `Database/Portal_Booking.sql` | ลูกค้าขอนัดรอบสอบเทียบจากพอร์ทัล `Cust_PortalBooking` + รายการเครื่อง แจ้ง Sale / ผู้จัดการทันที เจ้าหน้าที่ยืนยัน / ปิด / ยกเลิก ที่ Recall > ลูกค้าขอนัด | 1 |
 | 48 | `Database/Assistant_Log.sql` | บันทึกการใช้ผู้ช่วยร่างอีเมล `Sys_AssistantLog` (ไม่เก็บเนื้อความ) ดูที่ ผู้ดูแลระบบ > ผู้ช่วย LLM | 1 |
 | 49 | `Database/Rental.sql` | เช่าเครื่องมือ : ทะเบียนเครื่องให้เช่า `Rt_Unit` สัญญา `Rt_Contract` จอง → ส่งเครื่อง → รับคืน (สภาพ ค่าเสียหาย ค่าปรับคืนช้า) ต่อสัญญา ยกเลิก | 1 |
+| 50 | `Database/Portal_SelfService.sql` | ลูกค้าทำเองในพอร์ทัล : ตอบราคาซ่อม (อนุมัติ / ไม่อนุมัติ) `Cust_PortalRepairDecision` และสมัครอบรมรุ่นสาธารณะ `Cust_PortalTrainReg` แจ้ง Sale และเจ้าหน้าที่ทันที | 1 |
 | ท้าย | `Database/Grant_App.sql` | (ไม่มีเลขขั้น ตัวติดตั้งรันหลังทุกขั้นก่อน Verify เสมอ) บทบาท `SalesApp` สิทธิ์ขั้นต่ำของบัญชี API : อ่านและเรียก proc ทั้ง dbo · เขียนเฉพาะตารางของระบบนี้ (Qt_ Kpi_ Ac_ Cus_ Cust_ Pd_ Tr_ Rc_ Sys_ Crm_ St_ CL_) ไม่เขียนตาราง CalLAB เดิม ไม่มี DDL · ครั้งแรกเพิ่มบัญชี API ด้วย `ALTER ROLE SalesApp ADD MEMBER ...` (ดูหัวไฟล์) | ทุกขั้น |
 
 **วิธีติดตั้งที่รองรับ** : `Database/Install-Sales.ps1` รันไฟล์ตามลำดับนี้ทุกครั้ง บันทึกลง `Sys_SchemaVersion` แล้วจบด้วย `Verify_Schema.sql`

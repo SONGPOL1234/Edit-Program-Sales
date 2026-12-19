@@ -8,7 +8,7 @@ test('พอร์ทัลลูกค้า: สร้างลิงก์จ
   await page.click('#bLogin');
   await page.waitForURL(url => !url.pathname.startsWith('/login.html'));
 
-  const list = await page.request.get('/api/quotation/list');
+  const list = await page.request.get('/api/quotation/data?year=' + (new Date().getFullYear() % 100));
   expect(list.ok()).toBeTruthy();
   const body = await list.json();
   const rows = body.q || body.rows || [];
@@ -35,4 +35,13 @@ test('พอร์ทัลลูกค้า: สร้างลิงก์จ
 
   await page.goto('/portal/home.html?token=' + encodeURIComponent(link.token));
   await expect(page.locator('#hub')).toBeVisible({ timeout: 15000 });
+  /* สมัครอบรม : ถ้ามีรุ่นเปิดรับ กดสมัครแล้วฟอร์มเปิด (ไม่ส่งจริง) */
+  await expect(page.locator('#classes')).not.toContainText('กำลังโหลด');
+  const apply = page.locator('#classes button[data-cls]').first();
+  if (await apply.count()) {
+    await apply.click();
+    await expect(page.locator('#trForm')).toBeVisible();
+    await page.click('#trCancel');
+    await expect(page.locator('#trForm')).toBeHidden();
+  }
 });

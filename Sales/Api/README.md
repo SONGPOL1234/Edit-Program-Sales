@@ -166,6 +166,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
   - Phase 2 : [ติดตามงาน 360°](modules/crm/public/track/) ที่ `/track/` · ค้นหาทั้งระบบด้วย Ctrl+K · งานของฉันเรียงตามความเร่งด่วน · เปรียบเทียบ Revision และนำเข้า CSV
   - Phase 3 : จองสต็อกจาก PO · ศูนย์เอกสาร `/docs/` · กำไรประมาณการเทียบจริง `/finance/profit.html` · workflow เมื่อเปลี่ยนสถานะใบ
   - Phase 4 : พอร์ทัลลูกค้าแบบ magic-link `/portal/` · อนุมัติใบออนไลน์ · แนบ PO · ติดตามงานด้วย QR · แบบประเมิน CSAT
+  - ศูนย์ลูกค้า `/portal/home.html` : ขอนัดรอบสอบเทียบ (ขั้น 47) · ตอบราคาใบซ่อมที่รอลูกค้าอนุมัติ และสมัครอบรมรุ่นสาธารณะเอง (ขั้น 50 [Portal_SelfService.sql](../Database/Portal_SelfService.sql)) แจ้ง Sale และเจ้าหน้าที่ทันที
   - Phase 5 : [ช่วยตัดสินใจ](modules/crm/public/insights/) ที่ `/insights/` · ผู้ช่วยขายจากกฎ · พยากรณ์ขาย · สุขภาพลูกค้า · Predictive Recall
   - หลัง Phase 5 : พอร์ทัลพิมพ์/PDF · ใบรับรอง · ประวัติสอบเทียบ · HUB หลายใบ · OTP อีเมลลูกค้า · ส่งลิงก์พอร์ทัลอัตโนมัติ · Insights ปุ่มทำต่อและร่างอีเมล · พยากรณ์เทียบเป้า · กำไรสรุปตามลูกค้า/ประเภท/Sale · `/m/` ออกพบลูกค้า
 - ร่างอีเมลผู้ช่วยขายใช้กฎในระบบเป็นค่าเริ่มต้น ถ้าตั้ง `ASSISTANT_LLM_URL` (และ optional `ASSISTANT_LLM_KEY`) จะลองปรับข้อความผ่าน LLM แล้วค่อย fallback เป็นกฎ รอได้ `ASSISTANT_LLM_TIMEOUT_MS` (ค่าเริ่ม 8000) ทุกครั้งที่ร่างถูกบันทึกใน `Sys_AssistantLog` (ไม่เก็บเนื้อความ) ดูสถานะและการใช้ที่ `/admin/assistant.html` · ข้อความที่ส่งออกมีชื่อลูกค้า / ผู้ติดต่อ / เลขใบ ตกลงเรื่องข้อมูลกับผู้ให้บริการก่อนเปิด
@@ -317,7 +318,7 @@ $env:DB_SERVER = 'SQLSRV01'; $env:DB_NAME = 'CalLAB'; npm start
 
 ```powershell
 npm start                  # หน้าต่างหนึ่ง
-npm test                   # อีกหน้าต่าง : ตรวจธีมหน้าจอ แล้วทดสอบ API ทั้ง 53 สคริปต์ (BASE_URL=... ชี้เซิร์ฟเวอร์อื่นได้)
+npm test                   # อีกหน้าต่าง : ตรวจธีมหน้าจอ แล้วทดสอบ API ทั้ง 54 สคริปต์ (BASE_URL=... ชี้เซิร์ฟเวอร์อื่นได้)
 npm run lint:ui            # ตรวจว่าทุกหน้าใช้ธีมกลาง ไม่มีรหัสสีเขียนเอง (ไม่ต้องเปิดเซิร์ฟเวอร์)
 npm run test:nav           # แถบนำทางกลาง : ตารางโมดูลตรงกับโฟลเดอร์ ลิงก์ระหว่างหน้าเปิดได้ทุกลิงก์ ที่อยู่เดิมของหน้าที่ย้าย (อ่านอย่างเดียว)
 npm run test:recall        # เฉพาะ Recall
@@ -332,6 +333,7 @@ npm run test:upgrade       # อัปเกรดหลัง Phase 5 : portal 
 npm run test:legacy        # มุมมองโปรแกรมเดิม : ค่าคอมผู้ติดต่อ ใบเสนอราคาอบรม
 npm run test:booking       # ลูกค้าขอนัดสอบเทียบจากพอร์ทัล แล้วคืนสถานะ Recall เดิม
 npm run test:rental        # เช่าเครื่องมือ : จอง ส่ง รับคืน ค่าปรับคืนช้า ขอบเขต Sale แจ้งเตือน แล้วลบข้อมูลทดสอบ
+npm run test:portal-self   # พอร์ทัล : ลูกค้าตอบราคาซ่อม และสมัครอบรมเอง แล้วคืนค่าเดิม
 npm run docs:check         # openapi.yaml มีทุกเส้นทางที่หน้าจอเรียก (-- --write เพิ่มรายการขั้นต่ำให้ แล้วเติม schema เอง)
 npm run test:status        # เฉพาะ Status
 npm run test:account       # เฉพาะ Account (อ่านอย่างเดียว)

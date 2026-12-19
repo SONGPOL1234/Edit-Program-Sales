@@ -33,6 +33,19 @@
     <h2 id="custTitle">ใบเสนอราคา</h2>
     <p class="note" id="hubNote"></p>
     <div id="quotes"></div>
+    <div class="sec" id="repSec" hidden>
+      <h3>ใบซ่อม : ตอบราคา <span class="note" id="repN"></span></h3>
+      <p class="note">ช่างตรวจเช็คแล้ว อนุมัติราคาเพื่อเริ่มซ่อม หรือไม่อนุมัติพร้อมเหตุผล (เราจะส่งเครื่องคืน) ตอบได้ครั้งเดียวต่อใบ</p>
+      <div id="repairs"></div>
+      <div class="form" id="repForm" hidden>
+        <div class="w4"><b id="repTitle"></b></div>
+        <div class="w2"><label for="rContact">ชื่อผู้ตอบ</label><input id="rContact" maxlength="100" autocomplete="name"></div>
+        <div class="w2"><label for="rNote">หมายเหตุ / เหตุผล</label><input id="rNote" maxlength="500"></div>
+        <div class="w4"><button type="button" class="btn primary" id="rOk">อนุมัติราคา</button> <button type="button" class="btn danger" id="rNo">ไม่อนุมัติ</button>
+          <button type="button" class="btn" id="rCancel">ยกเลิก</button> <span class="err" id="rErr"></span></div>
+      </div>
+      <p class="note" id="rMsg"></p>
+    </div>
     <div class="sec">
       <h3>ใบรับรองล่าสุด</h3>
       <div id="certs"><p class="note">กำลังโหลด…</p></div>
@@ -57,6 +70,23 @@
     <div class="sec">
       <h3>คำขอนัดของฉัน</h3>
       <div id="bookings"><p class="note">ยังไม่มีคำขอนัด</p></div>
+    </div>
+    <div class="sec">
+      <h3>สมัครอบรม</h3>
+      <p class="note">รุ่นอบรมสาธารณะที่ยังรับสมัคร ราคาต่อคน ใบแจ้งหนี้ส่งตามที่อยู่ออกบิลของบริษัท</p>
+      <div id="classes"><p class="note">กำลังโหลด…</p></div>
+      <div class="form" id="trForm" hidden>
+        <div class="w4"><b id="trTitle"></b></div>
+        <div class="w4"><label for="trNames">รายชื่อผู้เข้าอบรม (บรรทัดละคน : ชื่อ, ตำแหน่ง, อีเมล ไม่เกิน 10 คน)</label><textarea id="trNames" rows="4" placeholder="สมชาย ใจดี, ช่างเทคนิค, somchai@example.com"></textarea></div>
+        <div class="w2"><label for="trContact">ผู้ติดต่อ</label><input id="trContact" maxlength="100" autocomplete="name"></div>
+        <div class="w2"><label for="trPhone">โทร</label><input id="trPhone" maxlength="50" inputmode="tel" autocomplete="tel"></div>
+        <div class="w2"><label for="trEmail">อีเมล</label><input id="trEmail" type="email" maxlength="150" autocomplete="email"></div>
+        <div class="w2"><label for="trNote">หมายเหตุ</label><input id="trNote" maxlength="500"></div>
+        <div class="w4"><button type="button" class="btn primary" id="trSend">ส่งใบสมัคร</button> <button type="button" class="btn" id="trCancel">ยกเลิก</button> <span class="err" id="trErr"></span></div>
+      </div>
+      <p class="note" id="trMsg"></p>
+      <h3>ใบสมัครอบรมของฉัน</h3>
+      <div id="myTrain"><p class="note">ยังไม่มีใบสมัคร</p></div>
     </div>
   </section>
   <p class="note" id="boot">กำลังโหลด…</p>
@@ -148,6 +178,98 @@
   };
   { const t = new Date(Date.now() + 3 * 864e5); $("bDate").value = t.toISOString().slice(0, 10); }
 
+  /* ---- ใบซ่อม : ตอบราคา ---- */
+  const DEC = { APPROVE: ["อนุมัติแล้ว", "success"], DECLINE: ["ไม่อนุมัติ", "danger"] };
+  let repNo = null;
+  async function loadRepairs() {
+    const r = await fetch("/api/portal/repairs?token=" + encodeURIComponent(token));
+    const j = await r.json().catch(() => ({}));
+    const rows = r.ok ? j.rows || [] : [];
+    $("repSec").hidden = !rows.length;
+    $("repN").textContent = rows.filter(x => x.wait).length ? rows.filter(x => x.wait).length + " ใบรอตอบ" : "";
+    $("repairs").innerHTML = rows.map(x => `<div class="qrow">
+      <div><b>${esc(x.no)}</b> ${x.decision ? `<span class="badge t-${DEC[x.decision][1]}">${esc(DEC[x.decision][0])}</span>` : `<span class="badge t-amber">รอตอบราคา</span>`}
+        <div class="note">${esc([x.model, x.sn, x.calid].filter(Boolean).join(" · "))}${x.symptom ? " · อาการ: " + esc(x.symptom) : ""}</div>
+        ${x.found ? `<div class="note">ผลตรวจ: ${esc(x.found)}</div>` : ""}
+        ${x.decision ? `<div class="note">${esc(x.by || "")} · ${esc(x.decided || "")}${x.note ? " · " + esc(x.note) : ""}</div>` : ""}
+        <div class="amt">${fmtM(x.amount)}</div></div>
+      <div class="portal-actions" style="display:flex;gap:6px;flex-wrap:wrap">
+        <a class="btn" href="quote.html?token=${encodeURIComponent(token)}&qn=${encodeURIComponent(x.no)}">ดูใบ</a>
+        ${x.wait ? `<button type="button" class="btn primary" data-rep="${esc(x.no)}">ตอบราคา</button>` : ""}
+      </div></div>`).join("");
+  }
+  $("repairs").addEventListener("click", e => {
+    const b = e.target.closest("button[data-rep]");
+    if (!b) return;
+    repNo = b.dataset.rep;
+    $("repTitle").textContent = "ตอบราคาใบ " + repNo;
+    $("rErr").textContent = ""; $("rMsg").textContent = "";
+    $("repForm").hidden = false;
+    $("rContact").focus();
+  });
+  $("rCancel").onclick = () => { $("repForm").hidden = true; repNo = null; };
+  async function decide(decision) {
+    $("rErr").textContent = "";
+    try {
+      const r = await fetch("/api/portal/repair-decision", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, no: repNo, decision, contact: $("rContact").value.trim(), note: $("rNote").value.trim() }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("repForm").hidden = true;
+      $("rMsg").textContent = decision === "APPROVE" ? "รับทราบการอนุมัติใบ " + repNo + " แล้ว เจ้าหน้าที่จะติดต่อเริ่มซ่อม" : "รับทราบแล้ว เจ้าหน้าที่จะติดต่อเรื่องส่งเครื่องคืน";
+      $("rNote").value = "";
+      await loadRepairs();
+    } catch (e) { $("rErr").textContent = e.message; }
+  }
+  $("rOk").onclick = () => decide("APPROVE");
+  $("rNo").onclick = () => decide("DECLINE");
+
+  /* ---- สมัครอบรม ---- */
+  const PAY = { PAID: ["ชำระแล้ว", "success"], INV: ["ออกใบแจ้งหนี้แล้ว", "amber"], "": ["รอยืนยัน", "neutral"] };
+  let trNo = null, classes = [];
+  async function loadClasses() {
+    const r = await fetch("/api/portal/classes?token=" + encodeURIComponent(token));
+    const j = await r.json().catch(() => ({}));
+    classes = r.ok ? j.rows || [] : [];
+    const mine = r.ok ? j.mine || [] : [];
+    $("classes").innerHTML = classes.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>หลักสูตร</th><th>วันที่</th><th>สถานที่</th><th class="r">ราคา / คน</th><th>ที่นั่งเหลือ</th><th></th></tr></thead><tbody>
+      ${classes.map(x => `<tr><td><b>${esc(x.course)}</b> <span class="note">${esc(x.code || "")}</span></td><td>${esc(x.start)}${x.end && x.end !== x.start ? " → " + esc(x.end) : ""}</td>
+        <td>${esc(x.venue || "")}</td><td class="r">${fmtM(x.price)}</td><td>${x.left}</td>
+        <td><button type="button" class="btn sm primary" data-cls="${esc(x.no)}">สมัคร</button></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="note">ตอนนี้ยังไม่มีรุ่นที่เปิดรับสมัคร</p>`;
+    $("myTrain").innerHTML = mine.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>ส่งเมื่อ</th><th>หลักสูตร</th><th>เริ่ม</th><th>ผู้เข้าอบรม</th><th class="r">ยอด</th><th>ชำระ</th></tr></thead><tbody>
+      ${mine.map(x => `<tr><td>${esc(x.sent)}</td><td><b>${esc(x.course)}</b>${x.classStatus === "CANCEL" ? ` <span class="badge t-neutral">รุ่นยกเลิก</span>` : ""}</td><td>${esc(x.start)}</td>
+        <td>${x.pax} <span class="note">${esc(x.names || "")}</span></td><td class="r">${fmtM(x.amount)}</td>
+        <td><span class="badge t-${(PAY[x.pay] || [])[1] || "neutral"}">${esc((PAY[x.pay] || [x.pay || "-"])[0])}</span></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="note">ยังไม่มีใบสมัคร</p>`;
+  }
+  $("classes").addEventListener("click", e => {
+    const b = e.target.closest("button[data-cls]");
+    if (!b) return;
+    trNo = b.dataset.cls;
+    const c = classes.find(x => x.no === trNo) || {};
+    $("trTitle").textContent = `${c.course || trNo} · ${c.start || ""} · ${fmtM(c.price)} บาท / คน`;
+    $("trErr").textContent = ""; $("trMsg").textContent = "";
+    $("trForm").hidden = false;
+    $("trNames").focus();
+  });
+  $("trCancel").onclick = () => { $("trForm").hidden = true; trNo = null; };
+  $("trSend").onclick = async () => {
+    $("trErr").textContent = "";
+    const names = $("trNames").value.split(/\r?\n/).map(l => l.split(",").map(x => x.trim())).filter(a => a[0])
+      .map(a => ({ name: a[0], position: a[1] || "", email: a[2] || "" }));
+    try {
+      const r = await fetch("/api/portal/training-register", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, classNo: trNo, names, contact: $("trContact").value.trim(), phone: $("trPhone").value.trim(),
+          email: $("trEmail").value.trim(), note: $("trNote").value.trim() }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $("trForm").hidden = true; $("trNames").value = ""; $("trNote").value = "";
+      $("trMsg").textContent = "ส่งใบสมัครแล้ว (" + names.length + " คน) เจ้าหน้าที่อบรมจะยืนยันและส่งใบแจ้งหนี้";
+      await loadClasses();
+    } catch (e) { $("trErr").textContent = e.message; }
+  };
+
   async function openWithToken(t) {
     token = t;
     sessionStorage.setItem("portalHubToken", t);
@@ -155,7 +277,7 @@
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     paintHub(d);
-    await loadCertsHistory();
+    await Promise.all([loadCertsHistory(), loadRepairs().catch(() => {}), loadClasses().catch(() => {})]);
   }
 
   $("bOtp").onclick = async () => {
