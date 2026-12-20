@@ -192,41 +192,6 @@ BEGIN
         JOIN dbo.Sys_UserRole r ON r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode = ''ACCOUNT''
         WHERE b.Due = 1 AND b.StorageBilledInv IS NULL;';
 
-    /* เช่าเครื่องมือ (ขั้น 49) : ใกล้วันคืน 3 วัน / เลยวันคืน แจ้ง Sale ของลูกค้าและเจ้าหน้าที่ · เลยวันคืนแจ้งผู้จัดการขายด้วย
-       ใบรับรองเครื่องให้เช่าจะหมดใน 30 วัน (หรือหมดก่อนวันคืนของการจองที่มีอยู่) แจ้งเจ้าหน้าที่ */
-    IF OBJECT_ID('dbo.v_Rt_Contract', 'V') IS NOT NULL
-        EXEC sys.sp_executesql N'
-        INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
-        SELECT DISTINCT u.LoginName, CASE WHEN c.DaysToEnd < 0 THEN ''RENT_LATE'' ELSE ''RENT_DUE'' END,
-               CASE WHEN c.DaysToEnd < 0 THEN N''เลยวันคืนเครื่องเช่า '' ELSE N''ใกล้วันคืนเครื่องเช่า '' END + c.ContractNo,
-               ISNULL(c.CustomerName, c.CustomerID) + N'' · '' + ISNULL(c.UnitCodes, N'''')
-                 + CASE WHEN c.DaysToEnd < 0 THEN N'' · เกิน '' + CONVERT(NVARCHAR(10), -c.DaysToEnd) + N'' วัน'' ELSE N'''' END,
-               N''/rental/?no='' + c.ContractNo,
-               c.ContractNo,
-               c.EndDate
-        FROM dbo.v_Rt_Contract c
-        JOIN dbo.Sys_User u ON u.IsActive = 1
-        WHERE c.Status = ''OUT'' AND c.DaysToEnd <= 3
-          AND (EXISTS (SELECT 1 FROM dbo.Sys_UserRole r WHERE r.LoginName = u.LoginName AND r.IsActive = 1
-                         AND (r.RoleCode = ''STAFF'' OR (c.DaysToEnd < 0 AND r.RoleCode = ''SALES_MGR'')))
-               OR REPLACE(REPLACE(LOWER(u.SaleName), N'' '', N''''), N''.'', N'''') = REPLACE(REPLACE(LOWER(c.SaleName), N'' '', N''''), N''.'', N''''));
-
-        INSERT #n (LoginName, Kind, Title, Body, Href, DocRef, DueDate)
-        SELECT DISTINCT u.LoginName, ''RENT_CAL'',
-               N''สอบเทียบเครื่องให้เช่า '' + t.UnitCode,
-               t.Description + N'' · ครบ '' + ISNULL(CONVERT(CHAR(10), t.CalDue, 23), N''-'')
-                 + CASE WHEN t.NextBooking IS NOT NULL THEN N'' · จองถัดไป '' + CONVERT(CHAR(10), t.NextBooking, 23) ELSE N'''' END,
-               N''/rental/units.html'',
-               t.UnitCode,
-               t.CalDue
-        FROM dbo.v_Rt_Unit t
-        JOIN dbo.Sys_UserRole r ON r.IsActive = 1 AND r.RoleCode = ''STAFF''
-        JOIN dbo.Sys_User u ON u.LoginName = r.LoginName AND u.IsActive = 1
-        WHERE t.Status IN (''AVAILABLE'', ''OUT'')
-          AND (t.CalDue IS NULL OR t.CalDays <= 30
-               OR EXISTS (SELECT 1 FROM dbo.Rt_ContractUnit x JOIN dbo.Rt_Contract c ON c.ContractId = x.ContractId
-                          WHERE x.UnitId = t.UnitId AND c.Status = ''BOOKED'' AND c.EndDate > t.CalDue));';
-
     /* งานซ่อมเกินเกณฑ์ (SLA ใน Qt_RepairSetting) : ค้างในขั้นนานเกินเกณฑ์ หรือเลยวันที่สัญญาคืนลูกค้า
        ขั้นในห้องซ่อม (รับ ตรวจ ซ่อม รออะไหล่) แจ้งช่างและเจ้าหน้าที่  ขั้นที่รอลูกค้า (เสนอราคา เสร็จ ส่งคืน) แจ้ง Sale ผู้ดูแลและเจ้าหน้าที่
        เลยวันสัญญาคืนแจ้งผู้จัดการขายด้วย  ใช้ dynamic SQL : ReturnLate มีตั้งแต่ Repair_Counter.sql */

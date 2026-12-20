@@ -15,7 +15,6 @@
     { id: "repair", hub: "/repair/menu.html", dirs: ["repair"] },
     { id: "procurement", hub: "/procurement/menu.html", dirs: ["procurement"] },
     { id: "product", hub: "/product/menu.html", dirs: ["product"] },
-    { id: "rental", hub: "/rental/menu.html", dirs: ["rental"] },
     { id: "kpi", hub: "/kpi/menu.html", roles: MGR, dirs: ["kpi"] },
     { id: "ops", hub: "/ops/", roles: MGR, dirs: ["ops"] },
   ];

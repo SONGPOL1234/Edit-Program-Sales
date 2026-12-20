@@ -18,7 +18,7 @@ test('หน้าเมนูของโมดูลเห็นทุกโ�
   await signIn(page);
   await page.goto('/finance/menu.html');
   await expect(page.locator('header .who')).toBeVisible();
-  expect(await navText(page)).toBe('เมนู · sales · crm · account · training · repair · procurement · product · rental · kpi · ops');
+  expect(await navText(page)).toBe('เมนู · sales · crm · account · training · repair · procurement · product · kpi · ops');
   await expect(page.locator('header .nav b[aria-current="page"]')).toHaveText('account');
   await expect(page.locator('main h2')).toHaveText(['ภาพรวมและรายงาน', 'ลูกหนี้และรับเงิน', 'เจ้าหนี้และค่าใช้จ่าย', 'ภาษีและธนาคาร', 'เอกสารขาย', 'เอกสารจ่าย']);
   await page.screenshot({ path: info.outputPath('account-menu.png'), fullPage: true });
@@ -53,9 +53,9 @@ test('หน้าในเห็นเมนูและโมดูลขอ�
   await expect(page).toHaveURL(/\/pipeline\/waitpo\.html$/);
 
   await page.goto('/home/');
-  await expect(page.locator('header .nav')).toHaveText('สิบโมดูล และหน้าจอมือถือ');
+  await expect(page.locator('header .nav')).toHaveText('เก้าโมดูล และหน้าจอมือถือ');
   await expect(page.locator('main h2:not([hidden])')).toHaveText(['งานของคุณ', 'โมดูลทั้งหมด', 'หน้าจอมือถือ']);
-  await expect(page.locator('main h2:text-is("โมดูลทั้งหมด") + .cards a.card')).toHaveCount(10);
+  await expect(page.locator('main h2:text-is("โมดูลทั้งหมด") + .cards a.card')).toHaveCount(9);
 });
 
 test('Sale ไม่เห็นโมดูลที่จำกัดบทบาท และไม่มีตัวคั่นค้าง', async ({ page }, info) => {
@@ -69,7 +69,7 @@ test('Sale ไม่เห็นโมดูลที่จำกัดบทบ
   });
   await page.goto('/crm/');
   await expect(page.locator('header .who')).toBeVisible();
-  expect(await navText(page)).toBe('เมนู · sales · crm · training · repair · procurement · product · rental');
+  expect(await navText(page)).toBe('เมนู · sales · crm · training · repair · procurement · product');
   await page.screenshot({ path: info.outputPath('crm-menu-sale.png'), fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 800 });

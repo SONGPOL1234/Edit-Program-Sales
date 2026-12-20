@@ -352,28 +352,6 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
 .flow span.cur{background:var(--brand);color:var(--on-dark)}
 .flow span.bad{background:var(--danger);color:var(--on-dark)}
 
-/* ---------- 14a. ตารางว่างรายวัน (เครื่องให้เช่า) --------------------------
-   table.avail : แถว = เครื่อง คอลัมน์ = วัน · td.b จอง · td.o ออกอยู่ · td.l เลยวันคืน · td.r คืนแล้ว · td.x ไม่ว่าง (ลูกค้าอื่น)
-   td.m ซ่อม / สอบเทียบ · td.c ใบรับรองหมด · th.we / td.we วันหยุดสุดสัปดาห์ · th.today วันนี้ */
-.avail{border-collapse:collapse;font-size:var(--fs-xs)}
-.avail th,.avail td{border:1px solid var(--line-soft);padding:0;min-width:16px;height:22px;text-align:center}
-.avail th.u,.avail td.u{position:sticky;left:0;z-index:1;background:var(--panel);text-align:left;padding:0 8px;min-width:150px;white-space:nowrap;border-right:1px solid var(--line)}
-.avail thead th{background:var(--panel-alt);color:var(--text-2);font-weight:600}
-.avail th.we,.avail td.we{background:var(--sunken)}
-.avail th.today{background:var(--brand);color:var(--on-dark)}
-.avail td.b{background:var(--indigo-bg);box-shadow:inset 0 0 0 1px var(--indigo-line)}
-.avail td.o{background:var(--info-bg);box-shadow:inset 0 0 0 1px var(--info-line)}
-.avail td.l{background:var(--danger-bg);box-shadow:inset 0 0 0 1px var(--danger-line)}
-.avail td.r{background:var(--neutral-bg)}
-.avail td.x{background:var(--line)}
-.avail td.m{background:var(--warning-bg)}
-.avail td.c{background:repeating-linear-gradient(45deg,var(--amber-bg) 0 4px,var(--panel) 4px 8px)}
-.avail td a{display:block;height:100%;color:inherit;text-decoration:none}
-.availkey{display:flex;gap:12px;flex-wrap:wrap;font-size:var(--fs-sm);color:var(--text-2);margin:6px 0}
-.availkey i{display:inline-block;width:14px;height:12px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
-.availkey i.b{background:var(--indigo-bg)} .availkey i.o{background:var(--info-bg)} .availkey i.l{background:var(--danger-bg)}
-.availkey i.r{background:var(--neutral-bg)} .availkey i.x{background:var(--line)} .availkey i.m{background:var(--warning-bg)}
-.availkey i.c{background:repeating-linear-gradient(45deg,var(--amber-bg) 0 4px,var(--panel) 4px 8px)}
 
 /* ---------- 14b. หน้าเอกสาร (เขียนใบเสนอราคา) ---------------------------- */
 /* หัวเอกสารใต้แถบหัว : <section class="dochead"><div class="dwrap"><div class="did"><h2 class="dno">QN…</h2>…</div><div class="dacts">…</div></div><ol class="steps">…</ol></section> */

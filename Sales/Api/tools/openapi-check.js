@@ -66,7 +66,7 @@ function find(apiPath) {
   return [];
 }
 const TAG = { account: 'finance', collect: 'finance', crm: 'crm', recall: 'crm', status: 'crm', customer: 'crm', product: 'crm', portal: 'crm',
-  kpi: 'kpi', ops: 'ops', logs: 'ops', outbox: 'ops', quotation: 'sales', repair: 'repair', procurement: 'procurement', training: 'training', auth: 'auth', rental: 'rental' };
+  kpi: 'kpi', ops: 'ops', logs: 'ops', outbox: 'ops', quotation: 'sales', repair: 'repair', procurement: 'procurement', training: 'training', auth: 'auth' };
 const q = s => JSON.stringify(s);
 let yaml = '\n  # ---------------- เพิ่มโดย tools/openapi-check.js (ยังไม่มี schema ของ body / query) ----------------\n';
 const unknown = [];

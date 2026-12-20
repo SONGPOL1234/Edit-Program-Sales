@@ -1,4 +1,4 @@
-/* Sales API : สิบโมดูล sales, crm, finance, training, repair, procurement, product, rental, kpi, ops
+/* Sales API : เก้าโมดูล sales, crm, finance, training, repair, procurement, product, kpi, ops
    รัน : npm start   แล้วเปิด http://localhost:3000/home/ */
 const path = require('path');
 const crypto = require('crypto');
@@ -13,7 +13,6 @@ const procurement = require('./modules/procurement');
 const product = require('./modules/product');
 const ops = require('./modules/ops');
 const kpi = require('./modules/kpi');
-const rental = require('./modules/rental');
 const { BadRequest, wrap } = require('./routes/util');
 const { Forbidden, onlyAll } = require('./routes/scope');
 const auth = require('./routes/auth');
@@ -102,8 +101,6 @@ app.use('/api/crm', crm.api);
 app.use('/api/training', training.api);
 app.use('/api/repair', repair.api);
 app.use('/api/scheduling/repair', repair.api);
-/* เช่าเครื่องมือ : สิทธิ์แต่ละเส้นอยู่ใน modules/rental (อ่านได้ทุกคน Sale เห็นเฉพาะลูกค้าตัวเอง) */
-app.use('/api/rental', rental.api);
 app.use('/api/pipeline', crm.pipeline);
 app.use('/api/customer', crm.customer);
 app.use('/api/account', finance.api);
@@ -149,10 +146,9 @@ app.use(express.static(path.join(__dirname, 'modules', 'training', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'repair', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'procurement', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'product', 'public')));
-app.use(express.static(path.join(__dirname, 'modules', 'rental', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'ops', 'public')));
 app.use(express.static(path.join(__dirname, 'modules', 'kpi', 'public')));
-/* เปิดเว็บ : ส่งไปคิวของบทบาท  เมนูทั้งสิบอยู่ที่ /home/ */
+/* เปิดเว็บ : ส่งไปคิวของบทบาท  เมนูทั้งเก้าอยู่ที่ /home/ */
 app.get('/', (req, res) => {
   const go = homeDesk(req.user && req.user.roles).go;
   res.redirect(go || '/home/');
