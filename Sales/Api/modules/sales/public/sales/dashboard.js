@@ -15,7 +15,7 @@ function tile(href, l, v, s, tone) {
 function draw() {
   const P = D.pending;
   $("urgent").innerHTML = [
-    tile("../quotation/#f=FU" + saleQ(), "ต้องติดตามวันนี้", num(P.followUps), "ครบ 7 / 14 / 30 วันหลังส่ง หรือถึงวันนัด", P.followUps ? "danger" : "neutral"),
+    tile("../quotation/#f=FU" + saleQ(), "ต้องติดตามวันนี้", num(P.followUps), "ครบ 3 / 7 / 14 / 30 วันหลังส่ง หรือถึงวันนัด", P.followUps ? "danger" : "neutral"),
     tile("../quotation/#f=EXPX" + saleQ(), "ราคาหมดอายุ ยังไม่ได้ PO", num(P.expired), `${money(P.expiredAmt)} ฿ · ต่ออายุหรือปิดใบ`, P.expired ? "danger" : "neutral"),
     tile("../quotation/approve.html", "ค้างอนุมัติ", num(P.approvals), "รอผู้มีอำนาจอนุมัติ", P.approvals ? "warning" : "neutral"),
     tile("../quotation/review.html#disc", "ใบไม่ตรงสัญญา / PO", num(P.discrepancies), "ยังไม่ปิดเรื่อง", P.discrepancies ? "danger" : "neutral"),

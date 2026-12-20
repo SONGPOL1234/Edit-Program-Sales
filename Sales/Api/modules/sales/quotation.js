@@ -274,13 +274,7 @@ router.get('/dashboard', wrap(async (req, res) => {
       Reviews = (SELECT COUNT(*) FROM #q x WHERE x.QStatus = 'DRAFT' AND ISNULL(x.QuotationType, N'Calibration') = N'Calibration'
                    AND ISNULL((SELECT TOP 1 rv.Result FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = x.QNNo ORDER BY rv.Attempt DESC), N'') <> 'PASS'),
       Discrepancies = (SELECT COUNT(*) FROM dbo.Qt_Discrepancy d JOIN #q x ON x.QNNo = d.QNNo WHERE d.Status = 'OPEN'),
-      FollowUps = (SELECT COUNT(*) FROM #q x
-                   CROSS APPLY (SELECT Lv = CASE WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 30 THEN 30 WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 14 THEN 14
-                                                 WHEN DATEDIFF(DAY, x.SubmitDate, @today) >= 7 THEN 7 ELSE 0 END,
-                                      LastC = (SELECT MAX(ContactDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = x.QNNo),
-                                      NextD = (SELECT MIN(NextFollowDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = x.QNNo AND f.NextFollowDate <= @today)) f
-                   WHERE x.IsOpen = 1 AND x.SubmitDate IS NOT NULL
-                     AND (f.NextD IS NOT NULL OR (f.Lv > 0 AND (f.LastC IS NULL OR f.LastC < DATEADD(DAY, f.Lv, x.SubmitDate))))),
+      FollowUps = (SELECT COUNT(*) FROM #q x JOIN dbo.v_Qt_FollowState f ON f.QNNo = x.QNNo WHERE f.IsDue = 1),
       ExpSoonN = (SELECT COUNT(*) FROM #q WHERE IsOpen = 1 AND ValidTo BETWEEN @today AND DATEADD(DAY, @Soon, @today)),
       ExpSoonAmt = (SELECT ISNULL(SUM(QuoPrice), 0) FROM #q WHERE IsOpen = 1 AND ValidTo BETWEEN @today AND DATEADD(DAY, @Soon, @today)),
       ExpiredN = (SELECT COUNT(*) FROM #q WHERE IsOpen = 1 AND ValidTo < @today),
@@ -1181,5 +1175,6 @@ require('./quoteRev').mount(router, { wrap, sql, pool, userOf, qn, assertQuote, 
 require('./quoteApprove').mount(router, { wrap, sql, pool, userOf, str, date, num, bad, qn, bit, money, DB2UI, QT_MINE, CHANNELS, d10, assertQuote, scopeOf, isMgr });
 require('./quoteFile').mount(router, { wrap, sql, pool, userOf, bad, qn, num, str, assertQuote, d10, DB2UI, isMgr });
 editor.mount(router, { qn, assertQuote, assertOpenCust });
+require('./quoteGrowth').mount(router, { wrap, sql, pool, userOf, str, bad, scopeOf, saleKey, SK, MY_CUST, assertMine, isMgr });
 
 module.exports = router;

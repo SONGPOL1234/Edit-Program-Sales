@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ลูกค้าหลัก (Key account)</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ลูกค้าหลัก (Key account)</h1>
+  <span class="nav"><a href="./">ลูกค้า</a> · <a href="../my-work/#sug">งานแนะนำ</a> · <a href="visits.html">การเข้าพบ</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ยอดจริง = ใบที่ออก Invoice แล้วของปีนั้น (สอบเทียบ ขายสินค้า อบรม) · แผนถึงวันนี้ = เป้า × สัดส่วนวันที่ผ่านไปของปี · ตามแผน = ได้ ≥ 90% ของแผนถึงวันนี้ · ห่างแผนมาก = ต่ำกว่า 60% · ลูกค้าหลักที่ต่ำกว่าแผนจะขึ้นในงานแนะนำของ Sale</p>
+  <datalist id="custList"></datalist>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:620px">
+    <div class="mhead"><h3 id="dTitle">ตั้งเป้าลูกค้าหลัก</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label for="cid">รหัสลูกค้า *</label><input id="cid" list="custList" placeholder="เช่น C00001"></div>
+      <div class="w2"><label for="target">เป้ายอดทั้งปี (บาท) *</label><input id="target" type="number" min="1" step="1000"></div>
+      <div class="w4"><label for="note">แผน / หมายเหตุ</label><input id="note" maxlength="500" placeholder="เช่น เพิ่มสอบเทียบเครื่องไลน์ใหม่ ไตรมาส 2"></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="accounts.js"></script>
+</body>
+</html>

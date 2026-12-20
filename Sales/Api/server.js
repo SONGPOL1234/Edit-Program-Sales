@@ -63,7 +63,8 @@ app.post('/api/quotation/form', auth.need(...auth.MANAGERS));
 /* ใบเสนอราคา : บันทึกได้เฉพาะ Sale และผู้จัดการ (ใบของลูกค้าคนอื่นตรวจใน quotation.js)  ทบทวนสัญญา / ใบไม่ตรงสัญญา ให้เจ้าหน้าที่ด้วย  ตัดสินอนุมัติ = ผู้จัดการ */
 app.post(['/api/quotation/save', '/api/quotation/status', '/api/quotation/followup', '/api/quotation/from-recall', '/api/quotation/import-recall-drafts',
   '/api/quotation/doc', '/api/quotation/cost', '/api/quotation/lines', '/api/quotation/revision', '/api/quotation/copy', '/api/quotation/delete', '/api/quotation/file',
-  '/api/quotation/approve-request', '/api/quotation/expire', '/api/quotation/send', '/api/quotation/renew'], auth.need('SALE', ...auth.MANAGERS));
+  '/api/quotation/approve-request', '/api/quotation/expire', '/api/quotation/send', '/api/quotation/renew',
+  '/api/quotation/kit', '/api/quotation/kit-void', '/api/quotation/kit-used'], auth.need('SALE', ...auth.MANAGERS));
 app.post(['/api/quotation/review', '/api/quotation/discrepancy', '/api/quotation/discrepancy-close'], auth.need('SALE', 'STAFF', ...auth.MANAGERS));
 app.post('/api/quotation/approve', auth.need(...auth.MANAGERS));
 app.post(['/api/crm/transfer', '/api/crm/group-sale'], auth.need(...auth.MANAGERS));

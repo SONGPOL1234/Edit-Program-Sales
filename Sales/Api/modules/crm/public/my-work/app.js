@@ -18,7 +18,9 @@ const validCell = x => {
   const d = daysTo(x.valid);
   return `${ListView.date(x.valid)}${d < 0 ? `<span class="age late">หมดอายุแล้ว ${-d} วัน</span>` : d <= 7 ? `<span class="badge t-amber">อีก ${d} วัน</span>` : ""}${est}`;
 };
-ListView.tabs("tabs");
+let sugLoaded = false;
+ListView.tabs("tabs", t => { if (t === "sug" && !sugLoaded) queueMicrotask(loadSug); });   /* รอให้ตารางแนะนำ (ด้านล่าง) สร้างเสร็จก่อน */
+const SUG = { WINBACK: ["ดึงลูกค้ากลับ", "danger"], RECALL: ["Recall", "violet"], ACCOUNT: ["ลูกค้าหลัก", "amber"], CROSS: ["ขายเพิ่ม", "teal"] };
 const priTone = p => p >= 900 ? "danger" : p >= 500 ? "amber" : p >= 200 ? "warning" : "neutral";
 const priCell = x => x.pri == null ? "" : `<span class="badge t-${priTone(x.pri)}" title="คะแนนเร่งด่วน ${x.pri}">${x.pri >= 900 ? "ด่วนมาก" : x.pri >= 500 ? "ด่วน" : x.pri >= 200 ? "ควรทำ" : "ปกติ"}</span>`;
 const due = ListView($("dueList"), {
@@ -66,6 +68,41 @@ const train = ListView($("trainList"), {
   cols: [{ k: "classNo", t: "รุ่น", type: "key" }, { k: "course", t: "หลักสูตร", wrap: true }, { k: "cid", t: "ลูกค้า", type: "cust" },
     { k: "start", t: "วันเริ่ม", type: "date" }, { k: "amount", t: "ยอด", type: "money" }],
   title: "อบรมที่ส่งต่อมา", unit: "รุ่น", sum: "amount", csvName: "My_Work_Training", empty: "ไม่มีรุ่นที่เป็นผู้แนะนำ", sort: { k: "start", desc: true },
+});
+const sug = ListView($("sugList"), {
+  search: { ph: "ลูกค้า เหตุผล", keys: ["cid", "cust", "title", "why"] },
+  selects: [{ k: "sale", label: "Sale", all: "ทุกคน" }],
+  chips: { k: "kind", label: "ชนิด", tones: SUG },
+  kpis: [{ l: "มูลค่าที่คาดว่าได้", tone: "brand", v: rs => rs.reduce((a, x) => a + x.value, 0), money: true, s: rs => rs.length + " ลูกค้า" },
+    ...Object.entries(SUG).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.kind === k, v: rs => rs.reduce((a, x) => a + x.value, 0), money: true, s: rs => rs.length + " ลูกค้า" }))],
+  cols: [{ k: "kind", t: "ชนิด", type: "badge", tones: SUG },
+    { k: "cid", t: "ลูกค้า", wrap: true, html: x => `<a href="../customers/#cid=${encodeURIComponent(x.cid)}"><b>${esc(x.cust || x.cid)}</b></a><span class="age">${esc(x.cid)}</span>`, csv: x => x.cid + " " + (x.cust || "") },
+    { k: "title", t: "เรื่อง", wrap: true, html: x => `<b>${esc(x.title)}</b><span class="age">${esc(x.why)}</span>`, csv: x => x.title + " · " + x.why },
+    { k: "value", t: "มูลค่าที่คาด", type: "money" }, { k: "sale", t: "Sale" },
+    { t: "ทำต่อ", csv: x => x.action, html: x => `<button class="btn sm primary" data-sug-log="${esc(x.cid)}" title="${esc(x.action)}">บันทึกการติดต่อ</button>
+      <select class="sm" data-skip="${esc(x.kind)}|${esc(x.cid)}" aria-label="ข้ามรายการนี้"><option value="">ข้าม…</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="90">90 วัน</option></select>` }],
+  title: "แนะนำให้ติดต่อ", unit: "ลูกค้า", sum: "value", sumText: "มูลค่าที่คาด", csvName: "My_Work_Suggest", empty: "ไม่มีงานแนะนำ", sort: { k: "value", desc: true },
+});
+async function loadSug() {
+  sugLoaded = true;
+  try {
+    const r = await fetch("/api/crm/my-work/suggest");
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    sug.set(d.rows || []);
+  } catch (e) { sugLoaded = false; $("sugList").insertAdjacentHTML("afterbegin", `<p class="note">โหลดงานแนะนำไม่ได้: ${esc(e.message)}</p>`); }
+}
+$("sugList").addEventListener("click", e => {
+  const b = e.target.closest("[data-sug-log]"); if (!b) return;
+  window.ActivityLog.open(b.dataset.sugLog, { onSaved: () => { load(); } });
+});
+$("sugList").addEventListener("change", async e => {
+  const s = e.target.closest("[data-skip]"); if (!s || !s.value) return;
+  const [kind, ref] = s.dataset.skip.split("|");
+  const r = await fetch("/api/crm/suggest-dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ref, days: Number(s.value) }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(d.error || "ข้ามไม่ได้"); s.value = ""; return; }
+  loadSug();
 });
 /* ใบแจ้งหนี้ : คลิกเพื่อบันทึกการทวง (ลูกค้านัดจ่ายแล้ว ใบจะหายจากรายการจนถึงวันนัด)
    นัดติดต่อ : คลิกเพื่อบันทึกผล บันทึกแล้วนัดเดิมปิดและหายจากรายการ */

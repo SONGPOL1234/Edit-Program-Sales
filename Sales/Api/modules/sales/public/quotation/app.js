@@ -25,7 +25,7 @@ const SRC = {R:"จาก Recall", M:"สร้างเอง"};
 const CURR = ["THB","USD","EUR","JPY"];
 const QTYPE = ["Calibration","Repair","Training","Product","Rental"];
 const WAIT_LATE = 14;   // รอ PO เกินกี่วันให้เตือน
-const FU_LEVELS = [7,14,30];
+const FU_LEVELS = [3,7,14,30];
 const VALID_DAYS = 30;   // ใบที่ไม่มี Due Date (ใบเก่าจาก CalLAB) ถือว่ายืนราคา 30 วันนับจากวันส่ง เท่ากับค่าเริ่มต้นของใบใหม่
 const EXP_SOON = 7;      // เตือนเมื่อราคาจะหมดอายุภายในกี่วัน   // แจ้งเตือน Sale เมื่อส่ง QN ไปแล้วกี่วันแต่ยังไม่ได้ PO
 /* ชุดเดียวกับหน้า Recall */
@@ -79,7 +79,7 @@ let LOGMAP = new Map();
 function buildLogs(){ LOGMAP = new Map(); LOGS.forEach(L=>{ if(!LOGMAP.has(L.no)) LOGMAP.set(L.no,[]); LOGMAP.get(L.no).push(L); });
   LOGMAP.forEach(a=>a.sort((x,y)=>(x.date+x.created).localeCompare(y.date+y.created))); }
 const logsOf = no => LOGMAP.get(no)||[];
-/* สถานะการติดตาม: QN รอ PO ที่ส่งไปแล้วครบ 7 / 14 / 30 วัน และยังไม่ได้ติดตามหลังครบรอบนั้น หรือถึงวันนัดติดตาม */
+/* สถานะการติดตาม: QN รอ PO ที่ส่งไปแล้วครบ 3 / 7 / 14 / 30 วัน และยังไม่ได้ติดตามหลังครบรอบนั้น หรือถึงวันนัดติดตาม */
 function followInfo(q){
   if ((q.st!=="WAIT" && q.st!=="PARTIAL") || !q.sub) return null;
   const age = daysBetween(q.sub, ASOF), lv = FU_LEVELS.filter(d=>age>=d).pop()||0;
@@ -281,7 +281,7 @@ function renderKpi(){
   $("kpis").innerHTML = [
     `<div class="kpi" data-k="ALL"><div class="l">ใบเสนอราคาทั้งหมด</div><div class="v">${fmtN(cur.length)}</div><div class="s">ร่าง ${fmtN(cur.filter(q=>q.st==="DRAFT").length)} ใบ</div></div>`,
     `<div class="kpi k-wait" data-k="WAIT"><div class="l">รอ PO</div><div class="v">${fmtN(w.length)}</div><div class="s">${fmtM(sum(w,q=>q.amount))} ฿ · <b style="color:var(--over)">เกิน ${WAIT_LATE} วัน ${late}</b></div></div>`,
-    `<div class="kpi k-lost" data-k="FU"><div class="l">⏰ ต้องติดตามวันนี้</div><div class="v">${fmtN(w.filter(q=>q.fu&&q.fu.due).length)}</div><div class="s">ครบ 7 / 14 / 30 วันหลังส่ง QN</div></div>`,
+    `<div class="kpi k-lost" data-k="FU"><div class="l">⏰ ต้องติดตามวันนี้</div><div class="v">${fmtN(w.filter(q=>q.fu&&q.fu.due).length)}</div><div class="s">ครบ 3 / 7 / 14 / 30 วันหลังส่ง QN</div></div>`,
     `<div class="kpi" style="--k:var(--amber)" data-k="EXPS"><div class="l">ราคาใกล้หมดอายุ (${EXP_SOON} วัน)</div><div class="v">${fmtN(expS.length)}</div><div class="s">${fmtM(sum(expS,q=>q.amount))} ฿ · ยังไม่ได้ PO</div></div>`,
     `<div class="kpi" style="--k:var(--danger)" data-k="EXPX"><div class="l">ราคาหมดอายุแล้ว ยังไม่ได้ PO</div><div class="v">${fmtN(expX.length)}</div><div class="s">${fmtM(sum(expX,q=>q.amount))} ฿ · ออก Revision หรือปิดใบ</div></div>`,
     `<div class="kpi k-po" data-k="PO"><div class="l">ได้ PO แล้ว / บางรายการ (รอรับเครื่อง)</div><div class="v">${fmtN(p.length)}</div><div class="s">${fmtM(sum(p,q=>q.order))} ฿</div></div>`,

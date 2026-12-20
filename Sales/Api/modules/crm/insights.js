@@ -6,6 +6,7 @@
    ไม่ใช้โมเดลภายนอก — แนะนำจากกฎและประวัติในฐาน */
 const { sql, pool } = require('../../db');
 const { scoreOf } = require('./crmHealth');
+const { pace } = require('./crmGrowth');
 
 const t = v => v == null ? null : String(v).trim() || null;
 const n = v => v == null ? 0 : Number(v);
@@ -13,7 +14,7 @@ const d = v => v == null ? null : String(v).slice(0, 10);
 const money = v => Math.round(n(v) * 100) / 100;
 
 function mount(router, ctx) {
-  const { wrap, scopeOf, SK, MY_CUST } = ctx;
+  const { wrap, scopeOf, SK, MY_CUST, mine } = ctx;
 
   async function healthRows(me) {
     const q = await (await pool()).request().input('Me', sql.NVarChar(100), me).query(`
@@ -204,18 +205,16 @@ function mount(router, ctx) {
   async function followTips(me) {
     const q = await (await pool()).request().input('Me', sql.NVarChar(100), me).query(`
       SET NOCOUNT ON;
-      SELECT TOP (40) q.QNNo, q.CustomerID, q.CustomerName, q.QStatus, q.QuoPrice, q.ControlBy,
-             Submit = CONVERT(CHAR(10), q.SubmitDate, 23),
-             Age = DATEDIFF(DAY, q.SubmitDate, CAST(GETDATE() AS DATE)),
-             LastFu = (SELECT MAX(CONVERT(CHAR(10), g.ContactDate, 23)) FROM dbo.Qt_FollowUpLog g WHERE g.QNNo = q.QNNo)
-      FROM dbo.Qt_Quotation q
-      WHERE q.QStatus IN ('WAIT_PO','PARTIAL_PO') AND q.SubmitDate IS NOT NULL
-        AND (@Me IS NULL OR ${SK('q.ControlBy')} = @Me OR ${SK('q.ReferSaleName')} = @Me OR q.CustomerID IN ${MY_CUST})
-      ORDER BY q.SubmitDate`);
+      SELECT TOP (40) f.QNNo, f.CustomerID, f.CustomerName, f.QStatus, f.QuoPrice, f.ControlBy,
+             Submit = CONVERT(CHAR(10), f.SubmitDate, 23), f.Age, f.Lv, f.IsDue, f.Why,
+             LastFu = CONVERT(CHAR(10), f.LastContact, 23)
+      FROM dbo.v_Qt_FollowState f
+      WHERE (@Me IS NULL OR ${SK('f.ControlBy')} = @Me OR ${SK('f.ReferSaleName')} = @Me OR f.CustomerID IN ${MY_CUST})
+      ORDER BY f.IsDue DESC, f.SubmitDate`);
     return q.recordset.map(r => ({
       no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), st: t(r.QStatus),
       amount: money(r.QuoPrice), sale: t(r.ControlBy), submit: d(r.Submit), age: n(r.Age),
-      lastFu: d(r.LastFu),
+      lastFu: d(r.LastFu), lv: n(r.Lv), due: !!r.IsDue, why: t(r.Why),
       href: '../quotation/#qn=' + encodeURIComponent(t(r.QNNo) || ''),
     }));
   }
@@ -385,8 +384,8 @@ function mount(router, ctx) {
         { id: 'draft', label: 'ร่างอีเมล', draft: 'health' },
       ],
     }));
-    follow.filter(x => x.age >= 7 && (!x.lastFu || x.lastFu < x.submit)).slice(0, 8).forEach(x => {
-      const lv = [30, 14, 7].find(d => x.age >= d) || 7;
+    follow.filter(x => x.due).slice(0, 8).forEach(x => {
+      const lv = x.lv || 3;
       tips.push({
         kind: 'FOLLOW', tone: x.age >= 14 ? 'warning' : 'info',
         title: 'ติดตาม PO · ' + x.no,
@@ -513,7 +512,7 @@ function mount(router, ctx) {
       seeAll: sc.seeAll, sale: sc.sale,
       summary: {
         riskCust: health.filter(x => x.score < 60).length,
-        followDue: follow.filter(x => x.age >= 7).length,
+        followDue: follow.filter(x => x.due).length,
         recallHot: recall.filter(x => x.chance >= 55 && !x.quoted).length,
         forecastAmt: forecast.totalForecast,
         expected: forecast.expected,
@@ -563,6 +562,67 @@ function mount(router, ctx) {
 
   router.get('/insights/seasonal', wrap(async (req, res) => {
     res.json({ seeAll: scopeOf(req).seeAll, ...(await seasonalRevenue()) });
+  }));
+
+  /* GET /api/crm/my-work/suggest   งานแนะนำประจำวันของ Sale (แท็บ "แนะนำ" ในงานของฉัน)
+     รวม 4 แหล่งเป็นรายการเดียวต่อลูกค้า เรียงตามมูลค่าที่คาดว่าได้
+       WINBACK  ลูกค้าหลุดหาย / ยอดลดลง (เทียบ 12 เดือนก่อนหน้า) : มูลค่า = ยอดที่หายไป
+       RECALL   เครื่องครบกำหนดสอบเทียบที่น่าจะได้งานและยังไม่มีใบ : มูลค่า = ราคาครั้งก่อน × โอกาส
+       ACCOUNT  ลูกค้าหลักที่ยอดต่ำกว่าแผนตามสัดส่วนเวลา : มูลค่า = ส่วนที่ขาดจากแผน
+       CROSS    ลูกค้าที่ใช้บริการบางสาย ยังไม่เคยใช้สายอื่น : มูลค่า = 10% ของยอด 12 เดือน (ประมาณ ใช้เรียงลำดับเท่านั้น)
+     ที่กด "ข้าม" ไว้ (Crm_SuggestDismiss ของผู้ใช้คนนั้น) ไม่แสดงจนถึงวันที่เลือก */
+  router.get('/my-work/suggest', wrap(async (req, res) => {
+    const sc = scopeOf(req);
+    const login = (req.user && req.user.login) || '';
+    const year = new Date().getFullYear();
+    const [churn, cross, recall, extra] = await Promise.all([
+      churnRows(sc.me), crossSellRows(sc.me), recallPredict(sc.me),
+      (await pool()).request().input('Me', sql.NVarChar(100), sc.me).input('Y', sql.SmallInt, year).input('L', sql.NVarChar(100), login).query(`
+        SET NOCOUNT ON;
+        SELECT v.CustomerNo, v.AccountName, v.Sale, v.Target, v.Actual, v.Elapsed, v.OpenQuote, v.RecallDue
+        FROM dbo.v_Cus_AccountPlan v WHERE v.PlanYear = @Y AND ${mine('v.CustomerNo')};
+        SELECT Kind, RefKey FROM dbo.Crm_SuggestDismiss WHERE LoginName = @L AND Until >= CAST(GETDATE() AS DATE);`),
+    ]);
+    const hidden = new Set(extra.recordsets[1].map(r => r.Kind + '|' + r.RefKey));
+    const out = [];
+    const push = x => { if (x.cid && !hidden.has(x.kind + '|' + x.cid)) out.push(x); };
+    churn.filter(x => x.status === 'churn' || x.status === 'decline').forEach(x => push({
+      kind: 'WINBACK', cid: x.cid, cust: x.name, sale: x.sale || '', value: money(Math.max(0, x.prevAmt - x.amt12)),
+      title: (x.status === 'churn' ? 'ลูกค้าหลุดหาย' : 'ยอดลดลงเกินครึ่ง') + (x.winback ? ' · มีงานเปิดอยู่ ดึงกลับได้' : ''),
+      why: 'ปีก่อน ' + x.prevAmt.toLocaleString('en-US') + ' → 12 เดือนล่าสุด ' + x.amt12.toLocaleString('en-US')
+        + (x.days != null ? ' · ซื้อล่าสุด ' + x.days + ' วันก่อน' : ''),
+      action: 'โทรถามเหตุผล / นัดเข้าพบ',
+    }));
+    const rc = new Map();
+    recall.filter(x => !x.quoted && x.chance >= 55 && x.age >= -30).forEach(x => {
+      const g = rc.get(x.cid) || { cid: x.cid, cust: x.cust, sale: x.sale, n: 0, value: 0, price: 0, first: x.due };
+      g.n++; g.value += x.price * x.chance / 100; g.price += x.price;
+      if (x.due && (!g.first || x.due < g.first)) g.first = x.due;
+      rc.set(x.cid, g);
+    });
+    rc.forEach(g => push({
+      kind: 'RECALL', cid: g.cid, cust: g.cust, sale: g.sale || '', value: money(g.value),
+      title: 'Recall ' + g.n + ' เครื่อง ยังไม่ออกใบ', why: 'ครบกำหนดเร็วสุด ' + (g.first || '-') + ' · ราคาครั้งก่อนรวม ' + money(g.price).toLocaleString('en-US'),
+      action: 'เขียนใบเสนอราคาจาก Recall',
+    }));
+    extra.recordsets[0].forEach(r => {
+      const target = money(r.Target), actual = money(r.Actual), [st, expected] = pace(target, actual, Number(r.Elapsed) || 0);
+      if (st !== 'BEHIND' && st !== 'FAR') return;
+      push({
+        kind: 'ACCOUNT', cid: t(r.CustomerNo), cust: t(r.AccountName), sale: t(r.Sale) || '', value: money(expected - actual),
+        title: 'ลูกค้าหลักต่ำกว่าแผน ' + Math.round(actual * 100 / (expected || 1)) + '%',
+        why: 'เป้าปีนี้ ' + target.toLocaleString('en-US') + ' · ได้แล้ว ' + actual.toLocaleString('en-US')
+          + ' · รอ PO ' + money(r.OpenQuote).toLocaleString('en-US') + ' · Recall ' + money(r.RecallDue).toLocaleString('en-US'),
+        action: 'ทบทวนแผนกับลูกค้า',
+      });
+    });
+    cross.slice(0, 60).forEach(x => push({
+      kind: 'CROSS', cid: x.cid, cust: x.name, sale: x.sale || '', value: money(x.total * 0.1),
+      title: 'ขายเพิ่ม : ' + x.recs.map(r => r.label).join(' / '), why: x.recs.map(r => r.tip).join(' · '),
+      action: 'เสนอบริการที่ยังไม่เคยใช้',
+    }));
+    out.sort((a, b) => b.value - a.value);
+    res.json({ ok: true, seeAll: sc.seeAll, rows: out.slice(0, 60), hidden: hidden.size });
   }));
 
   router.get('/insights/churn', wrap(async (req, res) => {

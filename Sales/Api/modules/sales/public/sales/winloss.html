@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>วิเคราะห์ชนะ / แพ้</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>วิเคราะห์ชนะ / แพ้</h1>
+  <span class="nav"><a href="followup.html">ติดตามใบเสนอราคา</a> · <a href="../kpi/dashboard.html">แดชบอร์ดขาย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <section class="panel">
+    <div class="filters">
+      <div><label for="months">ช่วงเวลา (ตามวันส่งใบ)</label><select id="months"><option value="6">6 เดือน</option><option value="12" selected>12 เดือน</option><option value="24">24 เดือน</option><option value="36">36 เดือน</option></select></div>
+      <div id="saleBox" hidden><label for="sale">Sale</label><select id="sale"><option value="">ทุกคน</option></select></div>
+    </div>
+    <p class="note">อัตราชนะ = ได้งาน ÷ (ได้งาน + ไม่ได้งาน) ไม่นับใบที่ยังรอ PO · ลูกค้าใหม่ = ยังไม่เคยได้งานก่อนวันส่งใบนี้ · แพ้ด้านราคา = เหตุผลราคาสูงหรือแพ้คู่แข่ง</p>
+  </section>
+  <div class="kpis" id="kpis"></div>
+  <div class="cols2">
+    <section class="panel"><h2>ตามจำนวนครั้งที่ติดตาม</h2><div id="tTouch"></div></section>
+    <section class="panel"><h2>ตามช่วงมูลค่าใบ</h2><div id="tBand"></div></section>
+    <section class="panel"><h2>ลูกค้าใหม่ / ลูกค้าเดิม</h2><div id="tCust"></div></section>
+    <section class="panel"><h2>ที่มาของใบ</h2><div id="tSource"></div></section>
+    <section class="panel"><h2>ประเภทงาน</h2><div id="tType"></div></section>
+    <section class="panel"><h2>เหตุผลที่ไม่ได้งาน</h2><div id="tReason"></div></section>
+    <section class="panel"><h2>ไปป์ไลน์ตามที่มาของลูกค้า</h2><div id="tPipe"></div><p class="note">โอกาสขายที่สร้างในช่วงนี้ (ก่อนมีใบเสนอราคา) · วันเฉลี่ยนับจากสร้างถึงปิด</p></section>
+  </div>
+  <h2>ใบที่ไม่ได้งาน (มูลค่าสูงสุด 50 ใบ)</h2>
+  <div id="lost"></div>
+</main>
+<script src="winloss.js"></script>
+</body>
+</html>

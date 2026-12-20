@@ -80,25 +80,12 @@ router.get('/my-work', wrap(async (req, res) => {
 
     DECLARE @today DATE = CAST(GETDATE() AS DATE);
     SELECT Kind, WhenDate = CONVERT(CHAR(10), WhenDate, 23), Title, Who, Ref, Sale FROM (
-      SELECT TOP (80) Kind = 'QUOTE', WhenDate = x.WhenDate, Title = x.QNNo, Who = x.CustomerName, Ref = x.Why, Sale = x.ControlBy
-      FROM (
-        SELECT q.QNNo, q.CustomerName, q.ControlBy, q.SubmitDate,
-               Lv = CASE WHEN DATEDIFF(DAY, q.SubmitDate, @today) >= 30 THEN 30
-                         WHEN DATEDIFF(DAY, q.SubmitDate, @today) >= 14 THEN 14
-                         WHEN DATEDIFF(DAY, q.SubmitDate, @today) >= 7 THEN 7 ELSE 0 END,
-               LastContact = (SELECT MAX(ContactDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo),
-               NextDue = (SELECT MIN(NextFollowDate) FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo AND NextFollowDate <= @today)
-        FROM dbo.Qt_Quotation q
-        WHERE q.QStatus IN ('WAIT_PO','PARTIAL_PO') AND q.SubmitDate IS NOT NULL
-          AND (@User IS NULL OR ${SK('q.ControlBy')} = @UK OR ${SK('q.ReferSaleName')} = @UK)
-      ) s
-      CROSS APPLY (SELECT QNNo = s.QNNo, CustomerName = s.CustomerName, ControlBy = s.ControlBy,
-                          WhenDate = COALESCE(s.NextDue, DATEADD(DAY, s.Lv, s.SubmitDate)),
-                          Why = CASE WHEN s.NextDue IS NOT NULL THEN N'ถึงวันนัดติดตาม'
-                                     WHEN s.Lv > 0 AND (s.LastContact IS NULL OR s.LastContact < DATEADD(DAY, s.Lv, s.SubmitDate))
-                                     THEN N'ครบ ' + CONVERT(NVARCHAR(10), s.Lv) + N' วัน ยังไม่ติดตาม' END) x
-      WHERE x.Why IS NOT NULL
-      ORDER BY x.WhenDate
+      /* ติดตามใบรอ PO ตามขั้น 3 / 7 / 14 / 30 วัน หรือวันนัดของบันทึกล่าสุด (v_Qt_FollowState ใน Sales_Growth.sql) */
+      SELECT TOP (80) Kind = 'QUOTE', WhenDate = f.DueDate, Title = f.QNNo, Who = f.CustomerName, Ref = f.Why, Sale = f.ControlBy
+      FROM dbo.v_Qt_FollowState f
+      WHERE f.IsDue = 1
+        AND (@User IS NULL OR ${SK('f.ControlBy')} = @UK OR ${SK('f.ReferSaleName')} = @UK)
+      ORDER BY f.DueDate
     ) qdue
     UNION ALL
     /* ราคาใกล้หมดอายุ (7 วัน) หรือหมดอายุไม่เกิน 30 วัน แต่ยังไม่ได้ PO : วันยืนราคา = Due Date หรือวันส่ง + 30 วัน */
@@ -599,10 +586,11 @@ router.get('/scorecard', wrap(async (req, res) => {
 require('./crmContract').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./crmQuality').mount(router, { wrap, sql, pool, userOf, str, num, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./crmActivity').mount(router, { wrap, sql, pool, userOf, str, date, bad, scopeOf, assertMine, t, d });
+require('./crmGrowth').mount(router, { wrap, sql, pool, userOf, str, date, bad, scopeOf, mine, assertMine, t, n, d });
 require('./jobTrack').mount(router, { wrap, sql, pool, str, bad, scopeOf, SK, MY_CUST, t, n, d });
 require('./docCenter').mount(router, { wrap, sql, pool, str, bad, scopeOf, SK, MY_CUST, t, n, d });
 require('./workflow').mount(router, { wrap, str, scopeOf, t });
 require('./portal').mount(router, { wrap, str, bad, userOf, num });
-require('./insights').mount(router, { wrap, scopeOf, SK, MY_CUST });
+require('./insights').mount(router, { wrap, scopeOf, SK, MY_CUST, mine });
 
 module.exports = router;

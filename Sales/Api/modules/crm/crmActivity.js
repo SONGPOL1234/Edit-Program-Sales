@@ -3,6 +3,7 @@
    นัดที่ถึงกำหนดขึ้นใน "วันนี้ต้องทำ" ของ My Work (crm.js /my-work) จนกว่าจะกดเสร็จหรือบันทึกผลการติดต่อครั้งถัดไป
    Sale บันทึกได้เฉพาะลูกค้าของตัวเอง (assertMine) ชื่อผู้บันทึกมาจากการเข้าระบบ ไม่รับจากหน้าจอ */
 const KINDS = ['CALL', 'VISIT', 'EMAIL', 'LINE', 'MEET', 'NOTE'];
+const { km } = require('./crmGrowth');
 
 function mount(router, ctx) {
   const { wrap, sql, pool, userOf, str, date, bad, scopeOf, assertMine, t, d } = ctx;
@@ -75,6 +76,16 @@ function mount(router, ctx) {
     const contactId = b.contactId == null || b.contactId === '' ? null : idOf(b.contactId);
     let contact = str(b.contact, 150);
     const closeId = b.closeId == null || b.closeId === '' ? null : idOf(b.closeId);
+    /* เช็กอินเข้าพบ (มือถือ) : พิกัดตอนกดบันทึก ใช้ได้เฉพาะการเข้าพบของวันนี้ */
+    let lat = null, lng = null, acc = null;
+    if (b.lat != null && b.lat !== '') {
+      if (kind !== 'VISIT') bad('พิกัดใช้กับการเข้าพบเท่านั้น');
+      if (ymd(actDate) !== today()) bad('เช็กอินได้เฉพาะการเข้าพบวันนี้');
+      lat = Number(b.lat); lng = Number(b.lng); acc = b.acc == null || b.acc === '' ? null : Math.round(Number(b.acc));
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) bad('พิกัดไม่ถูกต้อง');
+      if (acc != null && (!Number.isFinite(acc) || acc < 0)) acc = null;
+      lat = Math.round(lat * 1e6) / 1e6; lng = Math.round(lng * 1e6) / 1e6;
+    }
     const by = userOf(req) || bad('ไม่ทราบชื่อผู้บันทึก กรุณาเข้าระบบใหม่');
     const login = (req.user && req.user.login) || null;
     const sale = (req.user && req.user.saleName) || null;
@@ -107,15 +118,34 @@ function mount(router, ctx) {
         .input('S', sql.NVarChar(200), subject).input('Dt', sql.NVarChar(2000), detail).input('Qn', sql.NVarChar(30), qn)
         .input('Nx', sql.Date, next).input('Na', sql.NVarChar(200), nextAction)
         .input('Sale', sql.NVarChar(100), sale).input('By', sql.NVarChar(100), by).input('Login', sql.NVarChar(100), login)
-        .input('Close', sql.Int, closeId).query(`
-        INSERT dbo.Crm_Activity (CustomerNo, Kind, ActDate, ContactID, ContactName, Subject, Detail, QNNo, NextDate, NextAction, SaleName, CreatedBy, CreatedLogin)
-        OUTPUT inserted.ActivityID
-        VALUES (@Cid, @Kind, @D, @Ct, @Cn, @S, @Dt, @Qn, @Nx, @Na, @Sale, @By, @Login);
+        .input('Close', sql.Int, closeId)
+        .input('La', sql.Decimal(9, 6), lat).input('Lo', sql.Decimal(9, 6), lng).input('Acc', sql.Int, acc).query(`
+        DECLARE @id TABLE (ActivityID INT);
+        INSERT dbo.Crm_Activity (CustomerNo, Kind, ActDate, ContactID, ContactName, Subject, Detail, QNNo, NextDate, NextAction, SaleName, CreatedBy, CreatedLogin,
+                                 GeoLat, GeoLng, GeoAcc)
+        OUTPUT inserted.ActivityID INTO @id
+        VALUES (@Cid, @Kind, @D, @Ct, @Cn, @S, @Dt, @Qn, @Nx, @Na, @Sale, @By, @Login, @La, @Lo, @Acc);
+        /* เช็กอินครั้งแรกที่แม่นพอ (≤ 150 ม.) ตั้งเป็นพิกัดลูกค้า */
+        DECLARE @set INT = 0;
+        IF @La IS NOT NULL AND ISNULL(@Acc, 0) <= 150
+        BEGIN
+          UPDATE dbo.Cus_Party SET GeoLat = @La, GeoLng = @Lo, GeoSetBy = @By, GeoSetAt = SYSDATETIME()
+          WHERE CustomerNo = @Cid AND GeoLat IS NULL;
+          SET @set = @@ROWCOUNT;
+        END
+        SELECT i.ActivityID, p.GeoLat, p.GeoLng, GeoSetHere = CASE WHEN @set > 0 THEN 1 ELSE 0 END
+        FROM @id i CROSS JOIN dbo.Cus_Party p WHERE p.CustomerNo = @Cid;
         IF @Close IS NOT NULL
           UPDATE dbo.Crm_Activity SET DoneAt = SYSDATETIME(), DoneBy = @By
           WHERE ActivityID = @Close AND DoneAt IS NULL AND VoidAt IS NULL;`);
       await tx.commit();
-      res.json({ ok: true, id: r.recordset[0].ActivityID });
+      const x = r.recordset[0];
+      const out = { ok: true, id: x.ActivityID };
+      if (lat != null) {
+        out.geoSet = !!x.GeoSetHere;
+        if (x.GeoLat != null && !x.GeoSetHere) out.dist = Math.round(km(lat, lng, Number(x.GeoLat), Number(x.GeoLng)) * 1000);
+      }
+      res.json(out);
     } catch (e) { await tx.rollback().catch(() => {}); throw e; }
   }));
 

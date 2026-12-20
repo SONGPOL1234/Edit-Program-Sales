@@ -2,7 +2,7 @@
    - เก็บเฉพาะเปลือกหน้า (HTML / CSS / JS ของ /m/ และ /shared/) ไม่เก็บข้อมูลจาก /api/ (ข้อมูลลูกค้าไม่ค้างในเครื่อง)
    - หน้า : ลองเน็ตก่อน ถ้าไม่ได้ใช้ฉบับที่เก็บไว้  ไฟล์ประกอบ : ใช้ที่เก็บไว้ แล้วอัปเดตเบื้องหลัง
    - เปลี่ยน V เมื่อแก้รายการไฟล์ */
-const V = "m-v1";
+const V = "m-v2";
 const SHELL = ["/m/", "/m/manifest.webmanifest", "/m/icon.svg", "/shared/sales.css", "/shared/auth.js", "/shared/nav.js"];
 
 self.addEventListener("install", e => {

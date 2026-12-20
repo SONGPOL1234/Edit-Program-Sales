@@ -131,7 +131,7 @@ function render() {
     ["มูลค่าได้ PO", fmtM(T.wonVal) + " ฿", fmtN(T.won) + " ใบ", "success"],
     ["มูลค่ารอ PO", fmtM(T.waitVal) + " ฿", fmtN(T.wait) + " ใบ · เกิน 14 วัน " + fmtN(T.wait14), "warning"],
     ["เวลาเฉลี่ย ส่ง QN → ได้ PO", T.avg == null ? "-" : T.avg.toFixed(1) + " วัน", T.med == null ? "" : "มัธยฐาน " + T.med + " วัน", "info"],
-    ["ต้องติดตามวันนี้", fmtN(T.fuDue) + " ใบ", "ครบ 7 / 14 / 30 วัน หรือถึงวันนัด", T.fuDue ? "danger" : "neutral"],
+    ["ต้องติดตามวันนี้", fmtN(T.fuDue) + " ใบ", "ครบ 3 / 7 / 14 / 30 วัน หรือถึงวันนัด", T.fuDue ? "danger" : "neutral"],
     ["มูลค่าที่ไม่ได้งาน", fmtM(T.lostVal) + " ฿", fmtN(T.lost) + " ใบ", "danger"],
   ].map(t => `<div class="kpi" style="--k:var(--${t[3]})"><div class="l"><i class="dot" style="--c:var(--${t[3]})"></i>${t[0]}</div><div class="v">${t[1]}</div><div class="s">${t[2]}</div></div>`).join("");
 
@@ -478,7 +478,7 @@ try {
   D = await r.json();
   if (!r.ok || D.ok === false) throw new Error(D.error || r.status);
   ASOF = D.asof;
-  const FU = [7, 14, 30];
+  const FU = [3, 7, 14, 30];
   Q = (D.quotes || []).map(q => {
     q.won = wonSt(q.st);
     q.toPO = q.won && q.sub && q.po ? Math.max(0, days(q.sub, q.po)) : null;

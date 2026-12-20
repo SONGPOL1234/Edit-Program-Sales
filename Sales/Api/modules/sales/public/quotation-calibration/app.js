@@ -497,7 +497,7 @@ $("head").addEventListener("click", async e=>{ const b=e.target.closest("[data-a
   else if (a==="send"){ const err=validate(); if(err){ toast(err); return; }
     const again = !!Q.unsentRev;
     if (!(await call("status", {no:Q.no, st:"SUBMIT"}))) return;
-    await open(Q.no); toast(again ? "ส่งฉบับแก้ไขแล้ว" : "สถานะ: ส่งแล้ว รอ PO · เริ่มนับวันแจ้งเตือนติดตาม 7/14/30 วัน"); }
+    await open(Q.no); toast(again ? "ส่งฉบับแก้ไขแล้ว" : "สถานะ: ส่งแล้ว รอ PO · เริ่มนับวันแจ้งเตือนติดตาม 3/7/14/30 วัน"); }
   else if (a==="copy"){ const r = await call("copy", {no:Q.no}); if(!r) return; await loadLookups(); await open(r.no, {edit:true}); toast("คัดลอกเป็น "+r.no+" แล้ว (ไม่คัดลอกเครื่องจาก Recall / สถานะ / PO) แก้ไขแล้วกดบันทึก"); }
   else if (a==="revise"){ if(!confirm(`เก็บ Rev. ${Q.rev} ไว้ในประวัติ แล้วออก Rev. ${Q.rev+1} ?`)) return;
     if (!(await call("revision", {no:Q.no}))) return; await open(Q.no, {edit:true}); toast("Revision "+Q.rev+" แก้ไขแล้วกดบันทึก"); }
@@ -1127,8 +1127,8 @@ function itemsHtml(){
     : `<span>ส่วนลดทั้งใบ ${discText(t)}</span>`;
   return `<div class="shead"><h2>รายการ <small>${q.lines.length} รายการ</small></h2>
       ${edit && f.cal && q.cid ? leftRecallHtml() : ""}
-      ${edit ? `${f.cal?`<button class="btn sm vio" data-rc-open>+ จาก Recall</button>`:""}${f.gear?`<button class="btn sm" id="bOnsite">+ On-site</button>`:""}<button class="btn sm ghost" data-csv-imp title="ไฟล์ CSV คอลัมน์ desc,manuf,model,sn,qty,up,disc,calid,fault,svc">นำเข้า CSV</button><input type="file" id="csvImp" accept=".csv,text/csv" hidden>`
-        : stat ? `<span class="lmeta">ติ๊กเลือกบรรทัดเพื่ออัปเดตสถานะ</span>` : !q.isNew ? `<button class="btn sm" data-row="0">แก้รายการ</button>` : ""}</div>
+      ${edit ? `${f.cal?`<button class="btn sm vio" data-rc-open>+ จาก Recall</button>`:""}${f.gear?`<button class="btn sm" id="bOnsite">+ On-site</button>`:""}<button class="btn sm" data-kit-open title="เพิ่มรายการจากชุดที่บันทึกไว้">+ ชุดรายการ</button><button class="btn sm ghost" data-csv-imp title="ไฟล์ CSV คอลัมน์ desc,manuf,model,sn,qty,up,disc,calid,fault,svc">นำเข้า CSV</button><input type="file" id="csvImp" accept=".csv,text/csv" hidden>${q.lines.length ? `<button class="btn sm ghost" data-kit-save>บันทึกเป็นชุด</button>` : ""}`
+        : stat ? `<span class="lmeta">ติ๊กเลือกบรรทัดเพื่ออัปเดตสถานะ</span>` : !q.isNew ? `<button class="btn sm" data-row="0">แก้รายการ</button>${q.lines.length ? `<button class="btn sm ghost" data-kit-save>บันทึกเป็นชุด</button>` : ""}` : ""}</div>
     ${edit ? `<div class="addbar"><input type="search" id="kQ" placeholder="เพิ่มรายการ : พิมพ์ชื่อเครื่อง รุ่น หรือยี่ห้อ แล้วกดเพิ่มจากรายการเดิม (มีราคาล่าสุดให้)" aria-label="ค้นหาเพื่อเพิ่มรายการ"><button class="btn" id="bBlank">${f.pairLines?(quoteKind(q.fee)==="saleCal"?"+ เครื่อง (สินค้า + สอบเทียบ)":"+ เครื่อง (ซ่อม + สอบเทียบ)"):"+ บรรทัดว่าง"}</button></div><div class="catbox" id="kList"></div>` : ""}
     ${selbar}
     <div style="overflow-x:auto"><table class="it"><thead>${head}</thead><tbody>${body}</tbody></table></div>
@@ -1396,11 +1396,11 @@ function renderSide(){
   $("side").innerHTML = ck + sum + files + portal + historyCard();
   bindSide();
 }
-/* ติดตาม 7/14/30 วันหลังส่ง */
+/* ติดตาม 3/7/14/30 วันหลังส่ง (ตรงกับ v_Qt_FollowState) */
 function followDue(q){
   const st = qStatus(q), age = (st==="SUBMIT"||st==="PARTIAL") && q.date ? days(q.date, ASOF) : null;
   if (age == null) return null;
-  const lv = [7,14,30].filter(d=>age>=d).pop()||0, last = q.logs[q.logs.length-1];
+  const lv = [3,7,14,30].filter(d=>age>=d).pop()||0, last = q.logs[q.logs.length-1];
   const due = lv && (!last || last.date < addDays(q.date,lv)) || (last && last.next && last.next<=ASOF);
   return { age, due, next: last && last.next };
 }
@@ -1414,7 +1414,7 @@ function historyCard(){
   if (!saved) return "";
   const fu = followDue(q), items = historyItems(q);
   return `<div class="sect sbody"><div class="side-h"><h2>ติดต่อและประวัติ</h2></div>
-    ${fu ? `<div class="hint${fu.due ? " danger" : " info"}">${fu.due ? "<b>ต้องติดตามวันนี้</b> · " : ""}ส่งมาแล้ว ${fu.age} วัน (เตือนที่ 7 / 14 / 30 วัน)${fu.next ? " · นัดไว้ " + esc(fmtD(fu.next)) : ""}</div>` : ""}
+    ${fu ? `<div class="hint${fu.due ? " danger" : " info"}">${fu.due ? "<b>ต้องติดตามวันนี้</b> · " : ""}ส่งมาแล้ว ${fu.age} วัน (เตือนที่ 3 / 7 / 14 / 30 วัน)${fu.next ? " · นัดไว้ " + esc(fmtD(fu.next)) : ""}</div>` : ""}
     <div class="inline" style="flex-wrap:wrap;margin-bottom:8px">${fu ? `<button class="btn sm primary" data-fu>+ บันทึกการติดตาม PO</button>` : ""}${q.cid ? `<button class="btn sm" data-act-log>+ บันทึกการติดต่อลูกค้า</button>` : ""}</div>
     ${items.length ? `<ul class="tl">${items.slice(0,5).map(x=>`<li>${x.h}</li>`).join("")}</ul>` : `<div class="lmeta">ยังไม่มีประวัติ</div>`}
     ${items.length > 5 || (q.revs||[]).length ? `<button class="btn sm ghost" data-allhist>ดูทั้งหมด${items.length > 5 ? " " + items.length + " รายการ" : ""}${(q.revs||[]).length ? " · Revision ก่อนหน้า " + q.revs.length + " ฉบับ" : ""}</button>` : ""}</div>`;
@@ -1657,6 +1657,64 @@ async function priceHistory(line, li){
     render();
   });
 }
+/* ---------- ชุดรายการสำเร็จรูป (Qt_Kit) : ชุดของลูกค้ารายนี้ขึ้นก่อน แล้วชุดทั่วไป เรียงตามที่ใช้บ่อย ---------- */
+const KIT_KEYS = ["desc","manuf","model","sn","qty","up","disc","calid","fault","svc","type","anab","tisi","cert"];
+function kitLinesOf(q, shared){
+  return q.lines.filter(l => l.st !== "CANCEL").map(l => {
+    const x = {}; KIT_KEYS.forEach(k => { x[k] = l[k] == null ? "" : l[k]; });
+    x.qty = +l.qty || 1; x.up = +l.up || 0; x.disc = +l.disc || 0;
+    if (shared) { x.sn = ""; x.calid = ""; }   /* ชุดทั่วไปไม่เก็บเลขเครื่องของลูกค้า */
+    return x;
+  });
+}
+async function kitDlg(){
+  if (!edit) { toast("กดแก้ไขก่อนจึงเพิ่มชุดรายการได้"); return; }
+  const d = await call("kits" + (Q.cid ? "?cid=" + encodeURIComponent(Q.cid) : ""));
+  if (!d) return;
+  const rows = d.rows || [];
+  const body = rows.length ? `<div class="gridwrap"><table class="grid"><thead><tr><th>ชุด</th><th>ใช้กับ</th><th class="r">บรรทัด</th><th class="r">ยอด</th><th class="r">ใช้แล้ว</th><th></th></tr></thead><tbody>
+    ${rows.map(k => `<tr><td><b>${esc(k.name)}</b><span class="age">${esc(k.lines.slice(0,3).map(l=>baseName(l.desc)||l.model).join(" · "))}${k.lines.length>3?" …":""}</span>${k.note?`<span class="age">${esc(k.note)}</span>`:""}</td>
+      <td>${k.cid ? esc(k.cust || k.cid) : `<span class="badge t-neutral">ทุกลูกค้า</span>`}</td><td class="r">${k.n}</td><td class="r">${fmtM(k.amount)}</td><td class="r">${k.used}</td>
+      <td style="white-space:nowrap"><button class="btn sm primary" data-kit-use="${k.id}">ใช้ชุดนี้</button>${k.canEdit?` <button class="btn sm ghost" data-kit-void="${k.id}">เลิกใช้</button>`:""}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty">ยังไม่มีชุดรายการ${Q.cid ? "ของลูกค้ารายนี้หรือชุดทั่วไป" : ""} · เปิดใบที่มีรายการแล้วกด "บันทึกเป็นชุด"</div>`;
+  showModal("ชุดรายการสำเร็จรูป", body + `<div class="mfoot"><span class="lmeta">ราคาในชุดเป็นราคาตอนบันทึก ตรวจราคาอีกครั้งก่อนส่งใบ</span><span class="sp"></span><button class="btn" data-close>ปิด</button></div>`, 820);
+  $("mBody").onclick = async e => {
+    const u = e.target.closest("[data-kit-use]"), v = e.target.closest("[data-kit-void]");
+    if (u) {
+      const k = rows.find(x => x.id === +u.dataset.kitUse); if (!k) return;
+      const kind = pairKindOf(Q.fee);
+      k.lines.forEach(l => {
+        const o = Object.assign({}, l, { last: l.up || null });
+        if (!kind && isSvc(o.svc) && o.svc !== "cal") { o.svc = ""; o.desc = baseName(o.desc); }   /* ใบธรรมดาไม่ใช้คู่บรรทัด */
+        Q.lines.push(newItem(o));
+      });
+      if (kind) ensurePairMeta(Q.lines, kind);
+      call("kit-used", { id: k.id });
+      closeModal(); stashDraft(); render();
+      toast("เพิ่ม " + k.lines.length + " บรรทัดจากชุด " + k.name);
+    } else if (v) {
+      if (!confirm("เลิกใช้ชุดนี้? (ใบเสนอราคาที่ใช้ชุดไปแล้วไม่เปลี่ยน)")) return;
+      if (await call("kit-void", { id: +v.dataset.kitVoid })) { closeModal(); kitDlg(); }
+    }
+  };
+}
+function kitSaveDlg(){
+  if (edit) readForm();
+  const n = Q.lines.filter(l => l.st !== "CANCEL").length;
+  if (!n) { toast("ยังไม่มีรายการ"); return; }
+  showModal("บันทึกรายการเป็นชุด", `<div class="form" style="grid-template-columns:1fr">
+      <div><label for="kName">ชื่อชุด</label><input id="kName" maxlength="150" value="${esc((Q.cust ? Q.cust + " · " : "") + "ชุดเครื่องมือ " + n + " รายการ")}"></div>
+      <div><label>ใช้กับ</label><div class="chk">
+        ${Q.cid ? `<label><input type="radio" name="kScope" value="cust" checked> เฉพาะลูกค้า ${esc(Q.cust || Q.cid)} (เก็บ S/N และ ID เครื่องด้วย)</label>` : ""}
+        <label><input type="radio" name="kScope" value="all"${Q.cid ? "" : " checked"}> ทุกลูกค้า (ไม่เก็บ S/N และ ID เครื่อง)</label></div></div>
+      <div><label for="kNote">หมายเหตุ</label><input id="kNote" maxlength="300" placeholder="เช่น เครื่องที่ส่งสอบเทียบทุกเดือนมีนาคม"></div></div>
+    <div class="mfoot"><span class="lmeta">${n} บรรทัด · ราคาตามใบนี้</span><span class="sp"></span><button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="kGo">บันทึกชุด</button></div>`, 560);
+  $("kGo").onclick = async () => {
+    const shared = (document.querySelector("input[name=kScope]:checked") || {}).value !== "cust";
+    const r = await call("kit", { name: $("kName").value.trim(), cid: shared ? null : Q.cid, note: $("kNote").value.trim(), fromQn: Q.no || null, lines: kitLinesOf(Q, shared) });
+    if (r) { closeModal(); toast("บันทึกชุดแล้ว " + r.n + " บรรทัด"); }
+  };
+}
 function parseCsv(text){
   const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(x => x.trim());
   if (!lines.length) return [];
@@ -1722,6 +1780,8 @@ document.addEventListener("click", e=>{
   const b = e.target.closest("[data-ph]"); if(b){ e.stopPropagation(); readForm(); priceHistory(Q.lines[+b.dataset.ph], +b.dataset.ph); return; }
   const c = e.target.closest("[data-phc]"); if(c){ const x=CATX[+c.dataset.phc]; priceHistory({model:x.model, desc:x.desc, up:x.price}, null); return; }
   const imp = e.target.closest("[data-csv-imp]"); if(imp){ e.preventDefault(); const f=$("csvImp"); if(f){ f.value=""; f.click(); } }
+  if (e.target.closest("[data-kit-open]")) { e.preventDefault(); readForm(); kitDlg(); return; }
+  if (e.target.closest("[data-kit-save]")) { e.preventDefault(); kitSaveDlg(); }
 });
 document.addEventListener("change", e=>{
   if (e.target && e.target.id === "csvImp" && e.target.files && e.target.files[0]) {
