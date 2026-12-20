@@ -2289,6 +2289,349 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
+
+  # ---------------- เครื่องมือบัญชีรอบห้า (Account_Tools.sql ขั้น 63 · modules/finance/tools.js) ----------------
+  /api/account/tools/setting:
+    get:
+      tags: [finance]
+      summary: "ค่าตั้งบัญชี : พร้อมเพย์ อีเมล e-Tax ใบแจ้งยอดอัตโนมัติ วงเงินสดย่อย"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "บันทึกค่าตั้งบัญชี"
+      description: "ผู้จัดการเท่านั้น (SALES_MGR / GM / MD)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/close:
+    get:
+      tags: [finance]
+      summary: "งวดบัญชี 12 เดือนของปีและประวัติปิด / เปิด"
+      parameters:
+        - { name: year, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "ปิดงวด {month, reason, force} : มีหัวข้อต้องแก้ = ปิดไม่ได้ เว้นผู้จัดการใส่ force + เหตุผล"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/close/check:
+    get:
+      tags: [finance]
+      summary: "ตรวจรายการค้างก่อนปิดงวด (ธนาคาร รายจ่ายรออนุมัติ ฉบับร่าง ภาษีซื้อ สมุดรายวัน และคำเตือน)"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/close-reopen:
+    post:
+      tags: [finance]
+      summary: "เปิดงวดที่ปิดแล้ว {month, reason} : GM / MD เท่านั้น"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/vat-lines:
+    get:
+      tags: [finance]
+      summary: "ภาษีขาย / ซื้อรายใบ (v_Ac_VatLine)"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+        - { name: side, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/issues:
+    get:
+      tags: [finance]
+      summary: "ตรวจภาษีซื้อ : ซ้ำ เกิน 6 เดือน (ใช้สิทธิ์ไม่ได้) เลขผู้เสียภาษีผิด / ไม่มี ไม่มีเลขใบกำกับ อัตราไม่ตรง"
+      parameters:
+        - { name: month, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/pp30:
+    get:
+      tags: [finance]
+      summary: "ภ.พ.30 รายเดือน ไม่นับภาษีซื้อที่ใช้สิทธิ์ไม่ได้ พร้อมเครดิตยกไป"
+      parameters:
+        - { name: year, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/vat-report:
+    get:
+      tags: [finance]
+      summary: "รายงานภาษีขาย / ภาษีซื้อ (CSV)"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+        - { name: side, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/wht-file:
+    get:
+      tags: [finance]
+      summary: "ไฟล์ ภ.ง.ด.3 / 53 คั่นด้วย | (ร่าง ตรวจกับโปรแกรมของกรมสรรพากรก่อนยื่น) หรือ CSV"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+        - { name: form, in: query, required: true, schema: { type: string } }
+        - { name: fmt, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/tax/parties:
+    get:
+      tags: [finance]
+      summary: "ทะเบียนผู้ขาย / คู่ค้า และชื่อที่ยังไม่มีเลขผู้เสียภาษีที่ถูกต้อง"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "บันทึก / ลบ ทะเบียนผู้ขาย (ตรวจหลักตรวจสอบเลขผู้เสียภาษี)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun:
+    get:
+      tags: [finance]
+      summary: "รอบจ่ายผู้ขาย"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "สร้างรอบจ่าย (ร่าง) {payDate, note, items:[{src, ref}]} ยอดจากระบบ"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun/candidates:
+    get:
+      tags: [finance]
+      summary: "ใบค้างจ่าย : ใบรับของจัดซื้อและใบตั้งหนี้ APN ที่ยังไม่อยู่ในรอบ"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun/{id}:
+    get:
+      tags: [finance]
+      summary: "รายละเอียดรอบจ่าย"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun/{id}/bank.csv:
+    get:
+      tags: [finance]
+      summary: "ไฟล์โอนเงินรวมตามผู้ขาย (หลังอนุมัติ)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun-approve:
+    post:
+      tags: [finance]
+      summary: "อนุมัติรอบจ่าย {id} : ผู้อนุมัติต้องไม่ใช่ผู้สร้าง"
+      description: "ผู้จัดการเท่านั้น (SALES_MGR / GM / MD)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun-pay:
+    post:
+      tags: [finance]
+      summary: "บันทึกจ่ายตามรอบ {id} : ใบรับของผ่าน sp_Pd_PayReceipt  APN รวมเป็น PMN ต่อผู้ขาย"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/payrun-void:
+    post:
+      tags: [finance]
+      summary: "ยกเลิกรอบที่ยังไม่มีรายการจ่ายแล้ว {id, reason}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/statement/list:
+    get:
+      tags: [finance]
+      summary: "ลูกค้าที่มียอดค้าง อีเมล การรับอัตโนมัติ และส่งล่าสุด"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/statement:
+    get:
+      tags: [finance]
+      summary: "ใบแจ้งยอดลูกค้า : ใบค้าง อายุหนี้ รับชำระ 90 วัน และประวัติส่ง"
+      parameters:
+        - { name: cid, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/statement/send:
+    post:
+      tags: [finance]
+      summary: "ส่งใบแจ้งยอดทางอีเมล {cid, to} เข้าคิว outbox"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/statement/optin:
+    post:
+      tags: [finance]
+      summary: "เปิด / ปิดรับใบแจ้งยอดอัตโนมัติ {cid, email, on}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/promptpay.svg:
+    get:
+      tags: [finance]
+      summary: "QR พร้อมเพย์ตามยอด (SVG) : 404 เมื่อยังไม่เปิดพร้อมเพย์"
+      parameters:
+        - { name: amount, in: query, required: false, schema: { type: number } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/journal:
+    get:
+      tags: [finance]
+      summary: "สมุดรายวันจากเอกสาร (JSON หรือ fmt=csv)"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+        - { name: fmt, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/journal/tb:
+    get:
+      tags: [finance]
+      summary: "งบทดลองเดือนและสะสมปี (JSON หรือ fmt=csv)"
+      parameters:
+        - { name: month, in: query, required: true, schema: { type: string } }
+        - { name: fmt, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/gl:
+    get:
+      tags: [finance]
+      summary: "ผังบัญชี คู่บัญชี และการจับคู่รหัสค่าใช้จ่าย"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/gl/account:
+    post:
+      tags: [finance]
+      summary: "เพิ่ม / แก้รหัสบัญชี"
+      description: "ผู้จัดการเท่านั้น (SALES_MGR / GM / MD)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/gl/map:
+    post:
+      tags: [finance]
+      summary: "เปลี่ยนรหัสบัญชีของคู่บัญชี {key, acct}"
+      description: "ผู้จัดการเท่านั้น (SALES_MGR / GM / MD)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/gl/expmap:
+    post:
+      tags: [finance]
+      summary: "จับคู่รหัสค่าใช้จ่ายกับรหัสบัญชี {expCode, acct} (acct ว่าง = ลบ)"
+      description: "ผู้จัดการเท่านั้น (SALES_MGR / GM / MD)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/assets:
+    get:
+      tags: [finance]
+      summary: "ทะเบียนสินทรัพย์ ค่าเสื่อมสะสม และมูลค่าสุทธิ ณ วันที่"
+      parameters:
+        - { name: asof, in: query, required: false, schema: { type: string } }
+        - { name: all, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/assets/{id}:
+    get:
+      tags: [finance]
+      summary: "ตารางค่าเสื่อมรายเดือนของสินทรัพย์"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/asset:
+    post:
+      tags: [finance]
+      summary: "เพิ่ม / แก้สินทรัพย์ (เดือนค่าเสื่อมที่ปิดแล้ว แก้ราคาทุน อายุ วันที่ไม่ได้)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/asset-dispose:
+    post:
+      tags: [finance]
+      summary: "บันทึกจำหน่ายสินทรัพย์ {id, date, amount, note}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/asset-void:
+    post:
+      tags: [finance]
+      summary: "ยกเลิกสินทรัพย์ที่บันทึกผิด {id, reason}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/petty:
+    get:
+      tags: [finance]
+      summary: "เงินสดย่อย : วงเงิน คงเหลือ ใบสำคัญ และการเบิกชดเชย"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/petty-voucher:
+    post:
+      tags: [finance]
+      summary: "ใบสำคัญจ่ายเงินสดย่อย (PCV) ไม่เกินคงเหลือ"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/petty-voucher-void:
+    post:
+      tags: [finance]
+      summary: "ยกเลิกใบสำคัญที่ยังไม่เบิกชดเชย {id, reason}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/petty-replenish:
+    post:
+      tags: [finance]
+      summary: "เบิกชดเชยใบที่รอทั้งหมดถึงวันที่ {date, bankRef}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/etax-mail:
+    get:
+      tags: [finance]
+      summary: "ประวัติส่ง e-Tax ทางอีเมล"
+      parameters:
+        - { name: no, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "ส่งใบกำกับ / ใบเสร็จ (PDF) ทางอีเมล {kind, no, to} สำเนาถึงระบบรับของ สพธอ. : ต้องเปิดในค่าตั้งก่อน"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     cookieAuth:

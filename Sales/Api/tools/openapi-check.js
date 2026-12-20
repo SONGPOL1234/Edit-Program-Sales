@@ -23,7 +23,7 @@ const pages = [path.join(ROOT, 'public'), ...fs.readdirSync(path.join(ROOT, 'mod
   .flatMap(d => walk(d, /\.(html|js)$/));
 const called = new Set();
 for (const f of pages) {
-  for (const m of fs.readFileSync(f, 'utf8').matchAll(/["'`](\/api\/[a-z0-9/_-]+)/g)) {
+  for (const m of fs.readFileSync(f, 'utf8').matchAll(/["'`](\/api\/[a-z0-9/_.-]+[a-z0-9_-])/g)) {
     const p = m[1].replace(/\/$/, '');
     if (p.split('/').length > 3 || ['/api/health', '/api/notify', '/api/logs', '/api/outbox', '/api/audit', '/api/ops', '/api/pipeline', '/api/quotation', '/api/kpi'].includes(p)) called.add(p);
   }
