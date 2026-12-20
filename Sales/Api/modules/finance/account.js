@@ -1112,6 +1112,8 @@ router.use(require('./books').router);
 router.use(require('./docs'));
 /* e-Tax Invoice / e-Receipt (XML + ชุดข้อมูลสำหรับผู้ให้บริการกรมสรรพากร) */
 router.use(require('./etax'));
+/* เครื่องมือบัญชีรอบห้า : ปิดงวด ภาษี รอบจ่าย ใบแจ้งยอด พร้อมเพย์ สมุดรายวัน สินทรัพย์ เงินสดย่อย e-Tax อีเมล (Account_Tools.sql) */
+router.use(require('./tools'));
 /* Predictive Insights เบา ๆ : พยากรณ์รายได้ / รับเงินเดือนถัดไป + DSO + หนี้เกินกำหนด */
 router.use('/insights', require('./insights'));
 

@@ -408,6 +408,10 @@ router.post('/expense-doc', wrap(async (req, res) => {
     .input('UserName', sql.NVarChar(100), userOf(req))
     .output('DocNo', sql.NVarChar(12))
     .execute('dbo.sp_Ac_IssueExpenseDoc');
+  /* วันที่ใบกำกับผู้ขาย (Account_Tools.sql) : ใช้ตรวจสิทธิ์ภาษีซื้อ 6 เดือนและรายงานภาษีซื้อ */
+  const supDate = date(x.supDate, 'วันที่ใบกำกับผู้ขาย');
+  if (supDate) await (await pool()).request().input('I', sql.Int, id).input('D', sql.Date, supDate)
+    .query("IF COL_LENGTH('dbo.Ac_Expense', 'SupInvoiceDate') IS NOT NULL EXEC sp_executesql N'UPDATE dbo.Ac_Expense SET SupInvoiceDate=@D WHERE ExpenseId=@I', N'@I INT, @D DATE', @I, @D");
   res.json({ ok: true, no: r.output.DocNo });
 }));
 

@@ -85,6 +85,9 @@ app.post('/api/customer/succeed', auth.need('ACCOUNT', ...auth.MANAGERS));
 app.post(['/api/account/writeoff-approve', '/api/account/expense-approve'], auth.need(...auth.MANAGERS));
 /* เปลี่ยนผู้ออกเอกสารบัญชี (โปรแกรมเดิม / ระบบนี้) : ผู้จัดการเท่านั้น ผู้ดูแลระบบไม่ผ่าน */
 app.post('/api/account/series', auth.needStrict(...auth.MANAGERS));
+/* เครื่องมือบัญชี : ค่าตั้ง (พร้อมเพย์ / อีเมลออกนอกบริษัท / วงเงินสดย่อย) และผังบัญชี = ผู้จัดการ (ผู้ดูแลระบบผ่าน)  อนุมัติรอบจ่าย = ผู้จัดการเท่านั้น */
+app.post(['/api/account/tools/setting', '/api/account/gl/account', '/api/account/gl/map', '/api/account/gl/expmap'], auth.need(...auth.MANAGERS));
+app.post('/api/account/payrun-approve', auth.needStrict(...auth.MANAGERS));
 app.use(['/api/account', '/api/finance'], auth.need('ACCOUNT', ...auth.MANAGERS));
 app.use('/api/quotation', sales.api);
 /* เส้นทางอ่านเพิ่มของ sales คืนทุกใบ : เฉพาะผู้ที่เห็นทั้งหมด (เหมือน crm / training) */

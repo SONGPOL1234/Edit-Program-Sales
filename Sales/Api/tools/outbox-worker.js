@@ -30,7 +30,14 @@ async function drain() {
     try { payload = row.Payload ? JSON.parse(row.Payload) : {}; } catch (_) { /* payload ไม่ครบ ยังใช้ค่าเริ่มต้นได้ */ }
     try {
       if (!configured()) throw new Error('ไม่ได้ตั้ง SMTP_HOST, NOTIFY_WEBHOOK หรือ LINE_TOKEN');
-      const ch = await deliver({ to: payload.to || null, subject: payload.subject || row.EventType, text: payload.text || '' });
+      /* e-Tax Invoice by Email : สร้าง PDF/A-3 ตอนส่ง (ข้อมูลล่าสุดของเอกสาร) แนบไปกับอีเมล */
+      let attachments = null;
+      if (payload.etax && payload.etax.kind && payload.etax.no) {
+        const f = await require('../modules/finance/etax').pdfOf(payload.etax.kind, payload.etax.no);
+        attachments = [{ name: f.name, type: 'application/pdf', bytes: f.bytes }];
+      }
+      const ch = await deliver({ to: payload.to || null, cc: payload.cc || null, subject: payload.subject || row.EventType, text: payload.text || '',
+        attachments, mailOnly: !!payload.mailOnly });
       if (!ch.length) throw new Error('ไม่มีช่องทางที่ตรงข้อมูล (เช่น SMTP แต่ผู้รับไม่มีอีเมล)');
       await p.request().input('Id', sql.BigInt, id)
         .query("UPDATE dbo.Sys_Outbox SET Status = 'SENT', SentAt = SYSDATETIME(), LastError = NULL WHERE OutboxID = @Id");

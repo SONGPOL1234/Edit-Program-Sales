@@ -147,14 +147,18 @@ router.get('/etax/:kind/*no/xml', wrap(async (req, res) => {
   res.type('application/xml; charset=utf-8').send(toXml(p));
 }));
 
+/* PDF/A-3 พร้อม XML ฝัง : ใช้ทั้งปุ่มดาวน์โหลด และไฟล์แนบ e-Tax Invoice by Email (tools/outbox-worker.js) */
+async function pdfOf(kind, no) {
+  const p = await packet(kind, no);
+  const signed = signHook(await buildInvoicePdf(p, { xml: toXml(p), xmlName: p.no + '.xml' }));
+  return { no: p.no, buyer: p.buyer || {}, bytes: Buffer.from(signed.bytes), name: 'etax-' + String(p.no || 'etax').replace(/[/\\#?&%\s]+/g, '_') + '.pdf' };
+}
+
 router.get('/etax/:kind/*no/pdf', wrap(async (req, res) => {
-  const p = await packet(req.params.kind, noOf(req));
-  const xml = toXml(p);
-  const signed = signHook(await buildInvoicePdf(p, { xml, xmlName: p.no + '.xml' }));
-  const name = String(p.no || 'etax').replace(/[/\\#?&%\s]+/g, '_');
+  const f = await pdfOf(req.params.kind, noOf(req));
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', 'inline; filename="etax-' + name + '.pdf"');
-  res.send(Buffer.from(signed.bytes));
+  res.setHeader('Content-Disposition', 'inline; filename="' + f.name + '"');
+  res.send(f.bytes);
 }));
 
 router.get('/etax/:kind/{*no}', wrap(async (req, res) => {
@@ -162,3 +166,5 @@ router.get('/etax/:kind/{*no}', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.pdfOf = pdfOf;
+module.exports.packet = packet;

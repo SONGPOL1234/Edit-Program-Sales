@@ -145,7 +145,7 @@ async function detail(kind, no) {
   if (kind === 'ap') {
     const h = (await run(null, `SELECT a.*, p.PmNo, p.PayDate FROM dbo.Ac_Ap a LEFT JOIN dbo.Ac_Pm p ON p.PmId=a.PmId WHERE a.ApNo=@N`, [['N', sql.NVarChar(16), no]])).recordset[0];
     if (!h) return null;
-    return { head: { src: 'SALES', id: h.ApId, book: h.Status, no: tx(h.ApNo), date: day(h.ApDate), supInv: tx(h.SupInvoiceNo), sid: null, supp: tx(h.SupplierName), expCode: tx(h.ExpCode), expName: null, po: tx(h.PONo), due: day(h.DueDate), total: r2(h.Net), discount: 0, vatPct: Number(h.VatPct), vat: r2(h.Vat), whtPct: Number(h.WhtPct), wht: r2(h.Wht), grand: r2(h.Grand), remarks: tx(h.Note) || tx(h.VoidReason), paid: !!h.Paid, paidDate: day(h.PayDate) },
+    return { head: { src: 'SALES', id: h.ApId, book: h.Status, no: tx(h.ApNo), date: day(h.ApDate), supInv: tx(h.SupInvoiceNo), supDate: day(h.SupInvoiceDate), sid: null, supp: tx(h.SupplierName), expCode: tx(h.ExpCode), expName: null, po: tx(h.PONo), due: day(h.DueDate), total: r2(h.Net), discount: 0, vatPct: Number(h.VatPct), vat: r2(h.Vat), whtPct: Number(h.WhtPct), wht: r2(h.Wht), grand: r2(h.Grand), remarks: tx(h.Note) || tx(h.VoidReason), paid: !!h.Paid, paidDate: day(h.PayDate) },
       lines: [], links: h.PmNo ? [{ kind: 'pm', no: tx(h.PmNo), date: day(h.PayDate), amount: r2(h.Grand), note: 'ใบสำคัญจ่าย' }] : [] };
   }
   const h = (await run(null, `SELECT * FROM dbo.Ac_Pm WHERE PmNo=@N`, [['N', sql.NVarChar(16), no]])).recordset[0];
@@ -326,11 +326,11 @@ async function saveAp(b, user) {
     await openMonth(db, d0);
     if (code && !(await run(db, `SELECT 1 ok FROM dbo.tblExpData WHERE LTRIM(RTRIM(ExpCode))=@C`, [['C', sql.NVarChar(15), code]])).recordset[0]) bad('ไม่พบรหัสค่าใช้จ่าย');
     let out = no;
-    const vals = [['D', sql.Date, d0], ['S', sql.NVarChar(200), supplier], ['SI', sql.NVarChar(30), str(b.supInv, 30)], ['PO', sql.NVarChar(40), str(b.po, 40)], ['E', sql.NVarChar(15), code], ['Due', sql.Date, date(b.due, 'ครบกำหนด')], ['Net', sql.Decimal(18, 2), net], ['VP', sql.Decimal(5, 2), vatPct], ['V', sql.Decimal(18, 2), vat], ['WP', sql.Decimal(5, 2), whtPct], ['W', sql.Decimal(18, 2), wht], ['G', sql.Decimal(18, 2), grand], ['Note', sql.NVarChar(400), str(b.note, 400)], ['U', sql.NVarChar(100), user]];
-    if (!out) { out = await nextNo(db, 'APN', d0); await run(db, `INSERT dbo.Ac_Ap (ApNo,Status,ApDate,SupplierName,SupInvoiceNo,PONo,ExpCode,DueDate,Net,VatPct,Vat,WhtPct,Wht,Grand,Note,CreatedBy) VALUES (@N,'D',@D,@S,@SI,@PO,@E,@Due,@Net,@VP,@V,@WP,@W,@G,@Note,@U)`, [['N', sql.NVarChar(16), out], ...vals]); }
+    const vals = [['D', sql.Date, d0], ['S', sql.NVarChar(200), supplier], ['SI', sql.NVarChar(30), str(b.supInv, 30)], ['SID', sql.Date, date(b.supDate, 'วันที่ใบกำกับผู้ขาย')], ['PO', sql.NVarChar(40), str(b.po, 40)], ['E', sql.NVarChar(15), code], ['Due', sql.Date, date(b.due, 'ครบกำหนด')], ['Net', sql.Decimal(18, 2), net], ['VP', sql.Decimal(5, 2), vatPct], ['V', sql.Decimal(18, 2), vat], ['WP', sql.Decimal(5, 2), whtPct], ['W', sql.Decimal(18, 2), wht], ['G', sql.Decimal(18, 2), grand], ['Note', sql.NVarChar(400), str(b.note, 400)], ['U', sql.NVarChar(100), user]];
+    if (!out) { out = await nextNo(db, 'APN', d0); await run(db, `INSERT dbo.Ac_Ap (ApNo,Status,ApDate,SupplierName,SupInvoiceNo,SupInvoiceDate,PONo,ExpCode,DueDate,Net,VatPct,Vat,WhtPct,Wht,Grand,Note,CreatedBy) VALUES (@N,'D',@D,@S,@SI,@SID,@PO,@E,@Due,@Net,@VP,@V,@WP,@W,@G,@Note,@U)`, [['N', sql.NVarChar(16), out], ...vals]); }
     else {
       if (!(await run(db, `SELECT 1 ok FROM dbo.Ac_Ap WHERE ApNo=@N AND Status='D'`, [['N', sql.NVarChar(16), out]])).recordset[0]) bad('แก้ได้เฉพาะฉบับร่าง');
-      await run(db, `UPDATE dbo.Ac_Ap SET ApDate=@D,SupplierName=@S,SupInvoiceNo=@SI,PONo=@PO,ExpCode=@E,DueDate=@Due,Net=@Net,VatPct=@VP,Vat=@V,WhtPct=@WP,Wht=@W,Grand=@G,Note=@Note,UpdatedBy=@U,UpdatedAt=SYSDATETIME() WHERE ApNo=@N`, [['N', sql.NVarChar(16), out], ...vals]);
+      await run(db, `UPDATE dbo.Ac_Ap SET ApDate=@D,SupplierName=@S,SupInvoiceNo=@SI,SupInvoiceDate=@SID,PONo=@PO,ExpCode=@E,DueDate=@Due,Net=@Net,VatPct=@VP,Vat=@V,WhtPct=@WP,Wht=@W,Grand=@G,Note=@Note,UpdatedBy=@U,UpdatedAt=SYSDATETIME() WHERE ApNo=@N`, [['N', sql.NVarChar(16), out], ...vals]);
     }
     return out;
   });
@@ -492,4 +492,5 @@ router.post('/book', wrap(async (req, res) => {
   res.json({ ok: true, no });
 }));
 
-module.exports = { router, list, detail };
+/* act / assertIssuer ใช้ซ้ำในรอบจ่ายเจ้าหนี้ (tools.js) : ออก PMN ผ่านกติกาเดียวกับหน้าเอกสาร */
+module.exports = { router, list, detail, act, assertIssuer };

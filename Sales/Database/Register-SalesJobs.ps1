@@ -5,7 +5,7 @@
 # งานทำงานแม้ไม่มีคน login (ค่าเริ่มต้น -LogonType S4U ต้องเปิด PowerShell แบบ Administrator ตอนลงทะเบียน)
 #   สำรองไปไดรฟ์เครือข่าย หรือ SQL Server อยู่เครื่องอื่น : -LogonType Password -Account DOMAIN\svc-sales (ถามรหัสผ่านครั้งเดียว)
 param(
-  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Commission', 'Notify', 'NotifyUrgent', 'Weekly', 'CreditHold', 'Outbox', 'Backup')]
+  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Commission', 'Notify', 'NotifyUrgent', 'Weekly', 'CreditHold', 'Outbox', 'Statement', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
   [string]$Database = 'CalLAB_Test',
@@ -39,6 +39,7 @@ switch ($Job) {
   'Weekly'     { Invoke-Node @('tools/weekly-report.js', '--send'); return }
   'CreditHold' { Invoke-SalesSql 'EXEC dbo.sp_Cus_RefreshCreditHold;'; return }
   'Outbox'     { Invoke-Node @('tools/outbox-worker.js'); return }
+  'Statement'  { Invoke-Node @('tools/statement-mail.js'); return }
   'Backup'     { & (Join-Path $Api 'tools\backup-sales.ps1') -Server $Server -Database $Database; return }
 }
 
@@ -89,5 +90,7 @@ Register-SalesJob 'Sales - Notify Approvals' 'NotifyUrgent' $urgent 'ทุก 1
 $outbox = New-ScheduledTaskTrigger -Daily -At '00:00'
 $outbox.Repetition = (New-ScheduledTaskTrigger -Once -At '00:00' -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Hours 24)).Repetition
 Register-SalesJob 'Sales - Outbox' 'Outbox' $outbox 'ทุก 5 นาที ส่งงานค้างในคิว outbox (อีเมลใบเสนอราคา แจ้งระงับวงเงิน สรุปค่าคอม) พร้อมลองใหม่'
+# ใบแจ้งยอดลูกค้าอัตโนมัติ : ตรวจทุกวัน 08:30 ส่งจริงเฉพาะเมื่อผู้จัดการเปิดที่หน้า ค่าตั้งบัญชี ในวันที่ตั้งไว้ และลูกค้าที่เปิดรับ (เดือนละครั้ง)
+Register-SalesJob 'Sales - Statement' 'Statement' (New-ScheduledTaskTrigger -Daily -At '08:30') 'ทุกวัน 08:30 เข้าคิวใบแจ้งยอดลูกค้าที่เปิดรับ (ทำงานเฉพาะเมื่อเปิดส่งอัตโนมัติและตรงวันที่ตั้ง)'
 Register-SalesJob 'Sales - Weekly Report' 'Weekly' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:30') 'เช้าวันจันทร์ ส่งสรุปผู้บริหาร'
 & (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database -LogonType $LogonType -Account $Account -Credential $cred

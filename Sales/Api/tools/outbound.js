@@ -10,7 +10,25 @@ function configured() {
   return !!(process.env.SMTP_HOST || process.env.NOTIFY_WEBHOOK || (process.env.LINE_TOKEN && process.env.LINE_TO));
 }
 
-function smtpSend({ to, subject, text }) {
+/* เนื้ออีเมล : ข้อความล้วน หรือ multipart/mixed เมื่อมีไฟล์แนบ (attachments = [{ name, type, bytes }]) */
+function mimeBody({ from, to, cc, subject, text, attachments }) {
+  const b64 = s => Buffer.from(s).toString('base64');
+  const fold = s => s.replace(/.{1,76}/g, '$&\r\n');
+  const head = `From: ${from}\r\nTo: ${to}\r\n${cc ? `Cc: ${cc}\r\n` : ''}Subject: =?UTF-8?B?${b64(subject)}?=\r\nMIME-Version: 1.0\r\n`;
+  const plain = String(text || '').replace(/^\./gm, '..');
+  if (!attachments || !attachments.length) return head + `Content-Type: text/plain; charset=UTF-8\r\n\r\n${plain}\r\n`;
+  const bound = 'sales-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+  let out = head + `Content-Type: multipart/mixed; boundary="${bound}"\r\n\r\n`
+    + `--${bound}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${fold(b64(plain))}`;
+  for (const a of attachments) {
+    const name = `=?UTF-8?B?${b64(a.name)}?=`;
+    out += `--${bound}\r\nContent-Type: ${a.type || 'application/octet-stream'}; name="${name}"\r\nContent-Transfer-Encoding: base64\r\n`
+      + `Content-Disposition: attachment; filename="${name}"\r\n\r\n${fold(Buffer.from(a.bytes).toString('base64'))}`;
+  }
+  return out + `--${bound}--\r\n`;
+}
+
+function smtpSend({ to, cc, subject, text, attachments }) {
   const host = process.env.SMTP_HOST;
   const port = +(process.env.SMTP_PORT || 587);
   const user = process.env.SMTP_USER || '';
@@ -24,7 +42,8 @@ function smtpSend({ to, subject, text }) {
     let stage = 'banner';
     const say = line => sock.write(line + '\r\n');
     const b64 = s => Buffer.from(s).toString('base64');
-    const body = `From: ${from}\r\nTo: ${to}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${String(text).replace(/^\./gm, '..')}\r\n.\r\n`;
+    const body = mimeBody({ from, to, cc, subject, text, attachments }) + '.\r\n';
+    const rcpts = [to].concat(cc ? String(cc).split(/[,;]\s*/) : []).filter(Boolean);
     function step(code) {
       if (stage === 'banner' && code === 220) { stage = 'ehlo'; say('EHLO sales-api'); return; }
       if (stage === 'ehlo' && code === 250) {
@@ -47,8 +66,8 @@ function smtpSend({ to, subject, text }) {
       if (stage === 'auth' && code === 334) { stage = 'user'; say(b64(user)); return; }
       if (stage === 'user' && code === 334) { stage = 'pass'; say(b64(pass)); return; }
       if (stage === 'pass' && code === 235) { stage = 'mail'; say(`MAIL FROM:<${from}>`); return; }
-      if (stage === 'mail' && code === 250) { stage = 'rcpt'; say(`RCPT TO:<${to}>`); return; }
-      if (stage === 'rcpt' && code === 250) { stage = 'data'; say('DATA'); return; }
+      if (stage === 'mail' && code === 250) { stage = 'rcpt'; say(`RCPT TO:<${rcpts.shift()}>`); return; }
+      if (stage === 'rcpt' && code === 250) { if (rcpts.length) { say(`RCPT TO:<${rcpts.shift()}>`); return; } stage = 'data'; say('DATA'); return; }
       if (stage === 'data' && code === 354) { stage = 'body'; sock.write(body); return; }
       if (stage === 'body' && code === 250) { stage = 'quit'; say('QUIT'); resolve(true); return; }
       if (stage === 'quit') return;
@@ -71,9 +90,10 @@ function smtpSend({ to, subject, text }) {
   });
 }
 
-async function deliver({ to, subject, text }) {
+async function deliver({ to, cc, subject, text, attachments, mailOnly }) {
+  /* mailOnly : เอกสารถึงลูกค้า (e-Tax / statement) ส่งทางอีเมลเท่านั้น ไม่ส่งต่อ webhook / LINE ของบริษัท */
   const sent = [];
-  if (process.env.NOTIFY_WEBHOOK) {
+  if (process.env.NOTIFY_WEBHOOK && !mailOnly) {
     const r = await fetch(process.env.NOTIFY_WEBHOOK, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to: to || null, subject, text }),
@@ -81,7 +101,7 @@ async function deliver({ to, subject, text }) {
     if (!r.ok) throw new Error('webhook ' + r.status);
     sent.push('webhook');
   }
-  if (process.env.LINE_TOKEN && process.env.LINE_TO) {
+  if (process.env.LINE_TOKEN && process.env.LINE_TO && !mailOnly) {
     const r = await fetch('https://api.line.me/v2/bot/message/push', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + process.env.LINE_TOKEN, 'Content-Type': 'application/json' },
@@ -91,10 +111,10 @@ async function deliver({ to, subject, text }) {
     sent.push('line');
   }
   if (process.env.SMTP_HOST && to) {
-    await smtpSend({ to, subject, text });
+    await smtpSend({ to, cc, subject, text, attachments });
     sent.push('smtp');
   }
   return sent;
 }
 
-module.exports = { configured, deliver };
+module.exports = { configured, deliver, mimeBody };
