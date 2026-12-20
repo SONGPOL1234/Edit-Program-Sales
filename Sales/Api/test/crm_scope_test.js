@@ -71,17 +71,19 @@ const key = s =>String(s || '').toLowerCase().replace(/[\s.]+/g, '');
     ok(r.status === 200 && r.body.rows.every(x => mineSet.has(x.userNo) || mineSet.has(x.agentNo)), 'นายหน้า : เฉพาะที่เกี่ยวกับลูกค้าของฉัน');
     r = await call('crm/commission', 'SALE');
     ok(r.status === 403, 'ค่าคอมตัวแทน : Sale ดูไม่ได้ (403)', r.status);
-    r = await call('crm/activities', 'SALE');
-    ok(r.status === 403 && /2027/.test(r.sunset), 'เส้นทางอ่านเพิ่ม (paths.js) : Sale ดูไม่ได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
+    r = await call('sales/quotations', 'SALE');
+    ok(r.status === 403 && /2027/.test(r.sunset), 'เส้นทางเดิม /api/sales : Sale ดูไม่ได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
+    r = await call('crm/activities', 'SALES_MGR');
+    ok(r.status === 404, 'เส้นทางอ่านเพิ่มเดิมของ crm (paths.js) ปิดแล้ว', r.status);
 
     console.log('ผู้จัดการ / บัญชี เห็นทั้งหมด');
     r = await call('crm/commission', 'ACCOUNT');
     ok(r.status === 200 && Array.isArray(r.body.rows), 'ค่าคอมตัวแทน : บัญชีดูได้', r.status);
-    r = await call('crm/activities', 'SALES_MGR');
-    ok(r.status === 200 && /2027/.test(r.sunset), 'เส้นทางอ่านเพิ่ม : ผู้จัดการดูได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
+    r = await call('sales/quotations', 'SALES_MGR');
+    ok(r.status === 200 && /2027/.test(r.sunset), 'เส้นทางเดิม /api/sales : ผู้จัดการดูได้ และมีวันเลิกใช้', r.status + ' ' + r.sunset);
     const dep = await call('logs/deprecated', 'ADMIN');
-    const hit = (dep.body.rows || []).find(x => x.key === 'GET /api/crm/activities');
-    ok(dep.status === 200 && hit && hit.n >= 1 && hit.successor === '/crm/', 'รายงานเส้นทางเก่าที่ยังถูกเรียก', dep.body.rows);
+    const hit = (dep.body.rows || []).find(x => /^GET \/api\/sales(-quotation)?\/quotations$/.test(x.key));
+    ok(dep.status === 200 && hit && hit.n >= 1 && hit.successor === '/quotation/', 'รายงานเส้นทางเก่าที่ยังถูกเรียก', dep.body.rows);
     r = await call('crm/customers', 'SALES_MGR');
     ok(r.status === 200 && r.body.seeAll === true && r.body.rows.length === active.length && !r.sunset, 'ลูกค้า 360 : ผู้จัดการเห็นลูกค้าทั้งหมด และเส้นทางนี้ยังไม่เลิกใช้', { api: r.body.rows && r.body.rows.length, db: active.length, sunset: r.sunset });
     if (other) {
