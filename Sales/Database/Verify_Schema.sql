@@ -131,6 +131,8 @@ IF OBJECT_ID(N'dbo.v_Qt_FollowState') IS NULL OR OBJECT_ID(N'dbo.Qt_Kit') IS NUL
     THROW 50934, N'ยังไม่มีเครื่องมือเพิ่มยอดขาย (ติดตามใบ ลูกค้าเปิดดูใบ ชุดรายการ เป้าลูกค้าหลัก เช็กอิน) : รัน Sales_Growth.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_Outbox') IS NULL OR OBJECT_ID(N'dbo.sp_Sys_OutboxEnqueue') IS NULL
     THROW 50941, N'ยังไม่มีคิวส่งออก (ส่งใบเสนอราคาทางอีเมล) : รัน Outbox.sql', 1;
+IF OBJECT_ID(N'dbo.Ac_Setting') IS NULL OR OBJECT_ID(N'dbo.v_Ac_Journal') IS NULL OR OBJECT_ID(N'dbo.v_Ac_VatIssue') IS NULL OR OBJECT_ID(N'dbo.Ac_PayRun') IS NULL OR OBJECT_ID(N'dbo.v_Ac_AssetDep') IS NULL OR OBJECT_ID(N'dbo.fn_Ac_TaxIdOk') IS NULL
+    THROW 50942, N'ยังไม่มีเครื่องมือบัญชี (ปิดงวด ภาษี รอบจ่าย ใบแจ้งยอด สมุดรายวัน) : รัน Account_Tools.sql', 1;
 IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBook') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBookingSet') IS NULL
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL
