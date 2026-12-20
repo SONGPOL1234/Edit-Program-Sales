@@ -1,7 +1,7 @@
 /* Outbox : งานที่ต้องส่งออกหลังตอบ API ไปแล้ว (webhook / SMTP / LINE)
    หลักการ transactional outbox : งานขาเข้าเขียนข้อมูล + INSERT แถวตารางนี้ใน transaction เดียวกัน
    (ดู POST /api/quotation/send) แล้ว worker (Api/tools/outbox-worker.js) ตามมาส่ง + retry แบบทวีคูณ
-   ติดตั้ง : sqlcmd -S <server> -d <db> -i Outbox.sql  หรือเปิดรันด้วย SSMS */
+   ติดตั้ง : ขั้น 62 ของ Install-Sales.ps1 (รันซ้ำได้) */
 
 IF OBJECT_ID('dbo.Sys_Outbox') IS NULL
 CREATE TABLE dbo.Sys_Outbox (
@@ -19,6 +19,7 @@ CREATE TABLE dbo.Sys_Outbox (
 );
 GO
 
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Sys_Outbox_Ready' AND object_id = OBJECT_ID('dbo.Sys_Outbox'))
 CREATE NONCLUSTERED INDEX IX_Sys_Outbox_Ready
     ON dbo.Sys_Outbox (Status, NextTryAt) WHERE Status = 'PENDING';
 GO

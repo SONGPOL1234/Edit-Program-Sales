@@ -127,7 +127,10 @@ IF OBJECT_ID(N'dbo.v_CL_Decommission') IS NULL
     THROW 50940, N'ยังไม่มีวิวรายงานปิดระบบ CalLAB : รัน CalLAB_Decommission.sql', 1;
 IF OBJECT_ID(N'dbo.v_Qt_FollowState') IS NULL OR OBJECT_ID(N'dbo.Qt_Kit') IS NULL OR OBJECT_ID(N'dbo.v_Cus_AccountPlan') IS NULL
    OR OBJECT_ID(N'dbo.Crm_SuggestDismiss') IS NULL OR COL_LENGTH(N'dbo.Crm_Activity', N'GeoLat') IS NULL OR COL_LENGTH(N'dbo.Cus_Party', N'GeoLat') IS NULL
-    THROW 50934, N'ยังไม่มีเครื่องมือเพิ่มยอดขาย (ติดตามใบ ชุดรายการ เป้าลูกค้าหลัก เช็กอิน) : รัน Sales_Growth.sql', 1;
+   OR OBJECT_ID(N'dbo.Qt_QuoteOpen') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_QuoteOpened') IS NULL OR COL_LENGTH(N'dbo.v_Qt_FollowState', N'OpenLast') IS NULL
+    THROW 50934, N'ยังไม่มีเครื่องมือเพิ่มยอดขาย (ติดตามใบ ลูกค้าเปิดดูใบ ชุดรายการ เป้าลูกค้าหลัก เช็กอิน) : รัน Sales_Growth.sql', 1;
+IF OBJECT_ID(N'dbo.Sys_Outbox') IS NULL OR OBJECT_ID(N'dbo.sp_Sys_OutboxEnqueue') IS NULL
+    THROW 50941, N'ยังไม่มีคิวส่งออก (ส่งใบเสนอราคาทางอีเมล) : รัน Outbox.sql', 1;
 IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBook') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBookingSet') IS NULL
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL
