@@ -19,7 +19,9 @@ INSERT @jobs VALUES
  (N'Sales - Nightly Sync',      N'EXEC dbo.sp_CL_SyncAll;',            4, 1, 020000, N'dbo.sp_CL_SyncAll'),
  (N'Calibration Recall - Daily', N'EXEC dbo.sp_Rc_RunDaily; EXEC dbo.sp_Rc_SendNotifications @SendToCustomer = 0; EXEC dbo.sp_Rc_DailySaleSummary;', 4, 1, 073000, N'dbo.sp_Rc_RunDaily'),
  (N'Sales KPI - Close Month',   N'EXEC dbo.sp_Kpi_CloseLastMonth;',   16, 1, 030000, N'dbo.sp_Kpi_CloseLastMonth'),   -- 16 = รายเดือน วันที่ FreqInterval
+ (N'Sales - Commission',       N'EXEC dbo.sp_Cus_CalculateCommission;', 16, 1, 040000, N'dbo.sp_Cus_CalculateCommission'),   -- ค่าคอมเดือนก่อนหน้า (แจ้งผ่าน outbox-worker)
  (N'Sales - Notify',           N'EXEC dbo.sp_Sys_RefreshNotify;',     4, 1, 080000, N'dbo.sp_Sys_RefreshNotify'),
+ (N'Sales - Credit Hold',      N'EXEC dbo.sp_Cus_RefreshCreditHold;', 4, 1, 023000, N'dbo.sp_Cus_RefreshCreditHold'),   -- ระงับ/ปลดวงเงินเครดิตอัตโนมัติ แล้วแจ้งผ่าน outbox
  (N'Sales - Nightly Backup',   N'EXEC dbo.sp_Sys_BackupDatabase;',    4, 1, 013000, N'dbo.sp_Sys_BackupDatabase');
 
 DECLARE @n SYSNAME, @c NVARCHAR(400), @ft INT, @fi INT, @st INT, @o SYSNAME, @jid UNIQUEIDENTIFIER;

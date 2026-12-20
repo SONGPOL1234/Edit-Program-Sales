@@ -5,7 +5,7 @@
 # งานทำงานแม้ไม่มีคน login (ค่าเริ่มต้น -LogonType S4U ต้องเปิด PowerShell แบบ Administrator ตอนลงทะเบียน)
 #   สำรองไปไดรฟ์เครือข่าย หรือ SQL Server อยู่เครื่องอื่น : -LogonType Password -Account DOMAIN\svc-sales (ถามรหัสผ่านครั้งเดียว)
 param(
-  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Notify', 'NotifyUrgent', 'Weekly', 'Backup')]
+  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Commission', 'Notify', 'NotifyUrgent', 'Weekly', 'CreditHold', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
   [string]$Database = 'CalLAB_Test',
@@ -33,9 +33,11 @@ switch ($Job) {
   'Nightly'    { Invoke-SalesSql 'EXEC dbo.sp_CL_SyncAll;'; return }
   'Recall'     { Invoke-SalesSql 'EXEC dbo.sp_Rc_RunDaily; EXEC dbo.sp_Rc_SendNotifications @SendToCustomer = 0; EXEC dbo.sp_Rc_DailySaleSummary;'; return }
   'CloseMonth' { Invoke-SalesSql 'EXEC dbo.sp_Kpi_CloseLastMonth;'; return }
+  'Commission' { Invoke-Node @('tools/commission-monthly.js'); return }
   'Notify'     { Invoke-SalesSql 'EXEC dbo.sp_Sys_RefreshNotify;'; Invoke-Node @('tools/notify-send.js'); return }
   'NotifyUrgent' { Invoke-Node @('tools/notify-send.js', '--urgent'); return }
   'Weekly'     { Invoke-Node @('tools/weekly-report.js', '--send'); return }
+  'CreditHold' { Invoke-SalesSql 'EXEC dbo.sp_Cus_RefreshCreditHold;'; return }
   'Backup'     { & (Join-Path $Api 'tools\backup-sales.ps1') -Server $Server -Database $Database; return }
 }
 
@@ -66,7 +68,18 @@ if ($cred) { Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xm
 else { Register-ScheduledTask -TaskName 'Sales KPI - Close Month' -Xml $xml -Force | Out-Null }
 Write-Output 'ตั้ง Sales KPI - Close Month เป็นวันที่ 1 ของเดือน'
 
+Register-SalesJob 'Sales - Commission' 'Commission' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '04:00') 'เช้าวันจันทร์ คำนวณค่าคอมเดือนก่อนหน้า แล้วแจ้งสรุปผ่าน outbox'
+$xml2 = Export-ScheduledTask -TaskName 'Sales - Commission'
+$month2 = @'
+<ScheduleByMonth><DaysOfMonth><Day>1</Day></DaysOfMonth><Months><January /><February /><March /><April /><May /><June /><July /><August /><September /><October /><November /><December /></Months></ScheduleByMonth>
+'@
+$xml2 = [regex]::Replace($xml2, '<ScheduleByDay>\s*<DaysInterval>1</DaysInterval>\s*</ScheduleByDay>', $month2)
+if ($cred) { Register-ScheduledTask -TaskName 'Sales - Commission' -Xml $xml2 -Force -User $cred.UserName -Password $cred.GetNetworkCredential().Password | Out-Null }
+else { Register-ScheduledTask -TaskName 'Sales - Commission' -Xml $xml2 -Force | Out-Null }
+Write-Output 'ตั้ง Sales - Commission เป็นวันที่ 1 ของเดือน'
+
 Register-SalesJob 'Sales - Notify' 'Notify' (New-ScheduledTaskTrigger -Daily -At '08:00') 'ทุกวัน 08:00 สร้างแจ้งเตือนในระบบ แล้วส่งอีเมลหรือ LINE ถ้าตั้งค่าไว้'
+Register-SalesJob 'Sales - Credit Hold' 'CreditHold' (New-ScheduledTaskTrigger -Daily -At '02:30') 'ทุกวัน 02:30 ประเมินระงับ / ปลดวงเงินเครดิตลูกค้าอัตโนมัติ แล้วแจ้งผ่าน outbox'
 # เรื่องรออนุมัติ : ทุก 15 นาที 07:00-20:00 (ตั้ง APP_URL ในสภาพแวดล้อมของบัญชีที่รันงาน ข้อความจึงมีลิงก์)
 $urgent = New-ScheduledTaskTrigger -Daily -At '07:00'
 $urgent.Repetition = (New-ScheduledTaskTrigger -Once -At '07:00' -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Hours 13)).Repetition

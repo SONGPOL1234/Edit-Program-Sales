@@ -154,7 +154,18 @@ BEGIN
     SET @n = (SELECT COUNT(*) FROM dbo.Rc_Equipment WHERE CustomerID = @FromNo);
     IF @n > 0 INSERT @moved VALUES (N'เครื่องที่ต้องย้ายลูกค้าในโปรแกรม CalLAB', @n);
 
-    /* 2) ข้อมูลของลูกค้า : ผู้ติดต่อที่เพิ่มในระบบขาย (ของ CalLAB sync ทับ) นายหน้า คำขอ ผู้ดูแล */
+    /* 2) ข้อมูลของลูกค้า : แผนก ผู้ติดต่อที่เพิ่มในระบบขาย (ของ CalLAB sync ทับ) นายหน้า คำขอ ผู้ดูแล */
+    DECLARE @umap TABLE (OldID INT PRIMARY KEY, NewID INT NOT NULL);
+    INSERT @umap (OldID, NewID)
+    SELECT s.UnitID, d.UnitID FROM dbo.Cus_Unit s
+    JOIN dbo.Cus_Unit d ON d.PartyID = @i AND d.UnitCode = s.UnitCode
+    WHERE s.PartyID = @f;
+    UPDATE u SET PartyID = @i, IsDefault = CASE WHEN EXISTS (SELECT 1 FROM dbo.Cus_Unit x WHERE x.PartyID = @i AND x.IsDefault = 1) THEN 0 ELSE u.IsDefault END
+    FROM dbo.Cus_Unit u WHERE u.PartyID = @f AND NOT EXISTS (SELECT 1 FROM @umap m WHERE m.OldID = u.UnitID);
+    SET @n = @@ROWCOUNT; IF @n > 0 INSERT @moved VALUES (N'แผนก', @n);
+    UPDATE c SET UnitID = m.NewID FROM dbo.Cus_Contact c JOIN @umap m ON m.OldID = c.UnitID;
+    UPDATE l0 SET UnitID = m.NewID FROM dbo.Cus_AgentLink l0 JOIN @umap m ON m.OldID = l0.UnitID;
+    DELETE dbo.Cus_Unit WHERE PartyID = @f;
     UPDATE dbo.Cus_Contact SET PartyID = @i, IsDefault = 0 WHERE PartyID = @f AND LegacyContactID IS NULL AND IsActive = 1;
     SET @n = @@ROWCOUNT; IF @n > 0 INSERT @moved VALUES (N'ผู้ติดต่อ', @n);
     UPDATE l SET EndUserID = @i FROM dbo.Cus_AgentLink l

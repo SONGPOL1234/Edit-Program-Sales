@@ -218,6 +218,9 @@ GO
 IF COL_LENGTH('dbo.Cus_Party', 'Note') IS NULL
     ALTER TABLE dbo.Cus_Party ADD Note NVARCHAR(500) NULL, CreatedBy NVARCHAR(100) NULL, UpdatedBy NVARCHAR(100) NULL, MergedInto VARCHAR(20) NULL;
 GO
+IF COL_LENGTH('dbo.Cus_Party', 'PhoneExt') IS NULL
+    ALTER TABLE dbo.Cus_Party ADD PhoneExt NVARCHAR(20) NULL;
+GO
 IF COL_LENGTH('dbo.Cus_Contact', 'UpdatedBy') IS NULL
     ALTER TABLE dbo.Cus_Contact ADD CreatedAt DATETIME2(0) NULL, CreatedBy NVARCHAR(100) NULL, UpdatedAt DATETIME2(0) NULL, UpdatedBy NVARCHAR(100) NULL;
 GO
@@ -267,7 +270,7 @@ GO
 CREATE OR ALTER VIEW dbo.v_Cus_Master
 AS
 SELECT p.PartyID, p.CustomerNo, p.PartyType, p.LegalForm, p.AccountName, p.CertificateName, p.NameTH, p.TaxID, p.BranchNo,
-       p.Phone, p.Fax, p.Email, p.Website, p.MapUrl, p.DiscountPct, p.CreditTerm, p.CreditDays, p.CreditLimit,
+       p.Phone, p.PhoneExt, p.Fax, p.Email, p.Website, p.MapUrl, p.DiscountPct, p.CreditTerm, p.CreditDays, p.CreditLimit,
        p.IsActive, p.CustomerStatus, p.Note, p.MergedInto, p.LegacyCustomerID,
        Source = CASE WHEN p.LegacyCustomerID IS NULL THEN 'NEW' ELSE 'CALLAB' END,
        p.SaleID, SaleName = s.SaleName,
@@ -278,7 +281,7 @@ LEFT JOIN dbo.Kpi_SalesPerson s ON s.SaleID = p.SaleID;
 GO
 
 /* บันทึกลูกค้า
-   @CustomerNo NULL = สร้างใหม่  @Json : type legal name certName nameTH tax branch phone fax email website map
+   @CustomerNo NULL = สร้างใหม่  @Json : type legal name certName nameTH tax branch phone phoneExt fax email website map
                                          saleId creditTerm creditDays creditLimit discount note active contact{name position phone mobile email}
    @CanCredit = 0 : แก้เงื่อนไขเครดิต (term/days/limit/discount) ไม่ได้   @FromOppID : แปลงผู้สนใจในไปป์ไลน์เป็นลูกค้า */
 CREATE OR ALTER PROCEDURE dbo.sp_Cus_SaveParty
@@ -295,6 +298,7 @@ BEGIN
             @tax VARCHAR(13) = NULLIF(REPLACE(REPLACE(JSON_VALUE(@Json, '$.tax'), '-', ''), ' ', ''), ''),
             @branch VARCHAR(5) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.branch'))), ''),
             @phone NVARCHAR(100) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.phone'))), N''),
+            @phoneExt NVARCHAR(20) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.phoneExt'))), N''),
             @fax NVARCHAR(100) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.fax'))), N''),
             @email NVARCHAR(200) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.email'))), N''),
             @web NVARCHAR(200) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.website'))), N''),
@@ -327,6 +331,7 @@ BEGIN
                @tax    = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'tax')         THEN @tax    ELSE p.TaxID END,
                @branch = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'branch')      THEN @branch ELSE p.BranchNo END,
                @phone  = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'phone')       THEN @phone  ELSE p.Phone END,
+               @phoneExt = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'phoneExt')  THEN @phoneExt ELSE p.PhoneExt END,
                @fax    = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'fax')         THEN @fax    ELSE p.Fax END,
                @email  = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'email')       THEN @email  ELSE p.Email END,
                @web    = CASE WHEN EXISTS (SELECT 1 FROM @k WHERE [key] = 'website')     THEN @web    ELSE p.Website END,
@@ -393,22 +398,33 @@ BEGIN
                                         WHERE CustomerNo LIKE @pre + '[0-9][0-9][0-9][0-9][0-9]'), 0);
         SET @CustomerNo = @pre + RIGHT('00000' + CAST(@next AS VARCHAR(10)), 5);
         INSERT dbo.Cus_Party (CustomerNo, PartyType, LegalForm, AccountName, CertificateName, NameTH, TaxID, BranchNo, SaleID,
-                              Phone, Fax, Email, Website, MapUrl, DiscountPct, CreditTerm, CreditDays, CreditLimit, IsActive,
+                              Phone, PhoneExt, Fax, Email, Website, MapUrl, DiscountPct, CreditTerm, CreditDays, CreditLimit, IsActive,
                               CustomerStatus, Note, CreatedBy, CreatedAt)
         VALUES (@CustomerNo, @type, @legal, @name, ISNULL(@certName, @name), @nameTH, @tax, @branch, @saleId,
-                @phone, @fax, @email, @web, @map, @disc, @term, @days, @limit, 1, 'PROSPECT', @note, @UserName, SYSDATETIME());
+                @phone, @phoneExt, @fax, @email, @web, @map, @disc, @term, @days, @limit, 1, 'PROSPECT', @note, @UserName, SYSDATETIME());
         SET @pid = SCOPE_IDENTITY(); SET @created = 1;
+
+        /* แผนกแรก : ลูกค้าปลายทางได้แผนกหลักเสมอ ชื่อว่างใช้ "หลัก" · Broker / Freelance สร้างเมื่อกรอกชื่อ */
+        DECLARE @uName NVARCHAR(150) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.unit'))), N'');
+        IF @uName IS NULL AND @type = 'USER' SET @uName = N'หลัก';
+        DECLARE @unitId INT = NULL;
+        IF @uName IS NOT NULL
+        BEGIN
+            INSERT dbo.Cus_Unit (PartyID, UnitCode, UnitName, IsDefault, IsActive)
+            VALUES (@pid, '01', LEFT(@uName, 150), 1, 1);
+            SET @unitId = SCOPE_IDENTITY();
+        END
 
         DECLARE @cName NVARCHAR(150) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.contact.name'))), N'');
         IF @cName IS NOT NULL
-            INSERT dbo.Cus_Contact (PartyID, ContactName, Position, Phone, Mobile, Email, IsDefault, IsRecall, IsActive, CreatedAt, CreatedBy)
-            VALUES (@pid, @cName, NULLIF(JSON_VALUE(@Json, '$.contact.position'), N''), NULLIF(JSON_VALUE(@Json, '$.contact.phone'), N''),
+            INSERT dbo.Cus_Contact (PartyID, UnitID, ContactName, Position, Phone, Mobile, Email, IsDefault, IsRecall, IsActive, CreatedAt, CreatedBy)
+            VALUES (@pid, @unitId, @cName, NULLIF(JSON_VALUE(@Json, '$.contact.position'), N''), NULLIF(JSON_VALUE(@Json, '$.contact.phone'), N''),
                     NULLIF(JSON_VALUE(@Json, '$.contact.mobile'), N''), NULLIF(JSON_VALUE(@Json, '$.contact.email'), N''), 1, 1, 1, SYSDATETIME(), @UserName);
     END
     ELSE
         UPDATE dbo.Cus_Party SET
             PartyType = @type, LegalForm = @legal, AccountName = @name, CertificateName = ISNULL(@certName, @name), NameTH = @nameTH,
-            TaxID = @tax, BranchNo = @branch, Phone = @phone, Fax = @fax, Email = @email, Website = @web, MapUrl = @map,
+            TaxID = @tax, BranchNo = @branch, Phone = @phone, PhoneExt = @phoneExt, Fax = @fax, Email = @email, Website = @web, MapUrl = @map,
             SaleID = CASE WHEN @legacy IS NULL THEN @saleId ELSE SaleID END,
             DiscountPct = @disc, CreditTerm = @term, CreditDays = @days, CreditLimit = @limit, IsActive = @active,
             Note = @note, UpdatedAt = SYSDATETIME(), UpdatedBy = @UserName
@@ -441,9 +457,12 @@ BEGIN
             @phone NVARCHAR(100) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.phone'))), N''),
             @mobile NVARCHAR(50) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.mobile'))), N''),
             @email NVARCHAR(200) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.email'))), N''),
+            @unit INT = TRY_CAST(JSON_VALUE(@Json, '$.unitId') AS INT),
             @def BIT = ISNULL(TRY_CAST(JSON_VALUE(@Json, '$.isDefault') AS BIT), 0),
             @recall BIT = ISNULL(TRY_CAST(JSON_VALUE(@Json, '$.isRecall') AS BIT), 0),
             @active BIT = ISNULL(TRY_CAST(JSON_VALUE(@Json, '$.active') AS BIT), 1);
+    IF @unit IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE UnitID = @unit AND PartyID = @pid)
+        THROW 50535, N'แผนกนี้ไม่ใช่ของลูกค้ารายนี้', 1;
 
     BEGIN TRAN;
     IF @ContactID IS NOT NULL
@@ -453,7 +472,7 @@ BEGIN
         IF @cur IS NULL THROW 50531, N'ไม่พบผู้ติดต่อ', 1;
         IF @legacy IS NOT NULL
         BEGIN
-            UPDATE dbo.Cus_Contact SET IsRecall = @recall, IsActive = @active, UpdatedAt = SYSDATETIME(), UpdatedBy = @UserName WHERE ContactID = @ContactID;
+            UPDATE dbo.Cus_Contact SET IsRecall = @recall, IsActive = @active, UnitID = @unit, UpdatedAt = SYSDATETIME(), UpdatedBy = @UserName WHERE ContactID = @ContactID;
             COMMIT; SELECT ContactID = @ContactID; RETURN;
         END
     END
@@ -463,17 +482,71 @@ BEGIN
     IF @def = 1 AND @active = 1 UPDATE dbo.Cus_Contact SET IsDefault = 0 WHERE PartyID = @pid AND IsDefault = 1 AND ContactID <> ISNULL(@ContactID, 0);
     IF @ContactID IS NULL
     BEGIN
-        INSERT dbo.Cus_Contact (PartyID, ContactName, Position, Phone, Mobile, Email, IsDefault, IsRecall, IsActive, CreatedAt, CreatedBy)
-        VALUES (@pid, @name, @pos, @phone, @mobile, @email, @def, @recall, @active, SYSDATETIME(), @UserName);
+        INSERT dbo.Cus_Contact (PartyID, UnitID, ContactName, Position, Phone, Mobile, Email, IsDefault, IsRecall, IsActive, CreatedAt, CreatedBy)
+        VALUES (@pid, @unit, @name, @pos, @phone, @mobile, @email, @def, @recall, @active, SYSDATETIME(), @UserName);
         SET @ContactID = SCOPE_IDENTITY();
     END
     ELSE
-        UPDATE dbo.Cus_Contact SET ContactName = @name, Position = @pos, Phone = @phone, Mobile = @mobile, Email = @email,
+        UPDATE dbo.Cus_Contact SET ContactName = @name, Position = @pos, Phone = @phone, Mobile = @mobile, Email = @email, UnitID = @unit,
                IsDefault = CASE WHEN @active = 0 THEN 0 ELSE @def END, IsRecall = @recall, IsActive = @active,
                UpdatedAt = SYSDATETIME(), UpdatedBy = @UserName
         WHERE ContactID = @ContactID;
     COMMIT;
     SELECT ContactID = @ContactID;
+END;
+GO
+
+/* แผนก / หน่วยงานของลูกค้า : รหัสซ้ำในบริษัทเดียวกันไม่ได้ แผนกเริ่มต้นมีได้แผนกเดียว */
+CREATE OR ALTER PROCEDURE dbo.sp_Cus_SaveUnit
+    @UnitID INT = NULL, @CustomerNo VARCHAR(20), @Json NVARCHAR(MAX), @UserName NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF ISJSON(@Json) = 0 THROW 50536, N'ข้อมูลแผนกไม่ถูกต้อง', 1;
+    IF @UserName IS NULL THROW 50509, N'ต้องเข้าระบบก่อนบันทึก', 1;
+    DECLARE @pid INT = (SELECT PartyID FROM dbo.Cus_Party WHERE CustomerNo = @CustomerNo AND MergedInto IS NULL);
+    IF @pid IS NULL THROW 50519, N'ไม่พบลูกค้า', 1;
+    DECLARE @code VARCHAR(10) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.code'))), ''),
+            @name NVARCHAR(150) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.name'))), N''),
+            @phone NVARCHAR(100) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.phone'))), N''),
+            @email NVARCHAR(200) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.email'))), N''),
+            @remark NVARCHAR(300) = NULLIF(LTRIM(RTRIM(JSON_VALUE(@Json, '$.remark'))), N''),
+            @def BIT = ISNULL(TRY_CAST(JSON_VALUE(@Json, '$.isDefault') AS BIT), 0),
+            @active BIT = ISNULL(TRY_CAST(JSON_VALUE(@Json, '$.active') AS BIT), 1);
+    IF @name IS NULL THROW 50537, N'กรุณาใส่ชื่อแผนก', 1;
+    IF @email IS NOT NULL AND @email NOT LIKE N'%_@_%._%' THROW 50538, N'อีเมลแผนกไม่ถูกต้อง', 1;
+    IF @code IS NULL
+    BEGIN
+        DECLARE @n INT = 1 + ISNULL((SELECT MAX(TRY_CAST(UnitCode AS INT)) FROM dbo.Cus_Unit WHERE PartyID = @pid), 0);
+        SET @code = RIGHT('00' + CAST(@n AS VARCHAR(10)), 2);
+    END
+    IF @code NOT LIKE '[A-Za-z0-9]%' OR @code LIKE '%[^A-Za-z0-9]%' THROW 50539, N'รหัสแผนกใช้ได้เฉพาะตัวอักษรและตัวเลข', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE PartyID = @pid AND UnitCode = @code AND (@UnitID IS NULL OR UnitID <> @UnitID))
+        THROW 50540, N'รหัสแผนกนี้มีแล้ว', 1;
+    IF @UnitID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE UnitID = @UnitID AND PartyID = @pid)
+        THROW 50541, N'ไม่พบแผนก', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE PartyID = @pid AND IsActive = 1 AND (@UnitID IS NULL OR UnitID <> @UnitID))
+        SET @def = 1;
+    IF @active = 0 SET @def = 0;
+
+    BEGIN TRAN;
+    IF @def = 1 AND @active = 1
+        UPDATE dbo.Cus_Unit SET IsDefault = 0 WHERE PartyID = @pid AND IsDefault = 1 AND (@UnitID IS NULL OR UnitID <> @UnitID);
+    IF @UnitID IS NULL
+    BEGIN
+        INSERT dbo.Cus_Unit (PartyID, UnitCode, UnitName, Phone, Email, Remark, IsDefault, IsActive)
+        VALUES (@pid, @code, @name, @phone, @email, @remark, CASE WHEN @active = 1 THEN @def ELSE 0 END, @active);
+        SET @UnitID = SCOPE_IDENTITY();
+    END
+    ELSE
+        UPDATE dbo.Cus_Unit SET UnitCode = @code, UnitName = @name, Phone = @phone, Email = @email, Remark = @remark,
+               IsDefault = CASE WHEN @active = 1 THEN @def ELSE 0 END, IsActive = @active
+        WHERE UnitID = @UnitID;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE PartyID = @pid AND IsDefault = 1 AND IsActive = 1)
+        UPDATE dbo.Cus_Unit SET IsDefault = 1
+        WHERE UnitID = (SELECT TOP (1) UnitID FROM dbo.Cus_Unit WHERE PartyID = @pid AND IsActive = 1 ORDER BY UnitCode);
+    COMMIT;
+    SELECT UnitID = @UnitID;
 END;
 GO
 
@@ -565,7 +638,24 @@ BEGIN
     WHERE r2.PartyID = @f AND r2.UnitID IS NULL AND NOT EXISTS (SELECT 1 FROM dbo.Cus_Request x WHERE x.PartyID = @i AND x.UnitID IS NULL AND x.ReqCode = r2.ReqCode);
     SET @n = @@ROWCOUNT; IF @n > 0 INSERT @moved VALUES ('Cus_Request', @n);
     DELETE dbo.Cus_Request WHERE PartyID = @f AND UnitID IS NULL;
-    IF EXISTS (SELECT 1 FROM dbo.Cus_Unit WHERE PartyID = @f) THROW 50555, N'ลูกค้านี้มีแผนก ย้ายแผนกก่อนรวม', 1;
+    /* แผนก : รหัสที่ปลายทางยังไม่มีให้ย้ายทั้งแถว รหัสที่ซ้ำให้ชี้ผู้ติดต่อและคำขอไปแผนกปลายทางแล้วลบของต้นทาง */
+    DECLARE @umap TABLE (OldID INT PRIMARY KEY, NewID INT NOT NULL);
+    INSERT @umap (OldID, NewID)
+    SELECT s.UnitID, d.UnitID FROM dbo.Cus_Unit s
+    JOIN dbo.Cus_Unit d ON d.PartyID = @i AND d.UnitCode = s.UnitCode
+    WHERE s.PartyID = @f;
+    UPDATE u SET PartyID = @i, IsDefault = CASE WHEN EXISTS (SELECT 1 FROM dbo.Cus_Unit x WHERE x.PartyID = @i AND x.IsDefault = 1) THEN 0 ELSE u.IsDefault END
+    FROM dbo.Cus_Unit u WHERE u.PartyID = @f AND NOT EXISTS (SELECT 1 FROM @umap m WHERE m.OldID = u.UnitID);
+    SET @n = @@ROWCOUNT; IF @n > 0 INSERT @moved VALUES ('Cus_Unit', @n);
+    UPDATE c SET UnitID = m.NewID FROM dbo.Cus_Contact c JOIN @umap m ON m.OldID = c.UnitID;
+    UPDATE r3 SET UnitID = m.NewID FROM dbo.Cus_Request r3 JOIN @umap m ON m.OldID = r3.UnitID;
+    UPDATE l2 SET UnitID = m.NewID FROM dbo.Cus_AgentLink l2 JOIN @umap m ON m.OldID = l2.UnitID;
+    UPDATE h SET UnitID = m.NewID FROM dbo.Cus_SaleHist h JOIN @umap m ON m.OldID = h.UnitID;
+    UPDATE r4 SET PartyID = @i FROM dbo.Cus_Request r4
+    JOIN dbo.Cus_Unit u ON u.UnitID = r4.UnitID AND u.PartyID = @i
+    WHERE r4.PartyID = @f AND NOT EXISTS (SELECT 1 FROM dbo.Cus_Request x WHERE x.PartyID = @i AND x.UnitID = r4.UnitID AND x.ReqCode = r4.ReqCode);
+    DELETE dbo.Cus_Request WHERE PartyID = @f;
+    DELETE dbo.Cus_Unit WHERE PartyID = @f;
     UPDATE g SET PartyID = @i FROM dbo.Cus_GroupSale g
     WHERE g.PartyID = @f AND NOT EXISTS (SELECT 1 FROM dbo.Cus_GroupSale x WHERE x.PartyID = @i AND x.GroupCode = g.GroupCode);
     DELETE dbo.Cus_GroupSale WHERE PartyID = @f;

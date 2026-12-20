@@ -119,6 +119,12 @@ IF OBJECT_ID(N'dbo.v_CL_Commission') IS NULL OR OBJECT_ID(N'dbo.v_CL_CommissionL
     THROW 50930, N'ยังไม่มีค่าคอมจากโปรแกรมเดิม : รัน Legacy_Commission.sql', 1;
 IF OBJECT_ID(N'dbo.v_Ac_DocReadiness') IS NULL
     THROW 50931, N'ยังไม่มีความพร้อมย้ายเอกสารบัญชี : รัน Account_Readiness.sql', 1;
+IF OBJECT_ID(N'dbo.v_CL_DataQuality') IS NULL
+    THROW 50938, N'ยังไม่มีชุดตรวจคุณภาพข้อมูล CalLAB : รัน CalLAB_Readiness.sql', 1;
+IF OBJECT_ID(N'dbo.v_Qt_RepairWarranty') IS NULL
+    THROW 50939, N'ยังไม่มีวิวติดตามประกันงานซ่อม : รัน Repair_Warranty.sql', 1;
+IF OBJECT_ID(N'dbo.v_CL_Decommission') IS NULL
+    THROW 50940, N'ยังไม่มีวิวรายงานปิดระบบ CalLAB : รัน CalLAB_Decommission.sql', 1;
 IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBook') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBookingSet') IS NULL
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL

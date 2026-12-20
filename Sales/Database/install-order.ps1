@@ -52,5 +52,13 @@ $SalesInstallOrder = @(
     @{ N = 48; File = 'Database\Assistant_Log.sql' },
     @{ N = 50; File = 'Database\Portal_SelfService.sql' },
     @{ N = 51; File = 'Database\Stock_Count.sql' },
-    @{ N = 52; File = 'Database\Procurement_Match.sql' }
+    @{ N = 52; File = 'Database\Procurement_Match.sql' },
+    @{ N = 53; File = 'Database\Bank_AutoMatch.sql' },
+    @{ N = 54; File = 'Database\Commission_Bridge.sql' },
+    @{ N = 55; File = 'Database\Credit_Control.sql' },
+    @{ N = 56; File = 'Database\Report_Subscription.sql' },
+    @{ N = 57; File = 'Database\TwoFactor_Auth.sql' },
+    @{ N = 58; File = 'Database\CalLAB_Readiness.sql' },
+    @{ N = 59; File = 'Database\Repair_Warranty.sql' },
+    @{ N = 60; File = 'Database\CalLAB_Decommission.sql' }
 )
