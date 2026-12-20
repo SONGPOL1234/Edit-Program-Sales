@@ -20,7 +20,7 @@ const validCell = x => {
 };
 let sugLoaded = false;
 ListView.tabs("tabs", t => { if (t === "sug" && !sugLoaded) queueMicrotask(loadSug); });   /* รอให้ตารางแนะนำ (ด้านล่าง) สร้างเสร็จก่อน */
-const SUG = { WINBACK: ["ดึงลูกค้ากลับ", "danger"], RECALL: ["Recall", "violet"], ACCOUNT: ["ลูกค้าหลัก", "amber"], CROSS: ["ขายเพิ่ม", "teal"] };
+const SUG = { OPENED: ["ลูกค้าเปิดดูใบ", "indigo"], WINBACK: ["ดึงลูกค้ากลับ", "danger"], RECALL: ["Recall", "violet"], ACCOUNT: ["ลูกค้าหลัก", "amber"], CROSS: ["ขายเพิ่ม", "teal"] };
 const priTone = p => p >= 900 ? "danger" : p >= 500 ? "amber" : p >= 200 ? "warning" : "neutral";
 const priCell = x => x.pri == null ? "" : `<span class="badge t-${priTone(x.pri)}" title="คะแนนเร่งด่วน ${x.pri}">${x.pri >= 900 ? "ด่วนมาก" : x.pri >= 500 ? "ด่วน" : x.pri >= 200 ? "ควรทำ" : "ปกติ"}</span>`;
 const due = ListView($("dueList"), {
@@ -79,8 +79,8 @@ const sug = ListView($("sugList"), {
     { k: "cid", t: "ลูกค้า", wrap: true, html: x => `<a href="../customers/#cid=${encodeURIComponent(x.cid)}"><b>${esc(x.cust || x.cid)}</b></a><span class="age">${esc(x.cid)}</span>`, csv: x => x.cid + " " + (x.cust || "") },
     { k: "title", t: "เรื่อง", wrap: true, html: x => `<b>${esc(x.title)}</b><span class="age">${esc(x.why)}</span>`, csv: x => x.title + " · " + x.why },
     { k: "value", t: "มูลค่าที่คาด", type: "money" }, { k: "sale", t: "Sale" },
-    { t: "ทำต่อ", csv: x => x.action, html: x => `<button class="btn sm primary" data-sug-log="${esc(x.cid)}" title="${esc(x.action)}">บันทึกการติดต่อ</button>
-      <select class="sm" data-skip="${esc(x.kind)}|${esc(x.cid)}" aria-label="ข้ามรายการนี้"><option value="">ข้าม…</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="90">90 วัน</option></select>` }],
+    { t: "ทำต่อ", csv: x => x.action, html: x => `<button class="btn sm primary" data-sug-log="${esc(x.cid)}" data-qn="${esc(x.qn || "")}" title="${esc(x.action)}">บันทึกการติดต่อ</button>
+      <select class="sm" data-skip="${esc(x.kind)}|${esc(x.ref || x.cid)}" aria-label="ข้ามรายการนี้"><option value="">ข้าม…</option><option value="7">7 วัน</option><option value="30">30 วัน</option><option value="90">90 วัน</option></select>` }],
   title: "แนะนำให้ติดต่อ", unit: "ลูกค้า", sum: "value", sumText: "มูลค่าที่คาด", csvName: "My_Work_Suggest", empty: "ไม่มีงานแนะนำ", sort: { k: "value", desc: true },
 });
 async function loadSug() {
@@ -94,7 +94,7 @@ async function loadSug() {
 }
 $("sugList").addEventListener("click", e => {
   const b = e.target.closest("[data-sug-log]"); if (!b) return;
-  window.ActivityLog.open(b.dataset.sugLog, { onSaved: () => { load(); } });
+  window.ActivityLog.open(b.dataset.sugLog, { qn: b.dataset.qn || undefined, onSaved: () => { load(); if (b.dataset.qn) loadSug(); } });
 });
 $("sugList").addEventListener("change", async e => {
   const s = e.target.closest("[data-skip]"); if (!s || !s.value) return;

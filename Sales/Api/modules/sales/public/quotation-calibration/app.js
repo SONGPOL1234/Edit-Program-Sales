@@ -1400,9 +1400,12 @@ function renderSide(){
 function followDue(q){
   const st = qStatus(q), age = (st==="SUBMIT"||st==="PARTIAL") && q.date ? days(q.date, ASOF) : null;
   if (age == null) return null;
-  const lv = [3,7,14,30].filter(d=>age>=d).pop()||0, last = q.logs[q.logs.length-1];
-  const due = lv && (!last || last.date < addDays(q.date,lv)) || (last && last.next && last.next<=ASOF);
-  return { age, due, next: last && last.next };
+  const lv = [3,7,14,30].filter(d=>age>=d).pop()||0, last = q.logs[q.logs.length-1], next = last && last.next || "";
+  const lastC = [last && last.date, q.ct].filter(Boolean).sort().pop() || "";  /* รวมการติดต่อลูกค้าที่อ้าง QN */
+  const nextDue = !!next && next <= ASOF && (!lastC || lastC < next);
+  const due = nextDue || (!(next && next > ASOF) && !!lv && (!lastC || lastC < addDays(q.date,lv)));
+  const hot = !!q.opened && (!lastC || lastC < q.opened.slice(0,10));  /* ลูกค้าเปิดดูแล้วยังไม่ได้ติดต่อ */
+  return { age, due, next, hot };
 }
 function historyItems(q){
   const a = q.logs.map(x=>({d:x.date, h:`<span class="d">${esc(fmtD(x.date))} · ${esc(CHANNEL[x.ch]||x.ch)}${x.by?" · "+esc(x.by):""}</span><br><b>${esc(resText(x.res))}</b>${x.who?" · "+esc(x.who):""}${x.note?`<br>${esc(x.note)}`:""}${x.next?`<br><span class="d">นัดครั้งถัดไป ${esc(fmtD(x.next))}</span>`:""}${x.canEdit?`<br><button class="btn sm ghost" data-fe="${x.id}">แก้</button> <button class="btn sm ghost" data-fv="${x.id}">ยกเลิกบันทึกนี้</button>`:""}`}));
@@ -1415,6 +1418,7 @@ function historyCard(){
   const fu = followDue(q), items = historyItems(q);
   return `<div class="sect sbody"><div class="side-h"><h2>ติดต่อและประวัติ</h2></div>
     ${fu ? `<div class="hint${fu.due ? " danger" : " info"}">${fu.due ? "<b>ต้องติดตามวันนี้</b> · " : ""}ส่งมาแล้ว ${fu.age} วัน (เตือนที่ 3 / 7 / 14 / 30 วัน)${fu.next ? " · นัดไว้ " + esc(fmtD(fu.next)) : ""}</div>` : ""}
+    ${q.mailed || q.opened ? `<div class="hint${fu && fu.hot ? "" : " info"}">${q.mailed ? "ส่งอีเมล " + esc(q.mailed) : "ยังไม่ได้ส่งอีเมลจากระบบ"} · ${q.opened ? `ลูกค้าเปิดดูทางพอร์ทัล ${q.opens} ครั้ง ล่าสุด ${esc(q.opened)}${fu && fu.hot ? " · <b>ยังไม่ได้ติดต่อหลังลูกค้าเปิดดู</b>" : ""}` : "ลูกค้ายังไม่เปิดดู"}</div>` : ""}
     <div class="inline" style="flex-wrap:wrap;margin-bottom:8px">${fu ? `<button class="btn sm primary" data-fu>+ บันทึกการติดตาม PO</button>` : ""}${q.cid ? `<button class="btn sm" data-act-log>+ บันทึกการติดต่อลูกค้า</button>` : ""}</div>
     ${items.length ? `<ul class="tl">${items.slice(0,5).map(x=>`<li>${x.h}</li>`).join("")}</ul>` : `<div class="lmeta">ยังไม่มีประวัติ</div>`}
     ${items.length > 5 || (q.revs||[]).length ? `<button class="btn sm ghost" data-allhist>ดูทั้งหมด${items.length > 5 ? " " + items.length + " รายการ" : ""}${(q.revs||[]).length ? " · Revision ก่อนหน้า " + q.revs.length + " ฉบับ" : ""}</button>` : ""}</div>`;
@@ -1586,7 +1590,7 @@ function mailDlg(){
   showModal(`<h3>ส่งอีเมล · ${esc(Q.no)}</h3>`, `<div class="mcont"><div class="form">
     <div class="w4"><label for="mTo">ถึง</label><input type="email" id="mTo" value="${esc(Q.email||"")}"></div>
     <div class="w4 chk"><label><input type="checkbox" id="mClock" checked> ใช้วันนี้เป็นวันส่งของรอบติดตาม</label></div>
-  </div><p class="note">อีเมลเป็นสรุปรายการในใบ ระบบบันทึกผู้รับและเวลาเมื่อส่งสำเร็จ</p><div class="err" id="mErr"></div></div>
+  </div><p class="note">อีเมลมีสรุปรายการและลิงก์ให้ลูกค้าเปิดดู อนุมัติ หรือแนบ PO ทางพอร์ทัล (ลิงก์ใช้ได้ 14 วัน) · ระบบบันทึกผู้รับ เวลา และเมื่อลูกค้าเปิดดูใบจากลิงก์</p><div class="err" id="mErr"></div></div>
   <div class="mfoot"><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="mOk">ส่ง</button></div>`, 560);
   $("mOk").onclick = async ()=>{
     const r = await call("send", { no:Q.no, to:$("mTo").value.trim(), startClock:$("mClock").checked });

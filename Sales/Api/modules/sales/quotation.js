@@ -171,6 +171,10 @@ router.get('/data', wrap(async (req, res) => {
                        THEN 1 ELSE 0 END,
 Lock = dbo.fn_Qt_EditLock(q.QNNo), EditToken = ${editor.versionSql('q.EditVersion')},
             HasPo = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationFile f WHERE f.QNNo = q.QNNo AND f.Kind = 'PO') THEN 1 ELSE 0 END,
+           Ct = (SELECT ${d10('MAX(a.ActDate)')} FROM dbo.Crm_Activity a WHERE a.QNNo = q.QNNo AND a.VoidAt IS NULL),
+           Mailed = (SELECT TOP (1) CONVERT(CHAR(16), m.SentAt, 120) + N' ' + m.SentTo FROM dbo.Qt_QuoteMail m WHERE m.QNNo = q.QNNo ORDER BY m.SentAt DESC, m.MailID DESC),
+           OpenLast = (SELECT CONVERT(CHAR(16), o.LastAt, 120) FROM dbo.Qt_QuoteOpen o WHERE o.QNNo = q.QNNo),
+           Opens = (SELECT o.Opens FROM dbo.Qt_QuoteOpen o WHERE o.QNNo = q.QNNo),
            RevStale = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_QuotationRevision v WHERE v.QNNo = q.QNNo)
                             AND ((SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC) IS NULL
                               OR (SELECT TOP 1 rv.CreatedAt FROM dbo.Qt_ContractReview rv WHERE rv.QNNo = q.QNNo ORDER BY rv.Attempt DESC)
@@ -204,7 +208,7 @@ Lock = dbo.fn_Qt_EditLock(q.QNNo), EditToken = ${editor.versionSql('q.EditVersio
     q: quotes.map(x => [x.QNNo, x.CustomerID || '', x.CustomerName, x.Inq, x.Sub, x.Due, money(x.QuoPrice), DB2UI[x.QStatus] || x.QStatus,
       x.SourceType, x.PONo || '', x.PODate, money(x.OrderReceived), x.RequestNo || '', x.Remarks || '', x.OrderNo || '',
       x.LostReasonCode || '', x.ContactName || '', x.ContactTel || '', x.InvoiceNo || '', x.InvDate, x.QuotationType || '',
-      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0, x.HasPo ? 1 : 0, x.Lock || '', x.EditToken]),
+      x.Subject || '', x.CurrencyCode || 'THB', x.ControlBy || '', x.Legacy, x.LostReason || '', x.Review || '', x.Below ? 1 : 0, x.Approved ? 1 : 0, x.RevStale ? 1 : 0, x.UnsentRev ? 1 : 0, x.HasPo ? 1 : 0, x.Lock || '', x.EditToken, x.Ct || '', x.OpenLast || '', x.Opens || 0, x.Mailed || '']),
     it: items.filter(x => qi.has(x.QNNo)).map(x => [qi.get(x.QNNo), x.CalID || '', D.id(x.Description), x.SerialNo || '', x.Cert || '',
       x.OldReceiveNo || '', x.Due, money(x.LineTotal), x.NewReceiveNo || '', x.Model || '', M.id(x.Manufacturer), x.Cal, x.RecallID, x.LineStatus, x.OldQNNo || '']),
     desc: D.a, manuf: M.a,
@@ -745,7 +749,11 @@ router.get('/doc', wrap(async (req, res) => {
                                  OR h.Note LIKE N'ส่ง Revision ' + CONVERT(NVARCHAR(10), q.Revision) + N' · %'))
                        THEN 1 ELSE 0 END,
            Lock = dbo.fn_Qt_EditLock(q.QNNo), EditToken = ${editor.versionSql('q.EditVersion')},
-           PendingBy = (SELECT TOP 1 a.RequestedBy FROM dbo.Qt_QuoteApproval a WHERE a.QNNo = q.QNNo AND a.Status = 'PENDING' ORDER BY a.ApprovalId DESC)
+           PendingBy = (SELECT TOP 1 a.RequestedBy FROM dbo.Qt_QuoteApproval a WHERE a.QNNo = q.QNNo AND a.Status = 'PENDING' ORDER BY a.ApprovalId DESC),
+           Ct = (SELECT ${d10('MAX(a.ActDate)')} FROM dbo.Crm_Activity a WHERE a.QNNo = q.QNNo AND a.VoidAt IS NULL),
+           Mailed = (SELECT TOP (1) CONVERT(CHAR(16), m.SentAt, 120) + N' ' + m.SentTo FROM dbo.Qt_QuoteMail m WHERE m.QNNo = q.QNNo ORDER BY m.SentAt DESC, m.MailID DESC),
+           OpenLast = (SELECT CONVERT(CHAR(16), o.LastAt, 120) FROM dbo.Qt_QuoteOpen o WHERE o.QNNo = q.QNNo),
+           Opens = (SELECT o.Opens FROM dbo.Qt_QuoteOpen o WHERE o.QNNo = q.QNNo)
     FROM dbo.Qt_Quotation q WHERE q.QNNo = @No;
     SELECT i.*, DueD = ${d10('i.DueDate')}, POD = ${d10('i.PODate')}, FcD = ${d10('i.ForecastDate')}, InvD = ${d10('i.InvoiceDate')},
            CertNo = r.LastCertNo, CalD = ${d10('r.LastCalDate')}
@@ -781,6 +789,9 @@ router.get('/doc', wrap(async (req, res) => {
     curr: (h.CurrencyCode || 'THB').trim(),
     cnFile: h.CustomerReqFile || '', poFile: h.POFile || '', remark: h.RemarkReport || '', noteItem: h.NoteInItem || '',
     internalRemark: h.Remarks || '', amount: n(h.QuoPrice), hasCost: !!c,
+    /* ct = ติดต่อลูกค้าล่าสุดที่อ้าง QN (Crm_Activity) นับเป็นการติดตามเหมือน v_Qt_FollowState
+       mailed = อีเมลล่าสุด 'yyyy-mm-dd hh:mi ผู้รับ' · opened / opens = ลูกค้าเปิดดูทางพอร์ทัล */
+    ct: h.Ct || '', mailed: h.Mailed || '', opened: h.OpenLast || '', opens: h.Opens || 0,
     review: h.Review || '', approval: h.Approval || '', below: !!h.Below, revStale: !!h.RevStale, unsentRev: !!h.UnsentRev, high: h.Gate != null && n(h.QuoPrice) >= n(h.Gate), openDisc: n(h.OpenDisc),
     lines: lines.map(l => ({ ln: l.LineNum, k: l.RecallID || null,
       svc: l.ServiceType || '', pair: l.PairID || '', fault: l.FaultDetail || '',

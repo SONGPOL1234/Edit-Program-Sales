@@ -8,8 +8,38 @@
    4. Cus_AccountPlan      เป้ายอดต่อปีของลูกค้าหลัก + v_Cus_AccountPlan ยอดจริงเทียบเป้า ยอดปีก่อนช่วงเดียวกัน ใบรอ PO และ Recall ที่ยังไม่ออกใบ
    5. พิกัดเข้าพบ           Crm_Activity.GeoLat / GeoLng / GeoAcc / PhotoPath (เช็กอินจากมือถือ เก็บเฉพาะตอนกดเช็กอิน ไม่ติดตามตำแหน่ง)
                            Cus_Party.GeoLat / GeoLng พิกัดลูกค้า ตั้งจากการเช็กอินครั้งแรกหรือกดตั้งเอง
+   6. Qt_QuoteOpen         ลูกค้าเปิดดูใบเสนอราคาทางพอร์ทัลเมื่อไร กี่ครั้ง (เปิดซ้ำภายใน 30 นาทีนับครั้งเดียว)
+                           v_Qt_FollowState แสดงอีเมลที่ส่งล่าสุด (Qt_QuoteMail ขั้น 25) และการเปิดดูของลูกค้าด้วย
    ===================================================================== */
 SET NOCOUNT ON;
+GO
+
+/* ---------- 6) ลูกค้าเปิดดูใบเสนอราคา (สร้างก่อน view ข้อ 1 ที่อ้างถึง) ---------- */
+IF OBJECT_ID('dbo.Qt_QuoteOpen') IS NULL
+CREATE TABLE dbo.Qt_QuoteOpen (
+    QNNo     NVARCHAR(30)  NOT NULL CONSTRAINT PK_Qt_QuoteOpen PRIMARY KEY,
+    FirstAt  DATETIME2(0)  NOT NULL,
+    LastAt   DATETIME2(0)  NOT NULL,
+    Opens    INT           NOT NULL CONSTRAINT DF_Qt_QuoteOpen_Opens DEFAULT (1) CONSTRAINT CK_Qt_QuoteOpen_Opens CHECK (Opens >= 1)
+);
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_Qt_QuoteOpened
+    @QNNo NVARCHAR(30)
+AS
+BEGIN
+    /* เรียกจากพอร์ทัลเมื่อลูกค้าเปิดใบ  คืน First = 1 ถ้าเป็นการเปิดครั้งแรก */
+    SET NOCOUNT ON;
+    DECLARE @Now DATETIME2(0) = SYSDATETIME(), @First BIT = 0;
+    UPDATE dbo.Qt_QuoteOpen WITH (UPDLOCK, HOLDLOCK)
+       SET Opens = Opens + CASE WHEN LastAt < DATEADD(MINUTE, -30, @Now) THEN 1 ELSE 0 END, LastAt = @Now
+     WHERE QNNo = @QNNo;
+    IF @@ROWCOUNT = 0 AND EXISTS (SELECT 1 FROM dbo.Qt_Quotation WHERE QNNo = @QNNo)
+    BEGIN
+        INSERT dbo.Qt_QuoteOpen (QNNo, FirstAt, LastAt) VALUES (@QNNo, @Now, @Now);
+        SET @First = 1;
+    END;
+    SELECT [First] = @First;
+END;
 GO
 
 /* ---------- 1) สถานะการติดตามใบเสนอราคา ---------- */
@@ -21,6 +51,8 @@ SELECT q.QNNo, q.CustomerID, q.CustomerName, q.ControlBy, q.ReferSaleName, q.QSt
        FirstContact = CASE WHEN c.FirstAct IS NOT NULL AND (f.FirstLog IS NULL OR c.FirstAct < f.FirstLog) THEN c.FirstAct ELSE f.FirstLog END,
        lc.LastContact,
        NextFollow = nx.NextFollowDate,
+       MailedAt = ml.SentAt, MailedTo = ml.SentTo,
+       OpenFirst = op.FirstAt, OpenLast = op.LastAt, Opens = ISNULL(op.Opens, 0),
        IsDue = CASE WHEN nx.NextFollowDate <= a.Today AND (lc.LastContact IS NULL OR lc.LastContact < nx.NextFollowDate) THEN 1
                     WHEN nx.NextFollowDate > a.Today THEN 0
                     WHEN l.Lv > 0 AND (lc.LastContact IS NULL OR lc.LastContact < DATEADD(DAY, l.Lv, q.SubmitDate)) THEN 1
@@ -41,6 +73,8 @@ OUTER APPLY (SELECT NAct = COUNT(*), FirstAct = MIN(x.ActDate), LastAct = MAX(x.
 OUTER APPLY (SELECT TOP (1) x.NextFollowDate FROM dbo.Qt_FollowUpLog x
              WHERE x.QNNo = q.QNNo ORDER BY x.ContactDate DESC, x.LogID DESC) nx
 CROSS APPLY (SELECT LastContact = CASE WHEN c.LastAct IS NOT NULL AND (f.LastLog IS NULL OR c.LastAct > f.LastLog) THEN c.LastAct ELSE f.LastLog END) lc
+OUTER APPLY (SELECT TOP (1) m.SentAt, m.SentTo FROM dbo.Qt_QuoteMail m WHERE m.QNNo = q.QNNo ORDER BY m.SentAt DESC, m.MailID DESC) ml
+LEFT JOIN dbo.Qt_QuoteOpen op ON op.QNNo = q.QNNo
 WHERE q.QStatus IN ('WAIT_PO', 'PARTIAL_PO') AND q.SubmitDate IS NOT NULL;
 GO
 

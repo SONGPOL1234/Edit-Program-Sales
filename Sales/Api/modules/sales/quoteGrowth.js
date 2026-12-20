@@ -1,5 +1,6 @@
 /* เครื่องมือเพิ่มยอดขายของใบเสนอราคา (ตารางและวิวใน Database/Sales_Growth.sql ขั้น 61)
    GET  /api/quotation/followup-report?sale=      ใบรอ PO ทุกใบกับสถานะการติดตาม (v_Qt_FollowState) + วินัยการติดตามราย Sale
+                                                   + อีเมลที่ส่งล่าสุด และลูกค้าเปิดดูทางพอร์ทัลแล้วหรือยัง (hot = เปิดแล้วยังไม่ได้ติดต่อ)
    GET  /api/quotation/winloss?months=12&sale=    วิเคราะห์ชนะ / แพ้ : ที่มาใบ ลูกค้าใหม่ / เดิม ช่วงมูลค่า จำนวนครั้งที่ติดตาม เวลาปิด ไปป์ไลน์ตามที่มา
    GET  /api/quotation/kits?cid=                  ชุดรายการสำเร็จรูป (ทั่วไป + ของลูกค้ารายนั้น)
    POST /api/quotation/kit       { id?, name, cid?, note?, lines[], fromQn? }   สร้าง / แก้ชุด (แก้ได้เฉพาะผู้สร้างหรือผู้จัดการ)
@@ -35,7 +36,9 @@ function mount(router, ctx) {
       SELECT f.QNNo, f.CustomerID, f.CustomerName, f.ControlBy, f.QuotationType, f.QuoPrice, f.QStatus,
              Submit = CONVERT(CHAR(10), f.SubmitDate, 23), f.Age, f.Lv, f.Touches,
              FirstC = CONVERT(CHAR(10), f.FirstContact, 23), LastC = CONVERT(CHAR(10), f.LastContact, 23),
-             NextF = CONVERT(CHAR(10), f.NextFollow, 23), f.IsDue, f.Why, DueD = CONVERT(CHAR(10), f.DueDate, 23)
+             NextF = CONVERT(CHAR(10), f.NextFollow, 23), f.IsDue, f.Why, DueD = CONVERT(CHAR(10), f.DueDate, 23),
+             Mailed = CONVERT(CHAR(16), f.MailedAt, 120), f.MailedTo,
+             OpenLast = CONVERT(CHAR(16), f.OpenLast, 120), f.Opens
       FROM dbo.v_Qt_FollowState f
       WHERE (@Me IS NULL OR f.CustomerID IN ${MY_CUST} OR ${SK('f.ControlBy')} = @Me OR ${SK('f.ReferSaleName')} = @Me)
         AND (@Pick IS NULL OR ${SK('f.ControlBy')} = @Pick)
@@ -51,20 +54,25 @@ function mount(router, ctx) {
         silent: last ? Math.round((Date.now() - new Date(last + 'T00:00:00')) / 864e5) : age,
         /* ติดต่อครั้งแรกภายใน 3 วันหลังส่ง (นับเฉพาะใบที่ส่งมาแล้ว 3 วันขึ้นไป) */
         quick: age < 3 ? null : !!(r.FirstC && (new Date(d(r.FirstC)) - new Date(d(r.Submit))) / 864e5 <= 3),
+        mailed: t(r.Mailed), mailTo: t(r.MailedTo), opened: t(r.OpenLast), opens: Number(r.Opens) || 0,
+        /* ลูกค้าเปิดดูใบแล้ว แต่ยังไม่มีการติดต่อตั้งแต่วันที่เปิด : ควรโทรตอนลูกค้ากำลังสนใจ */
+        hot: !!r.OpenLast && (!last || last < d(r.OpenLast)),
       };
     });
     const by = new Map();
     for (const x of rows) {
-      const s = by.get(x.sale) || { sale: x.sale, n: 0, amount: 0, due: 0, dueAmt: 0, never: 0, quickN: 0, quickOf: 0, touches: 0 };
+      const s = by.get(x.sale) || { sale: x.sale, n: 0, amount: 0, due: 0, dueAmt: 0, never: 0, quickN: 0, quickOf: 0, touches: 0, mailed: 0, opened: 0, hot: 0 };
       s.n++; s.amount += x.amount; s.touches += x.touches;
       if (x.due) { s.due++; s.dueAmt += x.amount; }
       if (!x.touches && x.age >= 3) s.never++;
       if (x.quick != null) { s.quickOf++; if (x.quick) s.quickN++; }
+      if (x.mailed) s.mailed++; if (x.opens) s.opened++; if (x.hot) s.hot++;
       by.set(x.sale, s);
     }
     const sales = [...by.values()].map(s => ({
       sale: s.sale, n: s.n, amount: m2(s.amount), due: s.due, dueAmt: m2(s.dueAmt), never: s.never,
       quickPct: s.quickOf ? Math.round(s.quickN * 1000 / s.quickOf) / 10 : null, avgTouches: s.n ? Math.round(s.touches * 10 / s.n) / 10 : 0,
+      mailed: s.mailed, opened: s.opened, hot: s.hot,
     })).sort((a, b) => b.due - a.due || b.amount - a.amount);
     res.json({ ok: true, seeAll: w.sc.seeAll, sale: w.pickName, sales: w.sc.seeAll ? q.recordsets[1].map(r => r.Sale) : [], rows, bySale: sales });
   }));

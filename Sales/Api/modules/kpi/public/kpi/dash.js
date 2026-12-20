@@ -485,7 +485,9 @@ try {
     q.age = q.st === "WAIT" && q.sub ? days(q.sub, ASOF) : null;
     if (q.age != null) {
       const lv = FU.filter(d => q.age >= d).pop() || 0;
-      q.fuDue = (lv && (!q.last || q.last < addDays(q.sub, lv))) || (q.next && q.next <= ASOF);
+      /* กติกาเดียวกับ v_Qt_FollowState : q.last รวมการติดต่อลูกค้าที่อ้าง QN · q.next = วันนัดของบันทึกล่าสุด */
+      const nextDue = !!q.next && q.next <= ASOF && (!q.last || q.last < q.next);
+      q.fuDue = nextDue || (!(q.next && q.next > ASOF) && !!lv && (!q.last || q.last < addDays(q.sub, lv)));
     }
     return q;
   });

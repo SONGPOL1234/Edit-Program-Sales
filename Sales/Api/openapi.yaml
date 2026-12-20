@@ -287,7 +287,7 @@ paths:
   /api/quotation/send:
     post:
       tags: [sales]
-      summary: ส่งใบเสนอราคาให้ลูกค้า
+      summary: "ส่งใบเสนอราคาทางอีเมล { no, to, startClock } : เข้าคิว Sys_Outbox (ขั้น 62) พร้อมลิงก์พอร์ทัล บันทึกใน Qt_QuoteMail"
       responses:
         "200":
           description: ok
@@ -1821,7 +1821,7 @@ paths:
     get:
       tags: [crm]
       security: []
-      summary: "portal quote"
+      summary: "ลูกค้าเปิดดูใบจากลิงก์พอร์ทัล : บันทึก Qt_QuoteOpen (เปิดซ้ำใน 30 นาทีนับครั้งเดียว)"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
@@ -2161,7 +2161,7 @@ paths:
   /api/quotation/followup-report:
     get:
       tags: [sales]
-      summary: ใบรอ PO ทุกใบกับสถานะการติดตาม 3 / 7 / 14 / 30 วัน และวินัยการติดตามราย Sale
+      summary: ใบรอ PO ทุกใบกับสถานะการติดตาม 3 / 7 / 14 / 30 วัน อีเมลที่ส่ง ลูกค้าเปิดดู และวินัยการติดตามราย Sale
       parameters:
         - { name: sale, in: query, required: false, schema: { type: string } }
       responses:
@@ -2210,7 +2210,7 @@ paths:
   /api/crm/my-work/suggest:
     get:
       tags: [crm]
-      summary: "งานแนะนำประจำวัน : ลูกค้าหลุดหาย Recall ลูกค้าหลักต่ำกว่าแผน ขายเพิ่ม เรียงตามมูลค่าที่คาด"
+      summary: "งานแนะนำประจำวัน : ลูกค้าเปิดดูใบยังไม่ติดต่อ ลูกค้าหลุดหาย Recall ลูกค้าหลักต่ำกว่าแผน ขายเพิ่ม เรียงตามมูลค่าที่คาด"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }

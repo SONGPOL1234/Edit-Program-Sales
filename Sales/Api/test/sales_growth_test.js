@@ -2,6 +2,7 @@ require('./_auth');   // เข้าระบบแทนผู้ใช้ท�
 /* ทดสอบ : เครื่องมือเพิ่มยอดขาย (Database/Sales_Growth.sql ขั้น 61)
    - ติดตามใบเสนอราคา 3 / 7 / 14 / 30 วัน (v_Qt_FollowState) : รายงาน งานของฉัน และ dashboard นับตรงกัน  การติดต่อที่อ้าง QN นับเป็นการติดตาม
    - วิเคราะห์ชนะ / แพ้  - งานแนะนำในงานของฉัน + ข้าม  - ชุดรายการสำเร็จรูป  - เป้าลูกค้าหลัก
+   - ส่งใบทางอีเมล + ลูกค้าเปิดดูทางพอร์ทัล (Qt_QuoteOpen) : รายงาน หน้าใบ และงานแนะนำ OPENED
    - เช็กอินเข้าพบ (พิกัด ตั้งพิกัดลูกค้าครั้งแรก ระยะ รูป) ลูกค้าใกล้ฉัน รายงานการเข้าพบ  - เส้นทางเก่า /api/crm (paths.js) ปิดแล้ว
    ข้อมูลที่สร้างลบทิ้งตอนจบ (ชุด เป้า บันทึกการติดต่อ รูป พิกัดลูกค้า การข้าม)
    รัน : npm run test:sales-growth     (BASE_URL=http://127.0.0.1:3000 ค่าเริ่มต้น) */
@@ -30,6 +31,8 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 
   const p = await pool();
   const kitIds = [], actIds = [], planKeys = [];
   let geoCust = null, geoOld = null;
+  const MAIL_TO = 'zz-sales-growth@example.com';
+  let openQn = null, openHad = false, linkMax = 0, wfMax = 0;
   const year = new Date().getFullYear();
   try {
     const me = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
@@ -71,7 +74,50 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 
       if (a.body.id) actIds.push(a.body.id);
       const after = (await p.request().input('No', sql.NVarChar(30), dueRow.no).query('SELECT IsDue, Touches FROM dbo.v_Qt_FollowState WHERE QNNo = @No')).recordset[0];
       ok(a.status === 200 && after.IsDue === 0 && after.Touches >= 1, 'บันทึกการติดต่อที่อ้าง QN นับเป็นการติดตาม', { a: a.body, after });
+      const doc = await get('quotation/doc?no=' + encodeURIComponent(dueRow.no));
+      ok(doc.status === 200 && doc.body.ct === today(), 'หน้าใบได้วันที่ติดต่อที่อ้าง QN (ใช้คำนวณต้องตามแบบเดียวกับวิว)', doc.body.ct);
     }
+
+    console.log('ส่งใบทางอีเมล และลูกค้าเปิดดูทางพอร์ทัล');
+    const cand = r.body.rows.find(x => !x.opens && x.cid && (!dueRow || x.no !== dueRow.no) && (!x.last || x.last < today()));
+    if (cand) {
+      openQn = cand.no;
+      openHad = !!(await p.request().input('No', sql.NVarChar(30), openQn).query('SELECT 1 AS x FROM dbo.Qt_QuoteOpen WHERE QNNo = @No')).recordset[0];
+      linkMax = (await p.request().query('SELECT m = ISNULL(MAX(LinkId), 0) FROM dbo.Cust_PortalLink')).recordset[0].m;
+      wfMax = (await p.request().query("SELECT m = ISNULL(MAX(EventId), 0) FROM dbo.Sys_WorkflowEvent")).recordset[0].m;
+      let m = await post('quotation/send', { no: openQn, to: MAIL_TO, startClock: false });
+      const ob = (await p.request().input('No', sql.NVarChar(30), openQn).input('To', sql.NVarChar(200), '%' + MAIL_TO + '%')
+        .query("SELECT TOP 1 Payload FROM dbo.Sys_Outbox WHERE EventType = 'QUOTE' AND RefNo = @No AND Payload LIKE @To ORDER BY OutboxID DESC")).recordset[0];
+      ok(m.status === 200 && ob && /\/portal\//.test(ob.Payload), 'ส่งอีเมล : เข้าคิว outbox พร้อมลิงก์พอร์ทัล', m.body);
+      const tok = (await p.request().input('No', sql.NVarChar(30), openQn).query(`SELECT TOP 1 Token FROM dbo.Cust_PortalLink
+        WHERE QNNo = @No AND Purpose = 'QUOTE' AND RevokedAt IS NULL AND Expires >= CAST(GETDATE() AS DATE) ORDER BY LinkId DESC`)).recordset[0].Token;
+      let rep = await get('quotation/followup-report');
+      let row = rep.body.rows.find(x => x.no === openQn);
+      ok(row && row.mailed.slice(0, 10) === today() && row.mailTo === MAIL_TO && !row.opens && !row.hot, 'รายงาน : ส่งอีเมลแล้ว ลูกค้ายังไม่เปิด', row);
+      const v1 = await fetch(BASE + 'portal/quote?token=' + tok);
+      const v2 = await fetch(BASE + 'portal/quote?token=' + tok);
+      const op = (await p.request().input('No', sql.NVarChar(30), openQn).query('SELECT Opens FROM dbo.Qt_QuoteOpen WHERE QNNo = @No')).recordset[0];
+      ok(v1.status === 200 && v2.status === 200 && op && op.Opens === 1, 'ลูกค้าเปิดใบจากลิงก์ : บันทึก และเปิดซ้ำภายใน 30 นาทีนับครั้งเดียว', op);
+      const wf = (await p.request().input('No', sql.NVarChar(30), openQn).input('M', sql.BigInt, wfMax)
+        .query("SELECT n = COUNT(*) FROM dbo.Sys_WorkflowEvent WHERE EventType = 'CUSTOMER_OPEN' AND RefNo = @No AND EventId > @M")).recordset[0].n;
+      ok(wf === (openHad ? 0 : 1), 'เปิดครั้งแรกบันทึกเหตุการณ์ CUSTOMER_OPEN ครั้งเดียว', wf);
+      rep = await get('quotation/followup-report');
+      row = rep.body.rows.find(x => x.no === openQn);
+      ok(row && row.opens === 1 && row.hot && rep.body.bySale.reduce((a, x) => a + x.hot, 0) >= 1, 'รายงาน : ลูกค้าเปิดดูแล้ว ยังไม่ติดต่อ', row);
+      const doc = await get('quotation/doc?no=' + encodeURIComponent(openQn));
+      ok(doc.body.opens === 1 && doc.body.opened.slice(0, 10) === today() && doc.body.mailed.includes(MAIL_TO), 'หน้าใบ : เห็นอีเมลที่ส่งและการเปิดดู', { o: doc.body.opens, m: doc.body.mailed });
+      const sg = await get('crm/my-work/suggest');
+      const hotRow = (sg.body.rows || []).find(x => x.kind === 'OPENED' && x.ref === openQn);
+      ok(hotRow && hotRow.qn === openQn && hotRow.cid === cand.cid, 'งานแนะนำ : ลูกค้าเปิดดูใบ ยังไม่ติดต่อ', hotRow);
+      await post('crm/suggest-dismiss', { kind: 'OPENED', ref: openQn, days: 7 });
+      const sg2 = await get('crm/my-work/suggest');
+      ok(!sg2.body.rows.some(x => x.kind === 'OPENED' && x.ref === openQn), 'ข้ามงานแนะนำรายใบด้วยเลข QN');
+      const a = await post('crm/activity', { cid: cand.cid, kind: 'CALL', subject: 'ทดสอบโทรหลังลูกค้าเปิดใบ', qn: openQn });
+      if (a.body.id) actIds.push(a.body.id);
+      rep = await get('quotation/followup-report');
+      ok(!rep.body.rows.find(x => x.no === openQn).hot, 'ติดต่อแล้ว ไม่ขึ้นว่าเปิดดูแล้วยังไม่ติดต่อ');
+      ok((await post('quotation/send', { no: openQn, to: 'ไม่ใช่อีเมล' })).status === 400, 'อีเมลผิดรูปแบบไม่รับ');
+    } else console.log('  (ข้าม : ไม่มีใบรอ PO ที่เหมาะสำหรับทดสอบ)');
 
     console.log('วิเคราะห์ชนะ / แพ้');
     r = await get('quotation/winloss?months=24');
@@ -86,7 +132,7 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 
     console.log('งานแนะนำ');
     r = await get('crm/my-work/suggest');
     const rows = r.body.rows || [];
-    ok(r.status === 200 && rows.length > 0 && rows.every(x => ['WINBACK', 'CROSS', 'RECALL', 'ACCOUNT'].includes(x.kind) && x.cid && x.value >= 0), 'มีงานแนะนำ ชนิดและมูลค่าถูกต้อง', rows.slice(0, 2));
+    ok(r.status === 200 && rows.length > 0 && rows.every(x => ['WINBACK', 'CROSS', 'RECALL', 'ACCOUNT', 'OPENED'].includes(x.kind) && x.cid && x.value >= 0), 'มีงานแนะนำ ชนิดและมูลค่าถูกต้อง', rows.slice(0, 2));
     ok(rows.every((x, i) => !i || rows[i - 1].value >= x.value), 'เรียงตามมูลค่าที่คาดว่าได้');
     const ss = await get('crm/my-work/suggest', 'SALE');
     ok(ss.status === 200 && ss.body.rows.every(x => mineSet.has(x.cid)), 'Sale เห็นงานแนะนำเฉพาะลูกค้าของตัวเอง', ss.body.rows && ss.body.rows.filter(x => !mineSet.has(x.cid)).slice(0, 3));
@@ -217,6 +263,14 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 
         .input('B', sql.NVarChar(100), geoOld.GeoSetBy).input('A', sql.DateTime2, geoOld.GeoSetAt)
         .query('UPDATE dbo.Cus_Party SET GeoLat = @La, GeoLng = @Lo, GeoSetBy = @B, GeoSetAt = @A WHERE CustomerNo = @C');
       await p.request().query("DELETE d FROM dbo.Crm_SuggestDismiss d WHERE d.LoginName LIKE 'zz[_]t[_]%'");
+      if (openQn) {
+        const q = p.request().input('No', sql.NVarChar(30), openQn).input('To', sql.NVarChar(200), MAIL_TO).input('Lk', sql.BigInt, linkMax).input('Wf', sql.BigInt, wfMax);
+        await q.query(`DELETE dbo.Qt_QuoteMail WHERE QNNo = @No AND SentTo = @To;
+          DELETE dbo.Sys_Outbox WHERE EventType = 'QUOTE' AND RefNo = @No AND Payload LIKE N'%' + @To + N'%';
+          DELETE dbo.Sys_WorkflowEvent WHERE RefNo = @No AND EventId > @Wf;
+          DELETE dbo.Cust_PortalLink WHERE QNNo = @No AND LinkId > @Lk;
+          ${openHad ? '' : 'DELETE dbo.Qt_QuoteOpen WHERE QNNo = @No;'}`);
+      }
     } catch (e) { fail++; console.log('  FAIL ลบข้อมูลทดสอบไม่ได้', e.message); }
     console.log(`\nผล : ผ่าน ${pass} ไม่ผ่าน ${fail}`);
     process.exit(fail ? 1 : 0);

@@ -61,7 +61,7 @@ function loadData(D){
     po:r[9], poDate:r[10]||"", order:r[11]||0, rnList:r[12], remark:r[13], orderNo:r[14], lostReason:r[15], contact:r[16], tel:r[17],
     invNo:r[18], invDate:r[19]||"", type:r[20], subject:r[21], curr:(r[22]||"THB").trim(), sale:r[23], legacy:!!r[24], lostNote:r[25],
     review:r[26]||"", below:!!r[27], approved:!!r[28], revStale:!!r[29], unsentRev:!!r[30], hasPo:!!r[31], lock:r[32]||"",
-    version:r[33], items:[], hist:null }));
+    version:r[33], ct:r[34]||"", opened:r[35]||"", opens:r[36]||0, mailed:r[37]||"", items:[], hist:null }));
   IT = D.it.map((r,i)=>({ i, qi:r[0], calid:r[1], desc:D.desc[r[2]]||"", sn:r[3], cert:r[4], rn:r[5], due:r[6]||"", price:r[7]||0,
     newrn:r[8], model:r[9], manuf:D.manuf[r[10]]||"", cal:r[11]||"", recallId:r[12], lst:r[13], oldqn:r[14]||"" }));
   IT.forEach(x=>{ x.mkey = normM(x.model); BASE_Q[x.qi].items.push(x.i); });
@@ -79,16 +79,20 @@ let LOGMAP = new Map();
 function buildLogs(){ LOGMAP = new Map(); LOGS.forEach(L=>{ if(!LOGMAP.has(L.no)) LOGMAP.set(L.no,[]); LOGMAP.get(L.no).push(L); });
   LOGMAP.forEach(a=>a.sort((x,y)=>(x.date+x.created).localeCompare(y.date+y.created))); }
 const logsOf = no => LOGMAP.get(no)||[];
-/* สถานะการติดตาม: QN รอ PO ที่ส่งไปแล้วครบ 3 / 7 / 14 / 30 วัน และยังไม่ได้ติดตามหลังครบรอบนั้น หรือถึงวันนัดติดตาม */
+/* สถานะการติดตาม (กติกาเดียวกับ v_Qt_FollowState) : QN รอ PO ที่ส่งไปแล้วครบ 3 / 7 / 14 / 30 วัน และยังไม่มีการติดต่อหลังครบรอบนั้น
+   หรือถึงวันนัดของบันทึกล่าสุดแล้วยังไม่ได้ติดต่อ · การติดต่อ = บันทึกติดตาม + บันทึกการติดต่อลูกค้าที่อ้าง QN (q.ct) */
 function followInfo(q){
   if ((q.st!=="WAIT" && q.st!=="PARTIAL") || !q.sub) return null;
   const age = daysBetween(q.sub, ASOF), lv = FU_LEVELS.filter(d=>age>=d).pop()||0;
-  const L = logsOf(q.no), last = L[L.length-1];
+  const L = logsOf(q.no), last = L[L.length-1], next = last && last.next || "";
+  const lastC = [last && last.date, q.ct].filter(Boolean).sort().pop() || "";
   const lvDate = lv ? addDays(q.sub, lv) : null;
-  const missed = lv && (!last || last.date < lvDate);
-  const nextDue = last && last.next && last.next <= ASOF;
-  return { age, lv, last, next: last && last.next || "", due: !!(missed || nextDue),
-           why: missed ? `ครบ ${lv} วัน ยังไม่ติดตาม` : nextDue ? `ถึงวันนัด ${fmtD(last.next)}` : "" };
+  const nextDue = !!next && next <= ASOF && (!lastC || lastC < next);
+  const missed = !nextDue && !(next && next > ASOF) && !!lv && (!lastC || lastC < lvDate);
+  /* ลูกค้าเปิดดูใบทางพอร์ทัลแล้ว แต่ยังไม่มีการติดต่อตั้งแต่วันที่เปิด */
+  const hot = !!q.opened && (!lastC || lastC < q.opened.slice(0,10));
+  return { age, lv, last, lastC, next, hot, due: nextDue || missed,
+           why: nextDue ? `ถึงวันนัด ${fmtD(next)}` : missed ? `ครบ ${lv} วัน ยังไม่ติดตาม` : "" };
 }
 let Q = [];
 function rebuild(){
@@ -143,6 +147,7 @@ let extra = null;   // quick filter function
 const QUICK = [
   ["รอ PO ทั้งหมด", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; }],
   ["⏰ ต้องติดตามวันนี้", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.due; }],
+  ["ลูกค้าเปิดดูแล้ว ยังไม่ติดต่อ", ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.fu&&q.fu.hot; }],
   [`รอ PO เกิน ${WAIT_LATE} วัน`, ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.waitDays>WAIT_LATE; }],
   ["ได้ PO แต่ยังไม่รับเครื่อง", ()=>{ setSt(["PO","PARTIAL"]); $("fYear").value=""; }],
   [`ราคาใกล้หมดอายุ (${EXP_SOON} วัน)`, ()=>{ setSt(["WAIT","PARTIAL"]); $("fYear").value=""; extra=q=>q.exp==="S"; }],
@@ -237,7 +242,14 @@ function waitAge(q){
   if (q.waitDays < 0) return `<span class="age">ยังไม่ถึงวันส่ง</span>`;
   return `<span class="age ${q.waitDays>WAIT_LATE?"late":""}">รอมา ${q.waitDays} วัน</span>`;
 }
-function fuBadge(q){
+function openBadge(q){
+  if (!q.opened) return "";
+  return q.fu && q.fu.hot
+    ? ` <span class="badge t-amber" title="ลูกค้าเปิดดู ${q.opens} ครั้ง ยังไม่ได้ติดต่อหลังจากนั้น">ลูกค้าเปิดดู ${fmtD(q.opened.slice(0,10))}</span>`
+    : ` <span class="badge t-teal" title="ลูกค้าเปิดดู ${q.opens} ครั้ง">เปิดดูแล้ว</span>`;
+}
+function fuBadge(q){ return fuBadge0(q) + openBadge(q); }
+function fuBadge0(q){
   if (!q.fu) return "";
   if (q.fu.due) return `<span class="fu fu-due" title="แจ้งเตือน Sale">${esc(q.fu.why)}</span> <button class="btn sm" data-fu="${esc(q.no)}">ติดตามแล้ว</button>`;
   if (q.fu.next) return `<span class="fu fu-next">นัด ${fmtD(q.fu.next)}</span>`;
@@ -343,7 +355,7 @@ function mailDlg(q){
   showModal(`<h3>ส่งอีเมล · ${esc(q.no)}</h3>`, `<div class="mcont"><div class="form">
     <div class="w2"><label>ถึง</label><input type="email" id="mTo" placeholder="customer@example.com"></div>
     <div class="w2"><label><input type="checkbox" id="mClock" checked> ใช้วันนี้เป็นวันส่งของรอบติดตาม</label></div>
-  </div><p class="note">อีเมลเป็นสรุปรายการในใบ ระบบบันทึกผู้รับและเวลาเมื่อส่งสำเร็จ</p><div class="err" id="mErr"></div></div>
+  </div><p class="note">อีเมลมีสรุปรายการและลิงก์ให้ลูกค้าเปิดดู อนุมัติ หรือแนบ PO ทางพอร์ทัล (ลิงก์ใช้ได้ 14 วัน) · ระบบบันทึกผู้รับ เวลา และเมื่อลูกค้าเปิดดูใบจากลิงก์</p><div class="err" id="mErr"></div></div>
   <div class="mfoot"><button class="btn" data-close>ปิด</button><button class="btn primary" id="mOk">ส่ง</button></div>`);
   $("mOk").onclick = async ()=>{
     try {
@@ -436,6 +448,7 @@ function drawQ(q){
       ${other.map(x=>`<tr data-open="${esc(x.no)}" style="cursor:pointer"><td><b>${esc(x.no)}</b></td><td><span class="badge s-${x.st}">${ST[x.st].t}</span></td><td>${fmtD(x.sub)}</td><td>${esc(x.reqNo)}</td><td>${esc(x.po)}</td><td class="r">${fmtM(x.amount)}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">ไม่มี</td></tr>`}</tbody></table></div>`;
   const L = logsOf(q.no);
   const fuHtml = `${q.fu?`<div class="hint">${q.fu.due?`<b style="color:var(--over)">⏰ ${esc(q.fu.why)}</b> · `:""}ส่ง QN มาแล้ว ${q.fu.age} วัน (แจ้งเตือน Sale ที่ ${FU_LEVELS.join(" / ")} วัน)</div>`:""}
+    ${q.mailed||q.opened?`<div class="hint">${q.mailed?`ส่งอีเมล ${esc(q.mailed)}`:"ยังไม่ได้ส่งอีเมลจากระบบ"} · ${q.opened?`ลูกค้าเปิดดูทางพอร์ทัล ${q.opens} ครั้ง ล่าสุด ${esc(q.opened)}${q.fu&&q.fu.hot?` · <b>ยังไม่ได้ติดต่อหลังลูกค้าเปิดดู</b>`:""}`:"ลูกค้ายังไม่เปิดดู"}</div>`:""}
     ${q.no && ["DRAFT","WAIT","PARTIAL","PO"].includes(q.st) ? `<div class="logform">
       <div><label>วันที่ติดต่อ</label><input type="date" id="lDate" value="${ASOF}"></div>
       <div><label>ช่องทาง</label><select id="lCh">${Object.entries(CHANNEL).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>

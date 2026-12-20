@@ -16,7 +16,7 @@ const express = require('express');
 
 const FILES_DIR = path.resolve(process.env.FILES_DIR || path.join(__dirname, '..', '..', 'storage'));
 const MAX_PHOTO = 5 * 1024 * 1024;
-const SUGGEST_KINDS = ['WINBACK', 'CROSS', 'RECALL', 'ACCOUNT'];
+const SUGGEST_KINDS = ['WINBACK', 'CROSS', 'RECALL', 'ACCOUNT', 'OPENED'];
 
 function sniff(buf) {
   if (buf.length >= 8 && buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) return ['image/png', '.png'];

@@ -62,14 +62,18 @@ router.get('/sales-dashboard', wrap(async (req, res) => {
            q.QStatus, q.QuoPrice, q.OrderReceived, q.SourceType, q.LostReasonCode, q.QuotationType,
            Ch = CASE p.PartyType WHEN 'BROKER' THEN 1 WHEN 'FREELANCE' THEN 2 ELSE 0 END,
            q.PONo, q.InvoiceNo, Inv = CONVERT(CHAR(10), q.InvoiceDate, 23),
-           Logs = ISNULL(fu.n, 0), LastLog = CONVERT(CHAR(10), fu.last, 23),
-           NextD = CONVERT(CHAR(10), fu.nxt, 23)
+           Logs = ISNULL(fu.n, 0), LastLog = CONVERT(CHAR(10), CASE WHEN ca.last > fu.last OR fu.last IS NULL THEN ca.last ELSE fu.last END, 23),
+           NextD = CONVERT(CHAR(10), fn.nxt, 23)
     FROM dbo.Qt_Quotation q
     LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = q.CustomerID
     OUTER APPLY (
-      SELECT n = COUNT(*), last = MAX(f.ContactDate), nxt = MIN(f.NextFollowDate)
+      SELECT n = COUNT(*), last = MAX(f.ContactDate)
       FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo
     ) fu
+    /* นับเหมือน v_Qt_FollowState : การติดต่อลูกค้าที่อ้าง QN ก็เป็นการติดตาม · วันนัดใช้ของบันทึกล่าสุด */
+    OUTER APPLY (SELECT last = MAX(a.ActDate) FROM dbo.Crm_Activity a WHERE a.QNNo = q.QNNo AND a.VoidAt IS NULL) ca
+    OUTER APPLY (SELECT TOP (1) nxt = f.NextFollowDate FROM dbo.Qt_FollowUpLog f WHERE f.QNNo = q.QNNo
+                 ORDER BY f.ContactDate DESC, f.LogID DESC) fn
     WHERE q.QStatus NOT IN ('DRAFT', 'CANCELLED')
       AND (q.SubmitDate BETWEEN @From AND @To OR q.PODate BETWEEN @From AND @To OR q.InvoiceDate BETWEEN @From AND @To);
     SELECT Code = ReasonCode, Text = ReasonText FROM dbo.Rc_CancelReason;

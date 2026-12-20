@@ -570,6 +570,7 @@ function mount(router, ctx) {
        RECALL   เครื่องครบกำหนดสอบเทียบที่น่าจะได้งานและยังไม่มีใบ : มูลค่า = ราคาครั้งก่อน × โอกาส
        ACCOUNT  ลูกค้าหลักที่ยอดต่ำกว่าแผนตามสัดส่วนเวลา : มูลค่า = ส่วนที่ขาดจากแผน
        CROSS    ลูกค้าที่ใช้บริการบางสาย ยังไม่เคยใช้สายอื่น : มูลค่า = 10% ของยอด 12 เดือน (ประมาณ ใช้เรียงลำดับเท่านั้น)
+       OPENED   ลูกค้าเปิดดูใบรอ PO ทางพอร์ทัลใน 7 วัน แต่ยังไม่มีการติดต่อตั้งแต่วันที่เปิด : มูลค่า = ยอดใบ (รายการต่อใบ ข้ามด้วยเลข QN)
      ที่กด "ข้าม" ไว้ (Crm_SuggestDismiss ของผู้ใช้คนนั้น) ไม่แสดงจนถึงวันที่เลือก */
   router.get('/my-work/suggest', wrap(async (req, res) => {
     const sc = scopeOf(req);
@@ -581,11 +582,22 @@ function mount(router, ctx) {
         SET NOCOUNT ON;
         SELECT v.CustomerNo, v.AccountName, v.Sale, v.Target, v.Actual, v.Elapsed, v.OpenQuote, v.RecallDue
         FROM dbo.v_Cus_AccountPlan v WHERE v.PlanYear = @Y AND ${mine('v.CustomerNo')};
-        SELECT Kind, RefKey FROM dbo.Crm_SuggestDismiss WHERE LoginName = @L AND Until >= CAST(GETDATE() AS DATE);`),
+        SELECT Kind, RefKey FROM dbo.Crm_SuggestDismiss WHERE LoginName = @L AND Until >= CAST(GETDATE() AS DATE);
+        SELECT f.QNNo, f.CustomerID, f.CustomerName, f.ControlBy, f.QuoPrice, f.Opens, f.Age,
+               OpenLast = CONVERT(CHAR(16), f.OpenLast, 120), LastC = CONVERT(CHAR(10), f.LastContact, 23)
+        FROM dbo.v_Qt_FollowState f
+        WHERE f.OpenLast >= DATEADD(DAY, -7, CAST(GETDATE() AS DATE))
+          AND (f.LastContact IS NULL OR f.LastContact < CAST(f.OpenLast AS DATE)) AND ${mine('f.CustomerID')};`),
     ]);
     const hidden = new Set(extra.recordsets[1].map(r => r.Kind + '|' + r.RefKey));
     const out = [];
-    const push = x => { if (x.cid && !hidden.has(x.kind + '|' + x.cid)) out.push(x); };
+    const push = x => { if (x.cid && !hidden.has(x.kind + '|' + (x.ref || x.cid))) out.push(x); };
+    extra.recordsets[2].forEach(r => push({
+      kind: 'OPENED', ref: t(r.QNNo), qn: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), sale: t(r.ControlBy) || '',
+      value: money(r.QuoPrice), title: 'ลูกค้าเปิดดูใบ ' + t(r.QNNo) + ' ' + r.Opens + ' ครั้ง',
+      why: 'เปิดล่าสุด ' + t(r.OpenLast) + ' · ส่งมาแล้ว ' + r.Age + ' วัน' + (r.LastC ? ' · ติดต่อล่าสุด ' + t(r.LastC) : ' · ยังไม่เคยติดต่อ'),
+      action: 'โทรตอนลูกค้ากำลังดูใบ ถามข้อสงสัย / ขอ PO',
+    }));
     churn.filter(x => x.status === 'churn' || x.status === 'decline').forEach(x => push({
       kind: 'WINBACK', cid: x.cid, cust: x.name, sale: x.sale || '', value: money(Math.max(0, x.prevAmt - x.amt12)),
       title: (x.status === 'churn' ? 'ลูกค้าหลุดหาย' : 'ยอดลดลงเกินครึ่ง') + (x.winback ? ' · มีงานเปิดอยู่ ดึงกลับได้' : ''),

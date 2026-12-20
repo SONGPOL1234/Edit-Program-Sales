@@ -87,6 +87,17 @@ async function loadLink(token) {
   return row;
 }
 
+/* ลูกค้าเปิดดูใบทางพอร์ทัล (Qt_QuoteOpen ขั้น 61) : ไม่ให้การบันทึกทำให้หน้าลูกค้าล้ม */
+async function markOpen(no) {
+  try {
+    const r = await (await pool()).request().input('QNNo', sql.NVarChar(30), no).execute('dbo.sp_Qt_QuoteOpened');
+    if (r.recordset[0] && r.recordset[0].First) {
+      const { logEvent } = require('./workflow');
+      await logEvent('CUSTOMER_OPEN', no, null, 'PORTAL');
+    }
+  } catch (_) { /* ยังไม่ได้ลงขั้น 61 */ }
+}
+
 async function quoteSummary(no) {
   const r = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
     SET NOCOUNT ON;
@@ -178,6 +189,7 @@ publicRouter.get('/quote', wrap(async (req, res) => {
     if (!own) bad('ใบนี้ไม่ใช่ของลูกค้าในลิงก์');
   } else if (link.QNNo && link.QNNo !== no) bad('เลขใบไม่ตรงลิงก์');
   const q = await quoteSummary(no);
+  await markOpen(no);
   res.json({ purpose: link.Purpose, expires: d(link.Expires), quote: q });
 }));
 
@@ -319,6 +331,7 @@ publicRouter.get('/doc', wrap(async (req, res) => {
       .query('SELECT 1 AS ok FROM dbo.Qt_Quotation WHERE QNNo = @No AND CustomerID = @C')).recordset[0];
     if (!own) bad('ใบนี้ไม่ใช่ของลูกค้าในลิงก์');
   } else if (link.QNNo && link.QNNo !== no) bad('เลขใบไม่ตรงลิงก์');
+  await markOpen(no);
   const r = await (await pool()).request().input('No', sql.NVarChar(30), no).query(`
     SET NOCOUNT ON;
     SELECT q.QNNo, q.Revision, q.QStatus, q.QuotationType, q.CustomerID, q.CustomerName, q.ContactName, q.ContactTel,
