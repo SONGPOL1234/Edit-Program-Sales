@@ -5,7 +5,7 @@
    node tools/commission-monthly.js --dry-run       แสดงผลโดยไม่ลงรายการและไม่แจ้ง */
 const { sql, pool } = require('../db');
 const { enqueue } = require('./outbox');
-const { managers } = require('./recipients');
+const { reportSubscribers } = require('./recipients');
 
 function monthArg() {
   const a = process.argv.find(x => x.startsWith('--month='));
@@ -34,7 +34,7 @@ async function main() {
   if (dry) return;
   if (Number(r.Created) === 0) { console.log('ไม่มีรายการใหม่ ไม่แจ้ง'); return; }
   const subject = `ค่าคอมมิชชันเดือน ${r.Month}`;
-  for (const p of await managers()) {
+  for (const p of await reportSubscribers('COMMISSION')) {
     await enqueue('COMMISSION', r.Month, { to: p.Email, subject, text });
     console.log('เข้าคิวให้', p.DisplayName, p.Email);
   }

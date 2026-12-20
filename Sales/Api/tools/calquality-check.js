@@ -3,7 +3,7 @@
    node tools/calquality-check.js
    node tools/calquality-check.js --dry-run */
 const { enqueue } = require('./outbox');
-const { managers } = require('./recipients');
+const { reportSubscribers } = require('./recipients');
 const { pool } = require('../db');
 
 const CHECKS = [
@@ -52,7 +52,7 @@ async function main() {
   if (dry) return;
   const failed = results.filter(r => r.n == null).map(r => `- ${r.title}`).join('\n');
   const body = text + (failed ? `\n\nรายการที่ตรวจไม่สำเร็จ:\n${failed}` : '');
-  for (const p of await managers()) {
+  for (const p of await reportSubscribers('CALQUALITY')) {
     await enqueue('CALQUALITY', today, { to: p.Email, subject: `แจ้งเตือนคุณภาพข้อมูล CalLAB ${today}`, text: body });
     console.log('เข้าคิวให้', p.DisplayName, p.Email);
   }

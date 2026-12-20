@@ -20,6 +20,7 @@ const { homeDesk } = require('./public/home/desk');
 const log = require('./routes/log');
 const audit = require('./routes/audit');
 const outbox = require('./routes/outbox');
+const reports = require('./routes/reports');
 const logapi = require('./routes/logs');
 const notify = require('./routes/notify');
 const { deprecate } = require('./routes/deprecate');
@@ -73,7 +74,7 @@ app.post(['/api/product/product', '/api/product/receive', '/api/product/issue', 
 app.post('/api/product/category', auth.need(...auth.MANAGERS));
 app.post('/api/customer/merge', auth.need(...auth.MANAGERS));
 /* ทะเบียนลูกค้า : บันทึกได้เฉพาะ Sale (ลูกค้าของตัวเอง / ยังไม่มีผู้ดูแล ตรวจใน customer.js) บัญชี และผู้จัดการ  คิวตรวจข้อมูลก่อนย้าย = บัญชีและผู้จัดการ */
-app.post(['/api/customer/save', '/api/customer/contact', '/api/customer/address'], auth.need('SALE', 'ACCOUNT', ...auth.MANAGERS));
+app.post(['/api/customer/save', '/api/customer/contact', '/api/customer/address', '/api/customer/unit'], auth.need('SALE', 'ACCOUNT', ...auth.MANAGERS));
 app.post('/api/customer/review', auth.need('ACCOUNT', ...auth.MANAGERS));
 /* เปิดดีลที่ปิดแล้ว = ผู้จัดการ */
 app.post('/api/pipeline/reopen', auth.need(...auth.MANAGERS));
@@ -109,6 +110,7 @@ app.use('/api/collect', finance.collect);
 app.use('/api/notify', notify.router);
 app.use('/api/audit', auth.need(...auth.MANAGERS), audit.router);
 app.use('/api/outbox', auth.need(...auth.MANAGERS), outbox.router);
+app.use('/api/reports', auth.need(...auth.MANAGERS), reports.router);
 app.use('/api/logs', auth.need(...auth.MANAGERS), logapi.router);
 /* Sale เห็นสกอร์การ์ดของตัวเองได้ ที่เหลือของ /api/kpi ยังเป็นของผู้จัดการ */
 app.get('/api/kpi/mine', auth.need('SALE', ...auth.MANAGERS), wrap(kpi.mine));

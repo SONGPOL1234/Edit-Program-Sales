@@ -15,6 +15,15 @@ body{min-height:100vh;display:flex;flex-direction:column}
 .auth .btn{width:100%;min-height:38px;font-size:var(--fs-md)}
 .auth .msg{min-height:20px;margin:4px 0 10px}
 .auth .rules{font-size:var(--fs-xs);color:var(--muted);margin:-4px 0 12px;padding-left:18px}
+.auth .code{letter-spacing:2px;font-size:var(--fs-lg);text-align:center;font-family:ui-monospace,Consolas,monospace}
+.auth .hint{font-size:var(--fs-sm);padding:10px 12px;border-radius:var(--r);margin:8px 0 14px}
+.auth .okmsg{color:var(--ok)}
+#qrBox{display:flex;justify-content:center;margin:10px auto}
+#qrBox svg{max-width:220px;height:auto}
+.auth code{font-family:ui-monospace,Consolas,monospace;word-break:break-all;font-size:var(--fs-sm)}
+.auth .secRow{display:flex;gap:8px;align-items:center}
+.auth .secRow input{flex:1}
+.auth .secRow button{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -44,6 +53,37 @@ body{min-height:100vh;display:flex;flex-direction:column}
     <button class="btn primary" type="submit" id="bChange">บันทึกรหัสผ่านใหม่</button>
     <p class="note">บันทึกแล้ว เครื่องอื่นที่เข้าระบบด้วยชื่อนี้จะถูกออกจากระบบ</p>
   </form>
+  <form class="panel" id="fTotp" style="display:none" autocomplete="off">
+    <h2>ยืนยันตัวตน 2 ชั้น</h2>
+    <p class="sub" id="tSub">เปิดรหัส 6 หลักจากแอปยืนยันตัวตนของคุณ</p>
+    <div class="f"><label for="otp">รหัส 6 หลัก</label><input id="otp" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required autofocus></div>
+    <div class="msg err" id="mTotp" role="alert"></div>
+    <button class="btn primary" type="submit" id="bTotp">ยืนยัน</button>
+    <p class="note"><a href="#" id="backLogin">กลับไปใส่รหัสผ่านใหม่</a></p>
+  </form>
+  <form class="panel" id="fSecurity" style="display:none" autocomplete="off">
+    <h2>ความปลอดภัย : ยืนยัน 2 ชั้น</h2>
+    <p class="sub" id="sSub">เมื่อเปิดใช้ ต้องใส่รหัสจากแอปยืนยันตัวตนทุกครั้งที่เข้าระบบ</p>
+    <div class="hint info" id="sStatus"></div>
+    <div id="sSetup">
+      <label>รหัสผ่านปัจจุบัน</label>
+      <div class="secRow"><input id="sPw" type="password" autocomplete="current-password" placeholder="รหัสผ่าน"><button class="btn primary" type="button" id="bStart">เปิด / ตั้งค่า</button></div>
+    </div>
+    <div id="sQr" style="display:none">
+      <p class="note">สแกน QR ด้วยแอปยืนยันตัวตน (Google Authenticator / Authy / Bitwarden) หรือพิมพ์คีย์เอง</p>
+      <div id="qrBox"></div>
+      <p class="note">คีย์ตั้งค่าแบบพิมพ์เอง : <code id="sSecret"></code></p>
+      <label>รหัส 6 หลักจากแอป</label>
+      <div class="secRow"><input id="sOtp" class="code" inputmode="numeric" maxlength="6" placeholder="000000"><button class="btn primary" type="button" id="bEnable">ตรวจและเปิดใช้</button></div>
+    </div>
+    <div id="sDisable" style="display:none;margin-top:14px">
+      <label>ปิดการยืนยัน 2 ชั้น</label>
+      <div class="secRow"><input id="sPw2" type="password" autocomplete="current-password" placeholder="รหัสผ่านปัจจุบัน"><button class="btn danger" type="button" id="bDisable">ปิด</button></div>
+    </div>
+    <div class="msg err" id="mSec" role="alert"></div>
+    <p class="note">หากทำเครื่อง / แอปยืนยันตัวตนหาย ติดต่อผู้ดูแลระบบเพื่อรีเซ็ตให้</p>
+    <p class="note"><a href="#" id="secBack">กลับ</a></p>
+  </form>
 </div>
 <script>
 (function () {
@@ -55,22 +95,48 @@ body{min-height:100vh;display:flex;flex-direction:column}
   const next = (n => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/login.html") ? n + (n.includes("#") ? "" : location.hash) : "/"))(qs.get("next"));
   const post = (p, b) => fetch("/api/auth/" + p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
     .then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({ error: "HTTP " + r.status })) }));
+  const get = p => fetch("/api/auth/" + p).then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({})) }));
+  const PANELS = ["fLogin", "fChange", "fTotp", "fSecurity"];
+  const only = id => { PANELS.forEach(p => { $(p).style.display = p === id ? "" : "none"; }); };
+  let totpNonce = null;
+  $("fLogin").style.display = "";
+
+  function proceed(u) {
+    try { localStorage.setItem("quotation_user", u.name); } catch (_) { /* ไม่เป็นไร */ }
+    if (u.mustChange) { $("cur").value = $("pw").value; showChange(u); $("pw1").focus(); return; }
+    location.replace(next);
+  }
   function showChange(u) {
-    $("fLogin").style.display = "none"; $("fChange").style.display = "";
+    only("fChange");
     $("cUser").value = u.login;
     $("cSub").textContent = u.mustChange ? `สวัสดี ${u.name} : ตั้งรหัสผ่านของคุณเองก่อนใช้งาน` : `${u.name} : เปลี่ยนรหัสผ่าน`;
     $("cur").focus();
   }
+
   $("fLogin").onsubmit = async e => {
     e.preventDefault();
     $("bLogin").disabled = true; $("mLogin").textContent = "";
     const r = await post("login", { login: $("login").value, password: $("pw").value });
     $("bLogin").disabled = false;
     if (!r.ok) { $("mLogin").textContent = r.j.error || "เข้าระบบไม่ได้"; $("pw").select(); return; }
-    try { localStorage.setItem("quotation_user", r.j.user.name); } catch (_) { /* ไม่เป็นไร */ }
-    if (r.j.user.mustChange) { $("cur").value = $("pw").value; showChange(r.j.user); $("pw1").focus(); return; }
-    location.replace(next);
+    if (r.j.totpRequired) {
+      totpNonce = r.j.nonce;
+      $("tSub").textContent = `สวัสดี ${$("login").value} : ใช้รหัส 6 หลักจากแอปยืนยันตัวตนของคุณ`;
+      $("mTotp").textContent = ""; $("otp").value = "";
+      only("fTotp"); $("otp").focus(); return;
+    }
+    proceed(r.j.user);
   };
+  $("fTotp").onsubmit = async e => {
+    e.preventDefault();
+    $("bTotp").disabled = true; $("mTotp").textContent = "";
+    const r = await post("totp/verify", { nonce: totpNonce, code: $("otp").value.trim() });
+    $("bTotp").disabled = false;
+    if (!r.ok) { $("mTotp").textContent = r.j.error || "รหัส OTP ไม่ถูกต้อง"; $("otp").select(); return; }
+    proceed(r.j.user);
+  };
+  $("backLogin").onclick = e => { e.preventDefault(); totpNonce = null; only("fLogin"); $("pw").focus(); };
+
   $("fChange").onsubmit = async e => {
     e.preventDefault();
     $("mChange").textContent = "";
@@ -81,10 +147,53 @@ body{min-height:100vh;display:flex;flex-direction:column}
     if (!r.ok) { $("mChange").textContent = r.j.error || "เปลี่ยนรหัสผ่านไม่ได้"; return; }
     location.replace(next);
   };
-  /* มาเพื่อเปลี่ยนรหัส หรือเข้าระบบอยู่แล้ว */
+
+  /* ตั้งค่า / ปิดการยืนยัน 2 ชั้น (มาเพราะ ?security=1 และเข้าระบบอยู่แล้ว) */
+  async function showSecurity() {
+    const st = (await get("totp")).j;
+    $("sStatus").textContent = st.enabled ? "เปิดใช้อยู่ : ระบบจะถามรหัส OTP ทุกครั้งที่เข้าระบบ" : "ยังไม่เปิดใช้";
+    $("sSetup").style.display = st.enabled ? "none" : "";
+    $("sDisable").style.display = st.enabled ? "" : "none";
+    $("sQr").style.display = "none"; $("sOtp").value = ""; $("sPw2").value = "";
+    $("mSec").className = "msg"; $("mSec").textContent = "";
+    only("fSecurity");
+  }
+  $("bStart").onclick = async () => {
+    $("mSec").className = "msg"; $("mSec").textContent = "";
+    if (!$("sPw").value) { $("mSec").className = "msg err"; $("mSec").textContent = "ใส่รหัสผ่านปัจจุบันก่อน"; return; }
+    $("bStart").disabled = true;
+    const r = await post("totp/setup", { password: $("sPw").value });
+    $("bStart").disabled = false;
+    if (!r.ok) { $("mSec").className = "msg err"; $("mSec").textContent = r.j.error || "ตั้งค่าไม่ได้"; return; }
+    $("qrBox").innerHTML = r.j.qr;
+    $("sSecret").textContent = r.j.secret;
+    $("sQr").style.display = "";
+    $("sOtp").focus();
+  };
+  $("bEnable").onclick = async () => {
+    $("mSec").className = "msg"; $("mSec").textContent = "";
+    const r = await post("totp/enable", { code: $("sOtp").value.trim() });
+    if (!r.ok) { $("mSec").className = "msg err"; $("mSec").textContent = r.j.error || "รหัส OTP ไม่ถูกต้อง"; $("sOtp").select(); return; }
+    $("mSec").className = "msg okmsg"; $("mSec").textContent = "เปิดใช้งานแล้ว";
+    $("sPw").value = "";
+    showSecurity();
+  };
+  $("bDisable").onclick = async () => {
+    if (!confirm("ปิดการยืนยัน 2 ชั้นหรือไม่?")) return;
+    $("mSec").className = "msg"; $("mSec").textContent = "";
+    const r = await post("totp/disable", { password: $("sPw2").value });
+    if (!r.ok) { $("mSec").className = "msg err"; $("mSec").textContent = r.j.error || "ปิดไม่ได้ (รหัสผ่านไม่ถูกต้อง?)"; return; }
+    $("mSec").className = "msg okmsg"; $("mSec").textContent = "ปิดแล้ว";
+    showSecurity();
+  };
+  $("secBack").onclick = e => { e.preventDefault(); location.replace(next); };
+
+  /* มาเพื่อเปลี่ยนรหัส / ตั้งค่าความปลอดภัย หรือเข้าระบบอยู่แล้ว */
   fetch("/api/auth/me").then(r => (r.ok ? r.json() : null)).then(j => {
     if (!j || !j.user) return;
-    if (qs.get("change") || j.user.mustChange) showChange(j.user);
+    if (j.user.mustChange) showChange(j.user);
+    else if (qs.get("security")) showSecurity();
+    else if (qs.get("change")) showChange(j.user);
     else location.replace(next);
   }).catch(() => {});
 })();

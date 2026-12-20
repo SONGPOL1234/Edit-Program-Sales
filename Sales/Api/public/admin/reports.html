@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รายงานตามบทบาท</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<style>
+.rep{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:12px;background:var(--panel)}
+.rep h3{margin:0;font-size:var(--fs-md);color:var(--brand)}
+.rep .code{font-size:var(--fs-sm);color:var(--muted)}
+.roles{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 12px}
+.roles label{display:flex;align-items:center;gap:5px;font-size:var(--fs-sm);color:var(--text);margin:0;cursor:pointer;font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>รายงานตามบทบาท</h1>
+  <span class="nav"><a href="audit.html">บันทึกการกระทำ</a> · <a href="users.html">ผู้ใช้</a> · <a href="outbox.html">Outbox</a> · <a href="logs.html">Log</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <div class="panel">
+    <p class="note">เลือกบทบาทที่จะได้รับรายงานแต่ละตัวทางอีเมล (ผ่านคิวงาน Outbox) · ถอดทุกบทบาท = ไม่ส่งอีเมลให้ใคร (ยังส่ง webhook / LINE ถ้าตั้งค่า) · เมื่อยังไม่เคยตั้งค่า ระบบใช้ค่าเริ่มต้นคือผู้จัดการฝ่ายขาย / GM / MD</p>
+  </div>
+  <div id="list"></div>
+</main>
+<script src="reports.js"></script>
+</body>
+</html>

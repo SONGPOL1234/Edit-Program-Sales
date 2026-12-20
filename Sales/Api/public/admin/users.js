@@ -16,6 +16,7 @@ if (!me.roles.includes("ADMIN")) { document.querySelector("main").innerHTML = `<
 let D = null, sel = null;
 const LV = window.ListView, dlg = LV.dialog("dlgU");
 const ST = { ON: ["ใช้งาน", "success"], WAIT: ["รอตั้งรหัส", "warning"], LOCK: ["ล็อก", "danger"], OFF: ["ปิดใช้งาน", "neutral"] };
+const TOTP = { ON: ["เปิด", "violet"], OFF: ["ปิด", "neutral"] };
 const lvU = LV($("users"), {
   search: { ph: "ชื่อเข้าระบบ ชื่อ Sale บทบาท อีเมล", keys: ["login", "name", "saleName", "email", "roleText"] },
   chips: { k: "st", label: "สถานะ", tones: ST, off: ["OFF"] },
@@ -31,6 +32,7 @@ const lvU = LV($("users"), {
     { k: "name", t: "ชื่อที่แสดง", html: u => `${esc(u.name)}${u.saleName && u.saleName !== u.name ? `<span class="age">Sale : ${esc(u.saleName)}</span>` : ""}` },
     { k: "roleText", t: "บทบาท", wrap: true, sort: false, html: u => u.roles.map(r => `<span class="badge ${r === "ADMIN" ? "t-violet" : r === "SALE" ? "t-info" : "t-neutral"}">${esc(roleText(r))}</span>`).join(" ") },
     { k: "email", t: "อีเมล" }, { k: "lastLogin", t: "เข้าล่าสุด", type: "date" },
+    { k: "totpKey", t: "2 ชั้น", type: "badge", tones: TOTP },
     { k: "st", t: "สถานะ", type: "badge", tones: ST },
   ],
   title: "ผู้ใช้", unit: "คน", csvName: "ผู้ใช้", sort: { k: "login" },
@@ -57,7 +59,7 @@ async function load() {
     $("fSale").innerHTML = `<option value="">-</option>` + D.sales.map(s => `<option>${esc(s)}</option>`).join("");
   }
   $("asof").textContent = `ผู้ใช้ ${D.users.filter(u => u.active).length} คน`;
-  D.users.forEach(u => { u.st = !u.active ? "OFF" : u.locked ? "LOCK" : u.mustChange ? "WAIT" : "ON"; u.roleText = u.roles.map(roleText).join(", "); });
+  D.users.forEach(u => { u.st = !u.active ? "OFF" : u.locked ? "LOCK" : u.mustChange ? "WAIT" : "ON"; u.totpKey = u.totp ? "ON" : "OFF"; u.roleText = u.roles.map(roleText).join(", "); });
   lvU.set(D.users);
   lvL.set(D.log.map(l => ({ ...l, res: l.ok ? "OK" : l.reason })));
 }
@@ -71,8 +73,9 @@ function edit(u) {
   $("fActive").checked = u ? u.active : true;
   document.querySelectorAll("#roles input").forEach(c => { c.checked = u ? u.roles.includes(c.value) : false; });
   $("bReset").style.display = $("bRevoke").style.display = u ? "" : "none";
+  $("bTotp").style.display = u && u.totp ? "" : "none";
   $("eMsg").textContent = ""; $("temp").style.display = "none";
-  $("eBadge").innerHTML = u ? `<span class="badge t-${ST[u.st][1]}">${ST[u.st][0]}</span>` : "";
+  $("eBadge").innerHTML = u ? `<span class="badge t-${ST[u.st][1]}">${ST[u.st][0]}</span>${u.totp ? ` <span class="badge t-violet">2FA</span>` : ""}` : "";
   if (!dlg.el.classList.contains("show")) dlg.open();
   draw();
   setTimeout(() => (u ? $("fName") : $("fLogin")).focus(), 40);
@@ -100,6 +103,11 @@ $("bSave").onclick = () => save();
 $("bReset").onclick = () => { if (confirm(`รีเซ็ตรหัสผ่านของ ${sel.login}? ผู้ใช้จะถูกออกจากระบบทุกเครื่อง`)) save({ reset: true }); };
 $("bRevoke").onclick = async () => {
   try { await api("users/revoke", { login: sel.login }); await load(); $("eMsg").className = "okmsg"; $("eMsg").textContent = "ออกจากระบบทุกเครื่องแล้ว"; }
+  catch (e) { $("eMsg").className = "err"; $("eMsg").textContent = e.message; }
+};
+$("bTotp").onclick = async () => {
+  if (!confirm(`ปิดการยืนยัน 2 ชั้นของ ${sel.login}? (ผู้ใช้ทำแอป/เครื่องหาย)`)) return;
+  try { await api("totp/clear", { login: sel.login }); await load(); edit(D.users.find(x => x.login === sel.login) || null); $("eMsg").className = "okmsg"; $("eMsg").textContent = "ปิดการยืนยัน 2 ชั้นแล้ว"; }
   catch (e) { $("eMsg").className = "err"; $("eMsg").textContent = e.message; }
 };
 dlg.el.addEventListener("click", e => { if (e.target === dlg.el || e.target.closest("[data-close]")) { sel = null; draw(); } });

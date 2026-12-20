@@ -66,6 +66,7 @@
     w.className = "who";
     w.innerHTML = `<b title="${esc(u.login)}">${esc(u.name)}</b><span class="roles">${u.roles.map(r => esc(roleText[r] || r)).join(" · ")}</span>`
       + (admin ? `<a href="/admin/users.html">ผู้ใช้</a>` : "")
+      + `<a href="/login.html?security=1&next=${encodeURIComponent(here())}">ยืนยัน 2 ชั้น</a>`
       + `<a href="/login.html?change=1&next=${encodeURIComponent(here())}">เปลี่ยนรหัสผ่าน</a><a href="#" data-logout>ออกจากระบบ</a>`;
     h.appendChild(w);
     w.querySelector("[data-logout]").onclick = async e => {

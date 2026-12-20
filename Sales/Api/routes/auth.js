@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
+const QRCode = require('qrcode');
 const { sql, pool } = require('../db');
 const { bad, str, wrap } = require('./util');
 
@@ -45,6 +46,44 @@ function tempPassword() {
   const pick = s => s[crypto.randomInt(s.length)];
   return Array.from({ length: 6 }, () => pick(A)).join('') + pick(D) + pick(D) + pick(D);
 }
+
+/* ---------- TOTP (ยืนยันตัวตน 2 ขั้นตอน : Google Authenticator / Authy) ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32enc(buf) {
+  let bits = 0, val = 0, out = '';
+  for (const b of buf) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits > 0) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+function b32dec(s) {
+  let bits = 0, val = 0; const out = [];
+  for (const ch of String(s).toUpperCase().replace(/[^A-Z2-7]/g, '')) {
+    const i = B32.indexOf(ch); if (i < 0) continue;
+    val = (val << 5) | i; bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpCode(secretBuf, t) {
+  const counter = Math.floor(t / 30);
+  const msg = Buffer.alloc(8);
+  msg.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
+  msg.writeUInt32BE(counter >>> 0, 4);
+  const h = crypto.createHmac('sha1', secretBuf).update(msg).digest();
+  const o = h[h.length - 1] & 0x0f;
+  const n = ((h[o] & 0x7f) << 24 | (h[o + 1] & 0xff) << 16 | (h[o + 2] & 0xff) << 8 | (h[o + 3] & 0xff)) % 1000000;
+  return String(n).padStart(6, '0');
+}
+/* ยอมให้คลาด ±30 วินาที (นาฬิกาเครื่องเผื่อเพี้ยน) */
+function verifyTotp(secret, code) {
+  code = String(code || '').replace(/\D/g, '');
+  if (!/^\d{6}$/.test(code)) return false;
+  const buf = b32dec(secret);
+  const now = Math.floor(Date.now() / 1000);
+  for (let i = -1; i <= 1; i++) if (totpCode(buf, now + i * 30) === code) return true;
+  return false;
+}
+const otpauthUrl = (login, secret) => `otpauth://totp/Sales:${encodeURIComponent(login)}?secret=${secret}&issuer=Sales&algorithm=SHA1&digits=6&period=30`;
 
 /* ---------- session ---------- */
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
@@ -90,7 +129,7 @@ async function loadSession(token) {
 const has = (user, ...roles) => !!user && user.roles.some(r => roles.includes(r));
 
 /* ---------- middleware ---------- */
-const PUBLIC_API = new Set(['/api/auth/login', '/api/health', '/api/training/eval-public', '/api/training/cert-public']);
+const PUBLIC_API = new Set(['/api/auth/login', '/api/auth/totp/verify', '/api/health', '/api/training/eval-public', '/api/training/cert-public']);
 const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert)\.html|portal\/(quote|track|csat|print|home)\.html|shared\/(sales\.css|auth\.js|listview\.js|pcal\.js|quote-money\.js)|m\/(manifest\.webmanifest|icon\.svg|sw\.js)|favicon\.ico)$/;
 const isPublicApi = p => PUBLIC_API.has(p) || p.startsWith('/api/portal/');
 
@@ -146,6 +185,15 @@ const loginLimit = rateLimit({
   handler: (req, res) => res.status(429).json({ ok: false, error: 'พยายามเข้าระบบมากเกินไป กรุณาลองใหม่ในภายหลัง' }),
 });
 
+/* กันเดารหัส OTP 6 หลัก : จำกัดยืนยันต่อ IP (แยกจาก lockout รายบัญชีเรื่องรหัสผ่าน) */
+const totpLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({ ok: false, error: 'ลองรหัส OTP บ่อยเกินไป กรุณาลองใหม่ในภายหลัง' }),
+});
+
 router.post('/login', loginLimit, wrap(async (req, res) => {
   const b = req.body || {};
   const login = String(b.login || '').trim().toLowerCase().slice(0, 128);
@@ -153,7 +201,7 @@ router.post('/login', loginLimit, wrap(async (req, res) => {
   if (!login || !pw) bad('กรุณาใส่ชื่อเข้าระบบและรหัสผ่าน');
   const p = await pool();
   const u = (await p.request().input('L', sql.NVarChar(128), login).query(`
-    SELECT LoginName, PasswordHash, IsActive, Locked = CASE WHEN LockedUntil > SYSDATETIME() THEN DATEDIFF(MINUTE, SYSDATETIME(), LockedUntil) + 1 END
+    SELECT LoginName, PasswordHash, IsActive, TotpEnabled, Locked = CASE WHEN LockedUntil > SYSDATETIME() THEN DATEDIFF(MINUTE, SYSDATETIME(), LockedUntil) + 1 END
     FROM dbo.Sys_User WHERE LoginName = @L`)).recordset[0];
   const good = verifyPassword(pw, u ? u.PasswordHash : DUMMY_HASH) && !!u;
   const attempt = (ok, reason) => p.request().input('LoginName', sql.NVarChar(128), login).input('Ok', sql.Bit, ok)
@@ -165,6 +213,14 @@ router.post('/login', loginLimit, wrap(async (req, res) => {
     return;
   }
   await attempt(1, null);
+  if (u.TotpEnabled) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    await p.request().input('N', sql.Char(32), nonce).input('L', sql.NVarChar(128), u.LoginName)
+      .query(`DELETE dbo.Sys_TotpChallenge WHERE LoginName = @L AND ExpiresAt <= SYSDATETIME();
+              INSERT dbo.Sys_TotpChallenge (Nonce, LoginName, ExpiresAt) VALUES (@N, @L, DATEADD(MINUTE, 5, SYSDATETIME()))`);
+    res.json({ ok: true, totpRequired: true, nonce });
+    return;
+  }
   const token = crypto.randomBytes(32).toString('base64url');
   await p.request().input('H', sql.Char(64), sha(token)).input('L', sql.NVarChar(128), u.LoginName)
     .input('Ip', sql.VarChar(45), ipOf(req)).input('Ua', sql.NVarChar(200), String(req.get('User-Agent') || '').slice(0, 200))
@@ -207,7 +263,7 @@ router.post('/password', wrap(async (req, res) => {
 router.get('/users', needStrict('ADMIN'), wrap(async (req, res) => {
   const q = await (await pool()).request().query(`
     SET NOCOUNT ON;
-    SELECT u.LoginName, u.DisplayName, u.SaleName, u.Email, u.IsActive, u.MustChange,
+    SELECT u.LoginName, u.DisplayName, u.SaleName, u.Email, u.IsActive, u.MustChange, u.TotpEnabled,
            Locked = CASE WHEN u.LockedUntil > SYSDATETIME() THEN 1 ELSE 0 END,
            LastLogin = CONVERT(VARCHAR(16), u.LastLoginAt, 120), Created = CONVERT(VARCHAR(10), u.CreatedAt, 120),
            Roles = (SELECT STRING_AGG(r.RoleCode, ',') FROM dbo.Sys_UserRole r WHERE r.LoginName = u.LoginName AND r.IsActive = 1),
@@ -219,7 +275,7 @@ router.get('/users', needStrict('ADMIN'), wrap(async (req, res) => {
   const [users, roles, sales, log] = q.recordsets;
   res.json({
     users: users.map(u => ({ login: u.LoginName, name: u.DisplayName, saleName: u.SaleName, email: u.Email, active: !!u.IsActive,
-      mustChange: !!u.MustChange, locked: !!u.Locked, lastLogin: u.LastLogin, created: u.Created, roles: String(u.Roles || '').split(',').filter(Boolean), sessions: u.Sessions })),
+      mustChange: !!u.MustChange, locked: !!u.Locked, totp: !!u.TotpEnabled, lastLogin: u.LastLogin, created: u.Created, roles: String(u.Roles || '').split(',').filter(Boolean), sessions: u.Sessions })),
     roles: roles.map(r => ({ code: r.RoleCode, text: r.RoleText })),
     sales: sales.map(s => s.SaleName),
     log: log.map(l => ({ at: l.At, login: l.LoginName, ok: !!l.Ok, reason: l.Reason, ip: l.Ip })),
@@ -253,6 +309,89 @@ router.post('/users/revoke', needStrict('ADMIN'), wrap(async (req, res) => {
   const login = loginName((req.body || {}).login);
   await (await pool()).request().input('L', sql.NVarChar(128), login)
     .query('UPDATE dbo.Sys_Session SET RevokedAt = SYSDATETIME() WHERE LoginName = @L AND RevokedAt IS NULL');
+  forget(login);
+  res.json({ ok: true });
+}));
+
+/* ---------- ยืนยันตัวตน 2 ขั้นตอน (ผู้ใช้ตั้งค่าเอง) ---------- */
+/* สถานะปัจจุบัน : enabled = เปิดใช้แล้ว · pending = ตั้งใหม่แล้วแต่ยังไม่ยืนยัน OTP */
+router.get('/totp', wrap(async (req, res) => {
+  const u = (await (await pool()).request().input('L', sql.NVarChar(128), req.user.login)
+    .query('SELECT TotpEnabled, TotpSecret FROM dbo.Sys_User WHERE LoginName = @L AND IsActive = 1')).recordset[0];
+  res.json({ ok: true, enabled: !!(u && u.TotpEnabled), pending: !!(u && u.TotpSecret && !u.TotpEnabled) });
+}));
+
+/* ตั้งค่า/เริ่มใหม่ : ต้องใส่รหัสผ่านอีกครั้ง (กัน session ที่แอบใช้เครื่อง) แล้วได้ secret + QR */
+router.post('/totp/setup', wrap(async (req, res) => {
+  const pw = String((req.body || {}).password || '');
+  if (!pw) bad('กรุณาใส่รหัสผ่านปัจจุบัน');
+  const p = await pool();
+  const u = (await p.request().input('L', sql.NVarChar(128), req.user.login)
+    .query('SELECT PasswordHash, TotpEnabled FROM dbo.Sys_User WHERE LoginName = @L AND IsActive = 1')).recordset[0];
+  if (!u || !verifyPassword(pw, u.PasswordHash)) bad('รหัสผ่านไม่ถูกต้อง');
+  if (u.TotpEnabled) bad('ปิดการยืนยัน 2 ชั้นเดิมก่อน จึงตั้งค่าใหม่ได้');
+  const secret = b32enc(crypto.randomBytes(20));
+  await p.request().input('LoginName', sql.NVarChar(128), req.user.login).input('Secret', sql.VarChar(64), secret).input('Enabled', sql.Bit, 0)
+    .execute('dbo.sp_Sys_SetTotp');
+  const url = otpauthUrl(req.user.login, secret);
+  const qr = await QRCode.toString(url, { type: 'svg', margin: 1, width: 220, errorCorrectionLevel: 'M' });
+  res.json({ ok: true, secret, otpauthUrl: url, qr });
+}));
+
+/* ยืนยันว่าสแกนแล้วใช้ได้ : ตรวจ OTP แล้วค่อยเปิดใช้จริง */
+router.post('/totp/enable', wrap(async (req, res) => {
+  const code = String((req.body || {}).code || '');
+  const p = await pool();
+  const u = (await p.request().input('L', sql.NVarChar(128), req.user.login)
+    .query('SELECT TotpSecret, TotpEnabled FROM dbo.Sys_User WHERE LoginName = @L AND IsActive = 1')).recordset[0];
+  if (!u || !u.TotpSecret) bad('ยังไม่ได้เริ่มตั้งค่า 2FA');
+  if (u.TotpEnabled) bad('เปิดใช้งานอยู่แล้ว');
+  if (!verifyTotp(u.TotpSecret, code)) bad('รหัส OTP ไม่ถูกต้อง');
+  await p.request().input('LoginName', sql.NVarChar(128), req.user.login).input('Secret', sql.VarChar(64), u.TotpSecret).input('Enabled', sql.Bit, 1)
+    .execute('dbo.sp_Sys_SetTotp');
+  res.json({ ok: true });
+}));
+
+/* ปิดใช้ : ต้องใส่รหัสผ่านอีกครั้ง (ถ้าลืมเครื่อง/แอป ให้ผู้ดูแลรีเซ็ตให้) */
+router.post('/totp/disable', wrap(async (req, res) => {
+  const pw = String((req.body || {}).password || '');
+  if (!pw) bad('กรุณาใส่รหัสผ่านปัจจุบัน');
+  const p = await pool();
+  const u = (await p.request().input('L', sql.NVarChar(128), req.user.login)
+    .query('SELECT PasswordHash FROM dbo.Sys_User WHERE LoginName = @L AND IsActive = 1')).recordset[0];
+  if (!u || !verifyPassword(pw, u.PasswordHash)) bad('รหัสผ่านไม่ถูกต้อง');
+  await p.request().input('LoginName', sql.NVarChar(128), req.user.login).execute('dbo.sp_Sys_ClearTotp');
+  res.json({ ok: true });
+}));
+
+/* ยืนยัน OTP หลังรหัสผ่านถูกแล้ว (ยังไม่ต้องเข้าระบบ) : ผ่านแล้วค่อยสร้าง session */
+router.post('/totp/verify', totpLimit, wrap(async (req, res) => {
+  const b = req.body || {};
+  const nonce = String(b.nonce || '');
+  const code = String(b.code || '');
+  if (!/^[0-9a-f]{32}$/.test(nonce) || !/^\d{6}$/.test(code)) bad('ข้อมูลยืนยันไม่ถูกต้อง');
+  const p = await pool();
+  const ch = (await p.request().input('N', sql.Char(32), nonce)
+    .query('SELECT LoginName FROM dbo.Sys_TotpChallenge WHERE Nonce = @N AND ExpiresAt > SYSDATETIME()')).recordset[0];
+  if (!ch) bad('การยืนยันหมดอายุหรือถูกใช้แล้ว กรุณาเข้าระบบใหม่');
+  const u = (await p.request().input('L', sql.NVarChar(128), ch.LoginName)
+    .query('SELECT LoginName, TotpSecret, TotpEnabled, IsActive FROM dbo.Sys_User WHERE LoginName = @L')).recordset[0];
+  if (!u || !u.IsActive || !u.TotpEnabled || !verifyTotp(u.TotpSecret, code)) bad('รหัส OTP ไม่ถูกต้อง');
+  await p.request().input('N', sql.Char(32), nonce).query('DELETE dbo.Sys_TotpChallenge WHERE Nonce = @N');
+  const token = crypto.randomBytes(32).toString('base64url');
+  await p.request().input('H', sql.Char(64), sha(token)).input('L', sql.NVarChar(128), u.LoginName)
+    .input('Ip', sql.VarChar(45), ipOf(req)).input('Ua', sql.NVarChar(200), String(req.get('User-Agent') || '').slice(0, 200))
+    .query(`INSERT dbo.Sys_Session (TokenHash, LoginName, ExpiresAt, AbsoluteAt, Ip, UserAgent)
+            VALUES (@H, @L, DATEADD(HOUR, ${IDLE_H}, SYSDATETIME()), DATEADD(DAY, ${ABS_D}, SYSDATETIME()), @Ip, @Ua)`);
+  setCookie(res, token, req);
+  const me = await loadSession(token);
+  res.json({ ok: true, user: publicUser(me) });
+}));
+
+/* ผู้ดูแลรีเซ็ต 2FA ให้ (ผู้ใช้ทำเครื่อง/แอปหาย) */
+router.post('/totp/clear', needStrict('ADMIN'), wrap(async (req, res) => {
+  const login = loginName((req.body || {}).login);
+  await (await pool()).request().input('LoginName', sql.NVarChar(128), login).execute('dbo.sp_Sys_ClearTotp');
   forget(login);
   res.json({ ok: true });
 }));
