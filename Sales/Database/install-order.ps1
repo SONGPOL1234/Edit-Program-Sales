@@ -60,5 +60,6 @@ $SalesInstallOrder = @(
     @{ N = 57; File = 'Database\TwoFactor_Auth.sql' },
     @{ N = 58; File = 'Database\CalLAB_Readiness.sql' },
     @{ N = 59; File = 'Database\Repair_Warranty.sql' },
-    @{ N = 60; File = 'Database\CalLAB_Decommission.sql' }
+    @{ N = 60; File = 'Database\CalLAB_Decommission.sql' },
+    @{ N = 61; File = 'Database\Sales_Growth.sql' }
 )
