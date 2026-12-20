@@ -92,10 +92,15 @@ router.get('/get', wrap(async (req, res) => {
     SELECT * FROM dbo.v_Cus_Master WHERE CustomerNo = @C;
     SELECT a.AddrType, a.AddressText, a.Province, a.PostCode, Upd = CONVERT(VARCHAR(16), a.UpdatedAt, 120), a.UpdatedBy
     FROM dbo.Cus_Address a JOIN dbo.Cus_Party p ON p.PartyID = a.PartyID WHERE p.CustomerNo = @C ORDER BY a.AddrType, a.IsDefault DESC;
-    SELECT c.ContactID, c.ContactName, c.Position, c.Phone, c.Mobile, c.Email, c.IsDefault, c.IsRecall, c.IsActive,
-           Legacy = CASE WHEN c.LegacyContactID IS NULL THEN 0 ELSE 1 END
-    FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID WHERE p.CustomerNo = @C
+    SELECT c.ContactID, c.UnitID, c.ContactName, c.Position, c.Phone, c.Mobile, c.Email, c.IsDefault, c.IsRecall, c.IsActive,
+           Legacy = CASE WHEN c.LegacyContactID IS NULL THEN 0 ELSE 1 END, UnitName = u.UnitName
+    FROM dbo.Cus_Contact c JOIN dbo.Cus_Party p ON p.PartyID = c.PartyID
+    LEFT JOIN dbo.Cus_Unit u ON u.UnitID = c.UnitID
+    WHERE p.CustomerNo = @C
     ORDER BY c.IsActive DESC, c.IsDefault DESC, c.ContactName;
+    SELECT u.UnitID, u.UnitCode, u.UnitName, u.Phone, u.Email, u.Remark, u.IsDefault, u.IsActive
+    FROM dbo.Cus_Unit u JOIN dbo.Cus_Party p ON p.PartyID = u.PartyID WHERE p.CustomerNo = @C
+    ORDER BY u.IsActive DESC, u.IsDefault DESC, u.UnitCode;
     SELECT m.FromNo, m.IntoNo, m.MergedBy, At = CONVERT(VARCHAR(16), m.MergedAt, 120) FROM dbo.Cus_MergeLog m WHERE m.FromNo = @C OR m.IntoNo = @C ORDER BY m.MergeID DESC;
     SELECT TOP (5) OppID, Title, Stage FROM dbo.Crm_Opportunity WHERE CustomerID = @C ORDER BY OppID DESC;
     SELECT TOP (100) h.Kind, h.Field, h.OldValue, h.NewValue, h.Reason, Eff = CONVERT(CHAR(10), h.EffectiveDate, 23), h.ChangedBy,
@@ -114,7 +119,7 @@ router.get('/get', wrap(async (req, res) => {
   res.json({
     customer: {
       cid: t(p.CustomerNo), type: t(p.PartyType), legal: t(p.LegalForm), name: t(p.AccountName), certName: t(p.CertificateName),
-      nameTH: t(p.NameTH), tax: t(p.TaxID), branch: t(p.BranchNo), phone: t(p.Phone), fax: t(p.Fax), email: t(p.Email),
+      nameTH: t(p.NameTH), tax: t(p.TaxID), branch: t(p.BranchNo), phone: t(p.Phone), phoneExt: t(p.PhoneExt), fax: t(p.Fax), email: t(p.Email),
       website: t(p.Website), map: t(p.MapUrl), discount: n(p.DiscountPct), creditTerm: t(p.CreditTerm), creditDays: n(p.CreditDays),
       creditLimit: n(p.CreditLimit), active: !!p.IsActive, status: t(p.CustomerStatus), note: t(p.Note), mergedInto: t(p.MergedInto),
       source: t(p.Source), legacyId: t(p.LegacyCustomerID), saleId: p.SaleID, sale: t(p.SaleName),
@@ -124,15 +129,17 @@ router.get('/get', wrap(async (req, res) => {
     locked: legacy ? ['name', 'certName', 'nameTH', 'branch', 'phone', 'fax', 'email', 'website', 'map', 'discount', 'creditTerm', 'active'] : [],
     addresses: q.recordsets[1].map(a => ({ type: t(a.AddrType), text: t(a.AddressText), province: t(a.Province), postCode: t(a.PostCode),
       updated: t(a.Upd), updatedBy: t(a.UpdatedBy), locked: legacy && a.AddrType !== 'DELIVERY' })),
-    contacts: q.recordsets[2].map(c => ({ id: c.ContactID, name: t(c.ContactName), position: t(c.Position), phone: t(c.Phone), mobile: t(c.Mobile),
+    contacts: q.recordsets[2].map(c => ({ id: c.ContactID, unitId: c.UnitID, unit: t(c.UnitName), name: t(c.ContactName), position: t(c.Position), phone: t(c.Phone), mobile: t(c.Mobile),
       email: t(c.Email), isDefault: !!c.IsDefault, isRecall: !!c.IsRecall, active: !!c.IsActive, legacy: !!c.Legacy })),
-    merges: q.recordsets[3].map(m => ({ from: t(m.FromNo), into: t(m.IntoNo), by: t(m.MergedBy), at: t(m.At) })),
-    deals: q.recordsets[4].map(o => ({ id: o.OppID, title: t(o.Title), stage: t(o.Stage) })),
-    history: q.recordsets[5].map(h => ({ kind: t(h.Kind), what: HIST[t(h.Kind)] + (h.Field ? ' (' + (ADDR[t(h.Field)] || t(h.Field)) + ')' : ''),
+    units: q.recordsets[3].map(u => ({ id: u.UnitID, code: t(u.UnitCode), name: t(u.UnitName), phone: t(u.Phone), email: t(u.Email),
+      remark: t(u.Remark), isDefault: !!u.IsDefault, active: !!u.IsActive })),
+    merges: q.recordsets[4].map(m => ({ from: t(m.FromNo), into: t(m.IntoNo), by: t(m.MergedBy), at: t(m.At) })),
+    deals: q.recordsets[5].map(o => ({ id: o.OppID, title: t(o.Title), stage: t(o.Stage) })),
+    history: q.recordsets[6].map(h => ({ kind: t(h.Kind), what: HIST[t(h.Kind)] + (h.Field ? ' (' + (ADDR[t(h.Field)] || t(h.Field)) + ')' : ''),
       field: t(h.Field), old: t(h.OldValue), now: t(h.NewValue), reason: t(h.Reason), eff: t(h.Eff), by: t(h.ChangedBy), at: t(h.At) })),
-    succession: q.recordsets[6].map(x => ({ dir: t(x.Dir), from: t(x.FromNo), fromName: t(x.FromName), into: t(x.IntoNo), intoName: t(x.IntoName),
+    succession: q.recordsets[7].map(x => ({ dir: t(x.Dir), from: t(x.FromNo), fromName: t(x.FromName), into: t(x.IntoNo), intoName: t(x.IntoName),
       eff: t(x.Eff), reason: t(x.Reason), debt: t(x.DebtMode), by: t(x.CreatedBy), openAr: n(x.OpenAr), moved: JSON.parse(x.Moved || '[]') })),
-    openAr: n(q.recordsets[7][0].OpenAr), openInv: q.recordsets[7][0].N,
+    openAr: n(q.recordsets[8][0].OpenAr), openInv: q.recordsets[8][0].N,
   });
 }));
 
@@ -162,7 +169,7 @@ router.get('/dup', wrap(async (req, res) => {
   res.json({ rows: await dupOf({ name: str(req.query.name, 200), tax: str(req.query.tax, 13), email: str(req.query.email, 200), exclude: str(req.query.exclude, 20) }) });
 }));
 
-const FIELDS = { type: 10, legal: 1, name: 200, certName: 200, nameTH: 200, tax: 20, branch: 5, phone: 100, fax: 100, email: 200, website: 200, map: 400, creditTerm: 10, note: 500 };
+const FIELDS = { type: 10, legal: 1, name: 200, certName: 200, nameTH: 200, tax: 20, branch: 5, phone: 100, phoneExt: 20, fax: 100, email: 200, website: 200, map: 400, creditTerm: 10, note: 500 };
 router.post('/save', wrap(async (req, res) => {
   const b = req.body || {};
   const cid = b.cid ? cidOf(b.cid) : null;
@@ -176,6 +183,7 @@ router.post('/save', wrap(async (req, res) => {
   if ('active' in b) j.active = b.active === false || b.active === 0 ? 0 : 1;
   if (!cid && b.contact && typeof b.contact === 'object')
     j.contact = { name: str(b.contact.name, 150), position: str(b.contact.position, 100), phone: str(b.contact.phone, 100), mobile: str(b.contact.mobile, 50), email: str(b.contact.email, 200) };
+  if (!cid && 'unit' in b) j.unit = str(b.unit, 150) || '';
   /* ตรวจเลขผู้เสียภาษี 13 หลักก่อนสร้าง (SP dbo.fn_Cus_TaxOk ตรวจซ้ำเป็นหลักประกัน) */
   if (!cid && j.tax) {
     const tax = j.tax.replace(/\D/g, '');
@@ -206,6 +214,7 @@ router.post('/save', wrap(async (req, res) => {
 router.post('/contact', wrap(async (req, res) => {
   const b = req.body || {};
   const j = { name: str(b.name, 150), position: str(b.position, 100), phone: str(b.phone, 100), mobile: str(b.mobile, 50), email: str(b.email, 200),
+    unitId: b.unitId ? num(b.unitId, 'แผนก', 1, 1e9) : null,
     isDefault: b.isDefault ? 1 : 0, isRecall: b.isRecall ? 1 : 0, active: b.active === false ? 0 : 1 };
   await assertEditCust(req, cidOf(b.cid));
   const r = await (await pool()).request()
@@ -215,6 +224,20 @@ router.post('/contact', wrap(async (req, res) => {
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Cus_SaveContact');
   res.json({ ok: true, id: r.recordset[0].ContactID });
+}));
+
+router.post('/unit', wrap(async (req, res) => {
+  const b = req.body || {};
+  const j = { code: str(b.code, 10), name: str(b.name, 150), phone: str(b.phone, 100), email: str(b.email, 200), remark: str(b.remark, 300),
+    isDefault: b.isDefault ? 1 : 0, active: b.active === false ? 0 : 1 };
+  await assertEditCust(req, cidOf(b.cid));
+  const r = await (await pool()).request()
+    .input('UnitID', sql.Int, b.id ? num(b.id, 'แผนก', 1, 1e9) : null)
+    .input('CustomerNo', sql.VarChar(20), cidOf(b.cid))
+    .input('Json', sql.NVarChar(sql.MAX), JSON.stringify(j))
+    .input('UserName', sql.NVarChar(100), userOf(req))
+    .execute('dbo.sp_Cus_SaveUnit');
+  res.json({ ok: true, id: r.recordset[0].UnitID });
 }));
 
 router.post('/address', wrap(async (req, res) => {

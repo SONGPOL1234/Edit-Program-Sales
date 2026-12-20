@@ -17,6 +17,7 @@ const NEED_TECH = ["RECV", "CHECK", "QUOTE", "FIX", "PART", "DONE"];
 const SEND = { WAIT: ["รอส่ง", "warning"], SENT: ["อยู่ที่ผู้รับเหมา", "info"], REPAIR: ["กำลังซ่อม", "amber"], READY: ["พร้อมรับคืน", "teal"], BACK: ["รับคืนแล้ว", "success"], CANCEL: ["ยกเลิกแล้ว", "neutral"] };
 const SEND_OPEN = st => !["BACK", "CANCEL"].includes(st);
 const HIST = { DEVICE: "ข้อมูลเครื่อง", INTAKE: "ข้อมูลรับเครื่อง", HOURS: "ชั่วโมงช่าง", PHOTO: "รูปเครื่อง", SIGN: "ลายเซ็น", PRICE: "ราคา", STORAGE: "ค่าฝาก", STORBILL: "ใบแจ้งหนี้ค่าฝาก", COST: "ค่าผู้รับเหมา", CANCEL: "ยกเลิกงานส่ง", EDIT: "ตั้งค่า" };
+const WAR = { EXPIRING: ["ใกล้หมด", "warning"], EXPIRED: ["หมดประกัน", "danger"] };
 const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const sum = rs => rs.reduce((a, x) => a + (+x.amount || 0), 0);
 let rows = [], limits = {}, curCost = null, curJob = null;
@@ -47,6 +48,8 @@ function stageHtml(x) {
   return h;
 }
 const deviceText = x => [x.model, x.serial && "S/N " + x.serial, x.calid].filter(Boolean).join(" · ");
+const warState = x => x.state === "EXPIRED" ? `<span class="badge t-danger">หมด ${Math.abs(x.daysLeft)} วัน</span>`
+  : x.state === "EXPIRING" ? `<span class="badge t-warning">เหลือ ${x.daysLeft} วัน</span>` : "";
 const qnCol = () => ({ k: "no", t: "QN", html: x => `<a href="../quotation/#qn=${encodeURIComponent(x.no)}"><b>${esc(x.no)}</b></a>` });
 const stageCol = () => ({ k: "shop", t: "สถานะงาน", html: stageHtml, csv: x => SHOP[x.shop][0] + (x.stageDays != null ? ` (${x.stageDays} วัน)` : ""), sortBy: x => RANK[x.shop] ?? 9 });
 const deviceCol = () => ({ k: "device", t: "เครื่อง", wrap: true, html: x => esc(x.device) || `<span class="note">${esc(x.subject || "")}</span>` });
@@ -60,7 +63,7 @@ function baseCols(extra) {
     returnCol(), { k: "amount", t: "มูลค่า", type: "money" }, { k: "sale", t: "Sale" }, btnCol()];
 }
 
-ListView.tabs("tabs", t => { if (t === "rep") loadReport(); });
+ListView.tabs("tabs", t => { if (t === "rep") loadReport(); if (t === "war") loadWarranty(); });
 const dSet = ListView.dialog("dlgSet"), dN = ListView.dialog("dlgN"), dS = ListView.dialog("dlgS"), dSend = ListView.dialog("dlgSend"), dCost = ListView.dialog("dlgCost"), dA = ListView.dialog("dlgA");
 const lateF = x => x.open && x.late;
 const lv = ListView($("list"), {
@@ -135,6 +138,18 @@ const backLv = ListView($("backList"), {
   search: { ph: "QN ผู้ขาย", keys: ["no", "cust", "supplierName"] },
   cols: sendCols({ t: "", csv: false, sort: false, html: x => P.edit ? `<button class="btn sm ok" data-back="${x.id}">รับคืน</button>` : "" }),
   title: "รอรับคืนจากผู้รับเหมา", unit: "งาน", csvName: "Repair_Return", empty: "ไม่มีเครื่องที่อยู่ที่ผู้รับเหมา",
+});
+const warLv = ListView($("warList"), {
+  search: { ph: "QN ลูกค้า เครื่อง S/N", keys: ["no", "cid", "cust", "device", "model", "serial"] },
+  selects: [{ k: "sale", label: "Sale", all: "ทุกคน" }],
+  chips: { k: "state", label: "สถานะประกัน", tones: WAR },
+  quick: [{ t: "หมดประกันแล้ว", f: x => x.state === "EXPIRED" }, { t: "ใกล้หมด 30 วัน", f: x => x.state === "EXPIRING" }],
+  cols: [qnCol(), { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true }, deviceCol(),
+    { k: "back", t: "ส่งคืน", type: "date" }, { k: "end", t: "หมดประกัน", type: "date" },
+    { k: "state", t: "สถานะ", html: warState, csv: x => WAR[x.state] ? WAR[x.state][0] : "", sortBy: x => x.daysLeft ?? 0 },
+    { k: "amount", t: "มูลค่าซ่อม", type: "money" }, { k: "sale", t: "Sale" }],
+  title: "ประกันงานซ่อม", unit: "ใบ", sum: "amount", csvName: "Repair_Warranty", sort: { k: "end", desc: false },
+  empty: "ไม่มีงานซ่อมที่ประกันใกล้หมดหรือหมดอายุใน 12 เดือนที่ผ่านมา",
 });
 
 function prep(r) {
@@ -414,6 +429,20 @@ async function loadReport() {
     $("repTech").innerHTML = `<thead><tr><th>ช่าง</th><th class="r">ส่งคืน 12 ด.</th><th class="r">เฉลี่ย (วัน)</th><th class="r">งานเปิด</th><th class="r">ค้างเกินเกณฑ์</th><th class="r">ซ่อมซ้ำ</th><th class="r">ฟรีในประกัน</th><th class="r">คิดเงิน</th></tr></thead><tbody>${j.techs.map(t => `<tr><td>${esc(t.tech)}</td><td class="r">${t.done}</td><td class="r">${t.avgTat ?? ""}</td><td class="r">${t.open}</td><td class="r">${t.late ? `<span class="badge t-danger">${t.late}</span>` : 0}</td><td class="r">${t.repeat}</td><td class="r">${t.free || 0}</td><td class="r">${t.charge || 0}</td></tr>`).join("") || `<tr><td class="note" colspan="8">ไม่มีรายการ</td></tr>`}</tbody>`;
     $("repErr").textContent = "";
   } catch (e) { $("repErr").textContent = e.message; }
+}
+
+/* ---------- ประกันงานซ่อม ---------- */
+async function loadWarranty() {
+  try {
+    const j = await get("/api/repair/warranty");
+    const rows = (j.rows || []).map(r => { r.device = deviceText(r); return r; });
+    ListView.kpis($("warK"), [
+      { l: "หมดประกันแล้ว", v: j.expired, s: "เกินระยะประกันซ่อมซ้ำ", tone: "danger" },
+      { l: "ใกล้หมด 30 วัน", v: j.expiring, s: "เตือนก่อนหมดประกัน", tone: "warning" },
+      { l: "ระยะประกัน", v: (limits.warranty || 90) + " วัน", s: "นับจากวันส่งคืนเครื่อง", tone: "info" },
+    ]);
+    warLv.set(rows);
+  } catch (e) { ListView.kpis($("warK"), [{ l: "โหลดไม่ได้", v: e.message, tone: "danger" }]); warLv.set([]); }
 }
 
 let suppliers = [];

@@ -470,6 +470,16 @@ async function assertWork(db, no, o) {
       bad('ใบสอบเทียบส่งลูกค้าได้เมื่อทบทวนสัญญาผ่านแล้ว');
     const why = approvalBlock(g);
     if (why) bad(why);
+    const low = await db.request().input('No', sql.NVarChar(30), no).query(`
+      SELECT LineNum FROM dbo.Qt_QuotationItem
+      WHERE QNNo = @No AND ISNULL(LastPrice, 0) > 0 AND UnitPrice < LastPrice * 0.9
+      ORDER BY LineNum`);
+    if (low.recordset.length) bad('บรรทัด ' + low.recordset.map(x => x.LineNum).join(', ') + ' ราคาต่ำกว่าครั้งก่อนเกิน 10%');
+    const sub = await db.request().input('No', sql.NVarChar(30), no).query(`
+      SELECT n = (SELECT COUNT(*) FROM dbo.Qt_QuotationItem WHERE QNNo = @No AND ItemType = N'SUB'),
+             cost = (SELECT SubContract FROM dbo.Qt_CostDetail WHERE QNNo = @No)`);
+    const s = sub.recordset[0];
+    if (s && s.n > 0 && !(Number(s.cost) > 0)) bad('มีบรรทัดจ้างช่วง ต้องใส่ต้นทุนจ้างภายนอกก่อนส่ง');
   }
   if (o.st === 'PO' && !Number(g.HasPoFile)) bad('กรุณาแนบไฟล์ PO (PDF หรือรูปภาพ) ก่อนบันทึกได้รับ PO');
   /* วงเงินเครดิต : ตรวจอีกครั้งตอนได้ PO และตอนรับงานที่ยังไม่มี PO (ใบนี้จะกลายเป็นหนี้) */
@@ -617,6 +627,59 @@ router.get('/recall-candidates', wrap(async (req, res) => {
   res.json(r.recordset.map(x => ({ id: x.RecallID, calid: x.CalID, desc: x.Description || '', manuf: x.Manuf || '', model: x.Model || '',
     sn: x.SerialNo || '', due: x.Due, st: x.RecallStatus, rn: x.LastReceiveNo || '', oldqn: x.LastQNNo || '', sale: x.SaleName || '',
     price: money(x.ItemPrice) || 0, inQn: x.InQNNo || '' })));
+}));
+
+/* POST /api/quotation/from-contract   { id }   เปิดใบร่างสอบเทียบจากสัญญารายปีที่ยังใช้งาน */
+router.post('/from-contract', wrap(async (req, res) => {
+  const id = toInt(req.body && req.body.id);
+  if (!id) bad('กรุณาระบุสัญญา');
+  const db = await pool();
+  const row = (await db.request().input('Id', sql.Int, id).query(`
+    SELECT c.ContractId, c.CustomerNo, c.Title, c.Amount, c.Note, c.IsActive,
+           Name = COALESCE(NULLIF(LTRIM(RTRIM(p.AccountName)), N''),
+             (SELECT TOP (1) q.CustomerName FROM dbo.Qt_Quotation q
+              WHERE q.CustomerID = c.CustomerNo AND NULLIF(LTRIM(RTRIM(q.CustomerName)), N'') IS NOT NULL
+              ORDER BY q.CreatedAt DESC)),
+           LastSale = (SELECT TOP (1) q.ControlBy FROM dbo.Qt_Quotation q
+              WHERE q.CustomerID = c.CustomerNo AND NULLIF(LTRIM(RTRIM(q.ControlBy)), N'') IS NOT NULL
+              ORDER BY q.CreatedAt DESC),
+           Today = CONVERT(CHAR(10), GETDATE(), 23),
+           Due = CONVERT(CHAR(10), DATEADD(DAY, 30, CAST(GETDATE() AS DATE)), 23)
+    FROM dbo.Cus_ServiceContract c
+    LEFT JOIN dbo.Cus_Party p ON p.CustomerNo = c.CustomerNo
+    WHERE c.ContractId = @Id`)).recordset[0];
+  if (!row || !row.IsActive) bad('ไม่พบสัญญาที่ยังใช้งาน');
+  if (!row.CustomerNo || !row.Name) bad('สัญญานี้ไม่มีชื่อลูกค้าในทะเบียน');
+  await assertOpenCust(req, row.CustomerNo);
+  const amount = Math.round((Number(row.Amount) || 0) * 100) / 100;
+  if (amount < 0) bad('มูลค่าสัญญาติดลบ');
+  await assertCredit(db, row.CustomerNo, amount);
+  const by = await ownerFor(req, null, row.LastSale || '');
+  if (!by) bad('ยังไม่มีผู้เสนอจากใบเก่าของลูกค้านี้ ให้เปิดใบจากหน้าเขียนใบแล้วเลือกลูกค้า');
+  const H = {
+    CustomerID: String(row.CustomerNo).trim(), CustomerName: String(row.Name).trim(),
+    QuoteDate: row.Today, DueDate: row.Due, ControlBy: by, FeeType: 'Calibration Fee',
+    Project: String(row.Title || '').slice(0, 255), PriceValidity: '30 Days', DeliveryTime: '7 - 14 Days',
+    CreditTerm: 'CREDIT', TermOfPayment: 'Credit 30 Days', DiscountPerItem: 1, SpecialDiscount: 0,
+    CurrencyCode: 'THB', CustomerRef: ('สัญญา ' + row.ContractId).slice(0, 255),
+    Branch: 'Main Office', Sender: 'Professional Calibration & Services', ApprovedBy: 'Sales Manager',
+    RemarkReport: row.Note ? String(row.Note).slice(0, 2000) : null,
+  };
+  const L = [{
+    Description: String(row.Title || 'ตามสัญญารายปี').slice(0, 255),
+    Qty: 1, UnitPrice: amount, DiscountPct: 0, TISI: 'Not', ANAB: 'ANAB', ItemType: '-', CertType: 'Not',
+  }];
+  const no = await inTran(async tx => {
+    const r = await tx.request()
+      .output('QNNo', sql.NVarChar(30), null)
+      .input('HeaderJson', sql.NVarChar(sql.MAX), JSON.stringify(H))
+      .input('LinesJson', sql.NVarChar(sql.MAX), JSON.stringify(L))
+      .input('CostJson', sql.NVarChar(sql.MAX), null)
+      .input('UserName', sql.NVarChar(100), userOf(req))
+      .execute('dbo.sp_Qt_SaveDocument');
+    return r.output.QNNo;
+  });
+  res.json({ ok: true, no });
 }));
 
 /* POST /api/quotation/from-recall   { ids, mode: qn|all|rn|item }   สร้างใบเสนอราคาจากงาน Recall */
@@ -976,12 +1039,21 @@ router.get('/catalog', wrap(async (req, res) => {
   const r = await (await pool()).request().input('D', sql.NVarChar(100), d).input('M', sql.NVarChar(100), m).input('F', sql.NVarChar(100), f)
     .input('Q', sql.NVarChar(100), q)
     .input('Top', sql.Int, d || m || f || q ? 200 : 50).query(`
-    SELECT TOP (@Top) Description, Manufacturer, Model, LastPrice, UsedCount FROM dbo.v_Qt_DescriptionCatalog
-    WHERE (@D IS NULL OR Description LIKE N'%' + @D + N'%') AND (@M IS NULL OR Model LIKE N'%' + @M + N'%')
-      AND (@F IS NULL OR Manufacturer LIKE N'%' + @F + N'%')
-      AND (@Q IS NULL OR Description LIKE N'%' + @Q + N'%' OR Model LIKE N'%' + @Q + N'%' OR Manufacturer LIKE N'%' + @Q + N'%')
-    ORDER BY UsedCount DESC, Description`);
-  res.json(r.recordset.map(x => ({ desc: x.Description || '', manuf: x.Manufacturer || '', model: x.Model || '', price: money(x.LastPrice), n: x.UsedCount })));
+    SELECT TOP (@Top) d.Description, d.Manufacturer, d.Model, d.LastPrice, d.UsedCount,
+           StdPrice = (
+             SELECT MAX(p.Med) FROM (
+               SELECT DISTINCT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x.UnitPrice) OVER () AS Med
+               FROM dbo.Qt_QuotationItem x
+               WHERE x.UnitPrice > 0
+                 AND x.Description = d.Description
+                 AND ISNULL(x.Model, N'') = ISNULL(d.Model, N'')
+                 AND ISNULL(x.Manufacturer, N'') = ISNULL(d.Manufacturer, N'')) p)
+    FROM dbo.v_Qt_DescriptionCatalog d
+    WHERE (@D IS NULL OR d.Description LIKE N'%' + @D + N'%') AND (@M IS NULL OR d.Model LIKE N'%' + @M + N'%')
+      AND (@F IS NULL OR d.Manufacturer LIKE N'%' + @F + N'%')
+      AND (@Q IS NULL OR d.Description LIKE N'%' + @Q + N'%' OR d.Model LIKE N'%' + @Q + N'%' OR d.Manufacturer LIKE N'%' + @Q + N'%')
+    ORDER BY d.UsedCount DESC, d.Description`);
+  res.json(r.recordset.map(x => ({ desc: x.Description || '', manuf: x.Manufacturer || '', model: x.Model || '', price: money(x.LastPrice), std: money(x.StdPrice), n: x.UsedCount })));
 }));
 
 /* GET /api/quotation/price-history?model=&desc=   ประวัติราคาตามรุ่น (ไม่พบรุ่น = ตามชื่อเครื่อง) รวมส่วนลดรายการและส่วนลดทั้งใบ */

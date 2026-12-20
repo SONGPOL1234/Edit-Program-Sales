@@ -7,6 +7,8 @@ const weekly = require('./weekly');
 const router = express.Router();
 router.use(require('./arAsOf'));
 router.use(require('./modules'));   // รายงานแต่ละโมดูล
+router.use(require('./calreadiness'));   // ความพร้อมย้ายข้อมูล CalLAB
+router.use(require('./decommission'));   // รายงานปิดระบบ CalLAB + เช็กลิสต์หยุด sync
 /* KPI เซลล์สอบเทียบ (/api/ops/salescal) อยู่ที่ modules/kpi/salescal.js  server.js ต่อ kpi.api ที่ /api/ops ด้วย */
 
 function mapRow(r) {

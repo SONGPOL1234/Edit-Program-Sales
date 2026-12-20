@@ -34,6 +34,7 @@ async function cleanup(p) {
     DELETE dbo.Cus_AgentLink WHERE AgentID IN (SELECT PartyID FROM @p) OR EndUserID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_AgentProfile WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Contact WHERE PartyID IN (SELECT PartyID FROM @p);
+    DELETE dbo.Cus_Unit WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Address WHERE PartyID IN (SELECT PartyID FROM @p);
     IF OBJECT_ID('dbo.Cus_PartyHist') IS NOT NULL DELETE dbo.Cus_PartyHist WHERE PartyID IN (SELECT PartyID FROM @p) OR OldValue LIKE @T OR NewValue LIKE @T;
     DELETE dbo.Cus_StatusHist WHERE PartyID IN (SELECT PartyID FROM @p);
@@ -67,15 +68,17 @@ async function cleanup(p) {
     ok(r.status === 400 && /13 หลัก/.test(r.body.error || ''), 'เลขผู้เสียภาษีผิดหลักตรวจสอบ ไม่รับ', r.body);
     r = await call('customer/save', { name: '', type: 'USER' });
     ok(r.status === 400 && /ชื่อลูกค้า/.test(r.body.error || ''), 'ต้องมีชื่อ', r.body);
-    r = await call('customer/save', { name: nameA, type: 'USER', legal: 'C', tax: tax1, phone: '02-000-0000', email: `a${RUN}@example.com`,
+    r = await call('customer/save', { name: nameA, type: 'USER', legal: 'C', tax: tax1, phone: '02-000-0000', phoneExt: '123', email: `a${RUN}@example.com`,
       creditTerm: 'CREDIT', creditDays: 30, contact: { name: 'คุณทดสอบ เอ', email: `c${RUN}@example.com`, phone: '081' } });
     ok(r.status === 200 && /^N\d{5}$/.test(r.body.cid || '') && r.body.created, 'สร้างลูกค้า รหัส N + 5 หลัก', r.body);
     A = r.body.cid;
     r = await call('customer/get?cid=' + A);
     const ca = r.body.customer || {};
-    ok(ca.source === 'NEW' && ca.status === 'PROSPECT' && ca.branch === '00000' && ca.creditDays === 30 && ca.createdBy && r.body.locked.length === 0,
+    ok(ca.source === 'NEW' && ca.status === 'PROSPECT' && ca.branch === '00000' && ca.creditDays === 30 && ca.phoneExt === '123' && ca.createdBy && r.body.locked.length === 0,
       'ข้อมูลลูกค้าใหม่ : สาขา 00000 สถานะผู้มุ่งหวัง แก้ได้ทุกช่อง', ca);
     ok(r.body.contacts.length === 1 && r.body.contacts[0].isDefault && r.body.contacts[0].isRecall, 'ผู้ติดต่อแรกเป็นผู้ติดต่อหลักและรับ Recall', r.body.contacts);
+    ok(r.body.units.length === 1 && r.body.units[0].name === 'หลัก' && r.body.units[0].isDefault && r.body.contacts[0].unitId === r.body.units[0].id,
+      'ลูกค้าใหม่มีแผนกหลัก และผู้ติดต่อแรกอยู่แผนกนั้น', r.body.units);
 
     console.log('กันลูกค้าซ้ำ');
     r = await call('customer/save', { name: `${TAG} เอ ${RUN} Co., Ltd.`, type: 'USER' });
@@ -125,7 +128,13 @@ async function cleanup(p) {
     ok(r.status === 400 && /Recall/.test(r.body.error || ''), 'รับ Recall ต้องมีอีเมล', r.body);
     r = await call('customer/contact', { cid: A, name: 'คุณบัญชี', position: 'บัญชี', email: `acc${RUN}@example.com`, isDefault: true });
     ok(r.status === 200 && r.body.id, 'เพิ่มผู้ติดต่อ', r.body);
+    r = await call('customer/unit', { cid: A, name: 'QA', code: 'QA' });
+    ok(r.status === 200 && r.body.id, 'เพิ่มแผนก', r.body);
+    const qa = r.body.id;
+    r = await call('customer/contact', { cid: A, name: 'คุณคิวเอ', unitId: qa, email: `qa${RUN}@example.com` });
     let g = (await call('customer/get?cid=' + A)).body;
+    ok(r.status === 200 && g.units.some(u => u.id === qa && u.name === 'QA') && g.contacts.some(c => c.name === 'คุณคิวเอ' && c.unitId === qa),
+      'ผู้ติดต่อผูกกับแผนกที่เพิ่ม', { units: g.units, contacts: g.contacts });
     ok(g.contacts.filter(c => c.isDefault).length === 1 && g.contacts.find(c => c.isDefault).name === 'คุณบัญชี', 'ผู้ติดต่อหลักมีคนเดียว', g.contacts);
     r = await call('customer/address', { cid: A, type: 'BILL', text: '1 ถนนทดสอบ', province: 'กรุงเทพฯ', postCode: '1011' });
     ok(r.status === 400, 'รหัสไปรษณีย์ต้อง 5 หลัก', r.body);

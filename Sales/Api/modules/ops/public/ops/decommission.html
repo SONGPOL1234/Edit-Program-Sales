@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ปิดระบบ CalLAB</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+main{max-width:1200px}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.verdict b{font-size:var(--fs-md)}
+.grp{margin:20px 0 6px;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.grp h2{margin:0;font-size:var(--fs-lg);color:var(--brand)}
+.grp span{font-size:var(--fs-sm);color:var(--muted)}
+.steps{display:grid;gap:8px;margin-top:8px}
+.step{display:flex;gap:12px;align-items:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.step .n{flex:0 0 auto;min-width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--on-dark);display:grid;place-items:center;font-weight:600;font-size:var(--fs-sm)}
+.step.p1 .n{background:var(--info)}
+.step.p2 .n{background:var(--warning)}
+.step.p3 .n{background:var(--danger)}
+.step .b{flex:1;min-width:0}
+.step .b b{display:block}
+.step .b span{font-size:var(--fs-sm);color:var(--muted)}
+.step .g{flex:0 0 auto}
+.phead{display:flex;align-items:baseline;gap:8px;margin:14px 0 0;color:var(--muted)}
+.phead h3{margin:0;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ปิดระบบ CalLAB</h1>
+  <span class="nav"><a href="../ops/">สรุปผู้บริหาร</a> · <a href="calreadiness.html">ความพร้อมย้าย CalLAB</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+  <button type="button" class="btn ondark noprint" id="bPrint">พิมพ์ / PDF</button>
+</header>
+<main>
+  <div class="panel verdict" id="verdict"><b>กำลังตรวจ…</b></div>
+  <div class="kpis" id="sum"></div>
+
+  <div class="grp"><h2>หลักฐานหยุด sync</h2><span>ค่าที่คำนวณจากฐานจริง ต้องเป็น 0 ครบทั้ง 4 gate ถึงจะปิดระบบได้สนิท</span></div>
+  <div id="gates"></div>
+
+  <div class="grp"><h2>เช็กลิสต์ปิดระบบ</h2><span>ทำตามลำดับ — ฝั่งจ่าย/การเงินก่อน ขาย/สอบเทียบทีหลัง ปิดเครื่องเดิมสุดท้าย</span></div>
+  <div id="steps"></div>
+
+  <p class="note">ปิดระบบได้สนิท = ไม่มีช่องว่างคุณภาพข้อมูล + ไม่มีเอกสารเลขชน/ยังออกในโปรแกรมเดิม + งาน sync หยุดแล้วไม่มีข้อมูล CalLAB เขียนเข้ามาอีก · gate แต่ละตัวแก้ได้ที่หน้า ความพร้อมย้าย CalLAB · การเงิน > ผู้ออกเอกสาร และปิดงาน SQL Agent / Task Scheduler · หลังปิดแล้ว ฐานเดิมควรล็อก read-only และเก็บสำรองไว้เป็นหลักฐาน</p>
+  <p class="err" id="err"></p>
+</main>
+<script src="decommission.js"></script>
+</body>
+</html>

@@ -34,6 +34,7 @@
     <button data-t="st">บอร์ด</button>
     <button data-t="send">ผู้รับเหมา</button>
     <button data-t="rep">รายงาน</button>
+    <button data-t="war">ประกัน</button>
   </div>
 
   <section id="today">
@@ -65,6 +66,11 @@
     </div>
     <div class="panel"><h3>รายเดือน</h3><div class="gridwrap" style="max-height:none"><table class="grid" id="repMonth"></table></div></div>
     <div class="panel"><h3>รุ่นที่เข้าซ่อมบ่อย (12 เดือน)</h3><div class="gridwrap" style="max-height:none"><table class="grid" id="repModel"></table></div><p class="note">นับตามวันรับเครื่อง · อาการ = สิ่งที่ช่างพบล่าสุด (ไม่มีใช้อาการที่ลูกค้าแจ้ง) · ซ่อมซ้ำสูงในรุ่นเดียวกันควรคุยกับผู้ขายหรือปรับวิธีซ่อม</p></div>
+  </section>
+  <section id="war" hidden>
+    <div id="warK"></div>
+    <div id="warList"></div>
+    <p class="note">ประกันซ่อมซ้ำนับจากวันส่งคืนเครื่อง + ระยะประกันในการตั้งค่างานซ่อม เครื่องเดิมกลับมาภายในระยะนี้ต้องเลือกซ่อมฟรีหรือคิดเงิน · แสดงใบที่ประกันใกล้หมด (เหลือไม่เกิน 30 วัน) และหมดแล้วไม่เกิน 12 เดือน เพื่อนัดตรวจ / ต่อยอดงานก่อนลูกค้าหาย</p>
   </section>
   <section id="hist" hidden>
     <div id="histList"></div>

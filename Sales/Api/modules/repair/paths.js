@@ -163,6 +163,14 @@ module.exports = function mount(router) {
   router.get('/report', wrap(async (req, res) => {
     res.json({ ok: true, ...(await D.report(req)), limits: await D.setting() });
   }));
+  router.get('/warranty', wrap(async (req, res) => {
+    const rows = await D.warranty(req);
+    res.json({
+      ok: true, rows,
+      expiring: rows.filter(r => r.state === 'EXPIRING').length,
+      expired: rows.filter(r => r.state === 'EXPIRED').length,
+    });
+  }));
 
   router.post('/hours', EDIT, wrap(async (req, res) => { await D.saveHours(req); res.json({ ok: true }); }));
   router.post('/assess', EDIT, wrap(async (req, res) => { await D.assess(req); res.json({ ok: true }); }));

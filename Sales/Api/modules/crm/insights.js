@@ -220,6 +220,159 @@ function mount(router, ctx) {
     }));
   }
 
+  /* พยากรณ์ตามฤดูกาล : ยอดออกใบแจ้งหนี้รายเดือน 36 เดือน → ค่าเฉลี่ยรายเดือน + ดัชนีฤดูกาล
+     อ่านภาพรวมทั้งบริษัท (ไม่กรองขอบเขต sale) เพราะฤดูกาลเป็นจังหวะของธุรกิจรวม */
+  async function seasonalRevenue() {
+    const q = await (await pool()).request().query(`
+      SET NOCOUNT ON;
+      DECLARE @today DATE = CAST(GETDATE() AS DATE);
+      DECLARE @start DATE = DATEADD(MONTH, -35, DATEFROMPARTS(YEAR(@today), MONTH(@today), 1));
+      SELECT Month = CONVERT(CHAR(7), InvoiceDate, 23), Amt = SUM(Grand)
+      FROM dbo.v_CL_Invoice
+      WHERE InvoiceDate >= @start AND InvoiceDate < DATEADD(MONTH, 1, DATEFROMPARTS(YEAR(@today), MONTH(@today), 1))
+      GROUP BY CONVERT(CHAR(7), InvoiceDate, 23);`);
+    const map = new Map();
+    for (const r of q.recordset) map.set(String(r.Month), money(r.Amt));
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth() + 1;
+    const keys = [];
+    for (let i = 35; i >= 0; i--) {
+      let yy = y, mm = m - i;
+      while (mm <= 0) { mm += 12; yy -= 1; }
+      keys.push(`${yy}-${String(mm).padStart(2, '0')}`);
+    }
+    const series = keys.map(k => ({ month: k, amt: map.get(k) || 0 }));
+    const labels = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const byMonth = Array.from({ length: 12 }, () => ({ sum: 0, n: 0 }));
+    for (const s of series) {
+      const mi = Number(s.month.slice(5, 7)) - 1;
+      byMonth[mi].sum += s.amt;
+      byMonth[mi].n += 1;
+    }
+    const overall = series.reduce((a, x) => a + x.amt, 0) / (series.length || 1);
+    const seasonal = byMonth.map((b, i) => ({
+      m: i + 1, label: labels[i],
+      avg: b.n ? Math.round(b.sum / b.n) : 0,
+      index: overall > 0 ? Math.round((b.n ? (b.sum / b.n) / overall : 0) * 100) : 100,
+    }));
+    const nextCal = m === 12 ? 1 : m + 1;
+    const nextSeason = seasonal.find(s => s.m === nextCal);
+    const peak = [...seasonal].sort((a, b) => b.avg - a.avg)[0];
+    const trough = [...seasonal].sort((a, b) => a.avg - b.avg)[0];
+    return {
+      asof: keys[keys.length - 1], series, seasonal,
+      nextMonth: nextSeason ? nextSeason.avg : null,
+      nextLabel: nextSeason ? nextSeason.label : null,
+      peak, trough,
+    };
+  }
+
+  /* Churn / win-back : เทียบรายได้ 12 เดือนล่าสุดกับ 12 เดือนก่อนหน้า แบ่ง หลุดหาย/ลดลง/โตขึ้น/คงเดิม
+     win-back = ยังเงียบแต่มีสัญญาณร้อน (ใบเปิด / recall ค้าง) → คุ้มที่จะตามกลับ */
+  async function churnRows(me) {
+    const q = await (await pool()).request().input('Me', sql.NVarChar(100), me).query(`
+      SET NOCOUNT ON;
+      DECLARE @today DATE = CAST(GETDATE() AS DATE);
+      WITH act AS (
+        SELECT CustomerID = t.CustomerID, D = COALESCE(t.InvoiceDate, t.TaxInvoiceDate), Amt = t.UnitPrice
+        FROM dbo.St_ItemTrack t
+        WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL
+        UNION ALL
+        SELECT CustomerID = CONVERT(NVARCHAR(20), s.CustomerId), D = s.InvoiceDate, Amt = s.Qty * s.UnitPrice
+        FROM dbo.Pd_SaleLine s
+        WHERE NULLIF(LTRIM(RTRIM(s.InvoiceNo)), N'') IS NOT NULL
+        UNION ALL
+        SELECT CustomerID = CONVERT(NVARCHAR(20), g.CustomerId),
+               D = COALESCE(g.PaidDate, g.InvoiceDate, c.EndDate, c.StartDate), Amt = g.Amount
+        FROM dbo.Tr_Registration g LEFT JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+        WHERE c.Status <> 'CANCEL'
+      ), agg AS (
+        SELECT a.CustomerID, LastDate = MAX(a.D),
+               Amt12 = SUM(CASE WHEN a.D >= DATEADD(MONTH, -12, @today) THEN a.Amt ELSE 0 END),
+               PrevAmt = SUM(CASE WHEN a.D >= DATEADD(MONTH, -24, @today) AND a.D < DATEADD(MONTH, -12, @today) THEN a.Amt ELSE 0 END)
+        FROM act a GROUP BY a.CustomerID
+      )
+      SELECT p.CustomerNo, p.AccountName, p.PartyType,
+             Sale = COALESCE(g2.SaleName, g1.SaleName),
+             LastDate = CONVERT(CHAR(10), a.LastDate, 23), a.Amt12, a.PrevAmt,
+             OpenDoc = CASE WHEN EXISTS (SELECT 1 FROM dbo.Qt_Quotation qz
+                   WHERE qz.CustomerID = p.CustomerNo AND qz.QStatus IN ('DRAFT','WAIT_PO','PARTIAL_PO')) THEN 1 ELSE 0 END,
+             RecallOpen = CASE WHEN EXISTS (
+                   SELECT 1 FROM dbo.Rc_RecallTask rt JOIN dbo.Rc_Equipment e ON e.EquipmentID = rt.EquipmentID
+                   WHERE e.CustomerID = p.CustomerNo AND rt.RecallStatus IN ('OPEN','OVERDUE','NOTIFIED')) THEN 1 ELSE 0 END
+      FROM dbo.Cus_Party p
+      JOIN agg a ON a.CustomerID = p.CustomerNo
+      LEFT JOIN dbo.Cus_GroupSale gs ON gs.PartyID = p.PartyID AND gs.GroupCode = 'G2'
+      LEFT JOIN dbo.Kpi_SalesPerson g2 ON g2.SaleID = gs.SaleID
+      LEFT JOIN dbo.Kpi_SalesPerson g1 ON g1.SaleID = p.SaleID
+      WHERE p.IsActive = 1 AND (@Me IS NULL OR p.CustomerNo IN ${MY_CUST})
+      ORDER BY a.LastDate DESC`);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const STATUS = { churn: ['หลุดหาย', 'danger'], decline: ['ลดลง', 'warning'], grow: ['โตขึ้น', 'success'], stable: ['คงเดิม', 'neutral'] };
+    return q.recordset.map(r => {
+      const amt12 = money(r.Amt12), prev = money(r.PrevAmt);
+      let status = 'stable';
+      if (prev > 0 && amt12 === 0) status = 'churn';
+      else if (prev > 0 && amt12 < prev * 0.5) status = 'decline';
+      else if (prev > 0 && amt12 > prev * 1.5) status = 'grow';
+      const signal = !!(+r.OpenDoc || +r.RecallOpen);
+      const last = d(r.LastDate);
+      const days = last ? Math.round((today - new Date(last + 'T00:00:00')) / 86400000) : null;
+      return {
+        cid: t(r.CustomerNo), name: t(r.AccountName), type: t(r.PartyType), sale: t(r.Sale),
+        last, days, amt12, prevAmt: prev, status, statusLbl: STATUS[status][0], tone: STATUS[status][1],
+        signal, winback: (status === 'churn' || status === 'decline') && signal,
+        href: '../customers/#cid=' + encodeURIComponent(t(r.CustomerNo) || ''),
+      };
+    }).sort((a, b) => (b.winback - a.winback) || (b.prevAmt - a.prevAmt) || ((a.days ?? 0) - (b.days ?? 0)));
+  }
+
+  /* Cross-sell : ลูกค้าที่ใช้บริการบางสายแต่ยังไม่เคยใช้สายอื่น (CAL/PRD/TRN) */
+  async function crossSellRows(me) {
+    const q = await (await pool()).request().input('Me', sql.NVarChar(100), me).query(`
+      SET NOCOUNT ON;
+      DECLARE @today DATE = CAST(GETDATE() AS DATE);
+      SELECT p.CustomerNo, p.AccountName, p.PartyType,
+             Sale = COALESCE(g2.SaleName, g1.SaleName),
+             CalAmt = ISNULL(cal.Amt, 0), PrdAmt = ISNULL(prd.Amt, 0), TrnAmt = ISNULL(trn.Amt, 0)
+      FROM dbo.Cus_Party p
+      LEFT JOIN dbo.Cus_GroupSale gs ON gs.PartyID = p.PartyID AND gs.GroupCode = 'G2'
+      LEFT JOIN dbo.Kpi_SalesPerson g2 ON g2.SaleID = gs.SaleID
+      LEFT JOIN dbo.Kpi_SalesPerson g1 ON g1.SaleID = p.SaleID
+      LEFT JOIN (
+        SELECT t.CustomerID, Amt = SUM(t.UnitPrice) FROM dbo.St_ItemTrack t
+        WHERE NULLIF(LTRIM(RTRIM(t.InvoiceNo)), N'') IS NOT NULL AND t.InvoiceDate >= DATEADD(MONTH, -12, @today)
+        GROUP BY t.CustomerID) cal ON cal.CustomerID = p.CustomerNo
+      LEFT JOIN (
+        SELECT s.CustomerId, Amt = SUM(s.Qty * s.UnitPrice) FROM dbo.Pd_SaleLine s
+        WHERE NULLIF(LTRIM(RTRIM(s.InvoiceNo)), N'') IS NOT NULL AND s.InvoiceDate >= DATEADD(MONTH, -12, @today)
+        GROUP BY s.CustomerId) prd ON prd.CustomerId = p.CustomerNo
+      LEFT JOIN (
+        SELECT g.CustomerId, Amt = SUM(g.Amount) FROM dbo.Tr_Registration g
+        JOIN dbo.Tr_Class c ON c.ClassNo = g.ClassNo
+        WHERE c.Status <> 'CANCEL'
+          AND COALESCE(g.PaidDate, g.InvoiceDate, c.EndDate, c.StartDate) >= DATEADD(MONTH, -12, @today)
+        GROUP BY g.CustomerId) trn ON trn.CustomerId = p.CustomerNo
+      WHERE p.IsActive = 1 AND (@Me IS NULL OR p.CustomerNo IN ${MY_CUST})
+        AND (cal.CustomerID IS NOT NULL OR prd.CustomerId IS NOT NULL OR trn.CustomerId IS NOT NULL)`);
+    const PITCH = {
+      CAL: 'มีกิจกรรมอื่นแล้วยังไม่เคยสอบเทียบ — เสนอบริการสอบเทียบเครื่องมือ',
+      PRD: 'ทำงานกับเราแล้วแต่ยังไม่เคยซื้อสินค้า — เสนอเครื่องมือ/อุปกรณ์',
+      TRN: 'ใช้บริการแล้วยังไม่เคยอบรม — เสนอหลักสูตรอบรม',
+    };
+    const LABEL = { CAL: 'สอบเทียบ', PRD: 'ขายสินค้า', TRN: 'อบรม' };
+    return q.recordset.map(r => {
+      const amt = { CAL: money(r.CalAmt), PRD: money(r.PrdAmt), TRN: money(r.TrnAmt) };
+      const missing = ['CAL', 'PRD', 'TRN'].filter(k => amt[k] <= 0);
+      return {
+        cid: t(r.CustomerNo), name: t(r.AccountName), type: t(r.PartyType), sale: t(r.Sale),
+        amounts: amt, total: money(amt.CAL + amt.PRD + amt.TRN),
+        recs: missing.map(k => ({ code: k, label: LABEL[k], tip: PITCH[k] })),
+        href: '../customers/#cid=' + encodeURIComponent(t(r.CustomerNo) || ''),
+      };
+    }).filter(x => x.recs.length).sort((a, b) => b.total - a.total);
+  }
+
   function buildAssistant({ health, forecast, recall, follow }) {
     const tips = [];
     health.filter(x => x.score < 60).slice(0, 5).forEach(x => tips.push({
@@ -405,6 +558,41 @@ function mount(router, ctx) {
         expected: money(rows.filter(x => !x.quoted).reduce((a, x) => a + x.price * x.chance / 100, 0)),
       },
       rows,
+    });
+  }));
+
+  router.get('/insights/seasonal', wrap(async (req, res) => {
+    res.json({ seeAll: scopeOf(req).seeAll, ...(await seasonalRevenue()) });
+  }));
+
+  router.get('/insights/churn', wrap(async (req, res) => {
+    const sc = scopeOf(req);
+    const rows = await churnRows(sc.me);
+    const lost = rows.filter(x => x.status === 'churn' || x.status === 'decline');
+    res.json({
+      seeAll: sc.seeAll,
+      summary: {
+        n: rows.length,
+        churn: rows.filter(x => x.status === 'churn').length,
+        decline: rows.filter(x => x.status === 'decline').length,
+        winback: rows.filter(x => x.winback).length,
+        atRiskAmt: money(lost.reduce((a, x) => a + x.prevAmt, 0)),
+      },
+      rows: rows.slice(0, 100),
+    });
+  }));
+
+  router.get('/insights/crosssell', wrap(async (req, res) => {
+    const sc = scopeOf(req);
+    const rows = await crossSellRows(sc.me);
+    res.json({
+      seeAll: sc.seeAll,
+      summary: {
+        n: rows.length,
+        opps: rows.reduce((a, x) => a + x.recs.length, 0),
+        oppValue: money(rows.reduce((a, x) => a + x.total, 0)),
+      },
+      rows: rows.slice(0, 100),
     });
   }));
 

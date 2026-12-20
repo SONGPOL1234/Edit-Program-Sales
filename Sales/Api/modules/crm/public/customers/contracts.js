@@ -37,7 +37,7 @@ const lv = ListView($("list"), {
     { k: "cid", t: "ลูกค้า", type: "cust", name: "name" }, { k: "title", t: "สัญญา", wrap: true, html: x => `${ListView.esc(x.title)}<span class="age">${ListView.esc(x.note || "")}</span>` },
     { k: "start", t: "เริ่ม", type: "date" }, { k: "end", t: "สิ้นสุด", type: "date" }, { k: "next", t: "รอบใบเสนอราคา", type: "date" },
     { k: "amount", t: "มูลค่า", type: "money" }, { k: "st", t: "สถานะ", type: "badge", tones: ST },
-    { t: "", csv: false, sort: false, html: x => x.active ? `<button class="btn sm" data-edit="${x.id}">แก้</button> <button class="btn sm danger" data-end="${x.id}">ปิดสัญญา</button>` : "" },
+    { t: "", csv: false, sort: false, html: x => x.active ? `<button class="btn sm primary" data-quote="${x.id}">เปิดใบ</button> <button class="btn sm" data-edit="${x.id}">แก้</button> <button class="btn sm danger" data-end="${x.id}">ปิดสัญญา</button>` : "" },
   ],
   title: "สัญญารายปี", unit: "สัญญา", sum: "amount", csvName: "Contracts", empty: "ยังไม่มีสัญญา", sort: { k: "end" },
   actions: [{ t: "+ สัญญาใหม่", cls: "primary", on: () => openDlg(null) }],
@@ -56,6 +56,16 @@ $("bSave").onclick = async () => {
   } catch (e) { dlg.err(e.message); }
 };
 $("list").addEventListener("click", async e => {
+  const qn = e.target.closest("button[data-quote]");
+  if (qn) {
+    const x = ROWS.find(r => r.id === +qn.dataset.quote);
+    if (!x || !confirm("เปิดใบร่างสอบเทียบจากสัญญา " + x.title + " ?")) return;
+    try {
+      const r = await api("/api/quotation/from-contract", { id: x.id });
+      location.href = "../quotation-calibration/#qn=" + encodeURIComponent(r.no);
+    } catch (err) { alert(err.message); }
+    return;
+  }
   const ed = e.target.closest("button[data-edit]");
   if (ed) { const x = ROWS.find(r => r.id === +ed.dataset.edit); if (x) openDlg(x); return; }
   const b = e.target.closest("button[data-end]");

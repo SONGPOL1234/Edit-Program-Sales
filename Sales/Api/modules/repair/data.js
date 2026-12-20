@@ -342,6 +342,29 @@ async function report(req) {
   };
 }
 
+/* ประกันงานซ่อม : ใบที่ส่งคืนแล้ว ประกันใกล้หมด (เหลือ <= 30 วัน) หรือเพิ่งหมด (ไม่เกิน 12 เดือนที่แล้ว)
+   ระยะประกันนับจากวันส่งคืนเครื่อง + Qt_RepairSetting.WarrantyDays (v_Qt_RepairWarranty) */
+async function warranty(req) {
+  const q = await (await request(req)).query(`
+    SET NOCOUNT ON;
+    SELECT j.QNNo, j.CustomerID, j.CustomerName, j.ControlBy, j.ReferSaleName, j.QuoPrice,
+           j.Model, j.SerialNo, j.CalID, Back = CONVERT(CHAR(10), j.BackDate, 23),
+           j.WarrantyMode, j.WarrantyReason, j.WarrantyDays,
+           WEnd = CONVERT(CHAR(10), j.WarrantyEnd, 23), j.DaysLeft, j.WarrantyState
+    FROM dbo.v_Qt_RepairWarranty j
+    WHERE ${SCOPE} AND j.WarrantyState IN ('EXPIRING','EXPIRED')
+      AND j.WarrantyEnd >= DATEADD(MONTH, -12, CAST(GETDATE() AS DATE))
+    ORDER BY CASE WHEN j.WarrantyState = 'EXPIRING' THEN 0 ELSE 1 END,
+             CASE WHEN j.WarrantyState = 'EXPIRING' THEN j.WarrantyEnd END ASC,
+             CASE WHEN j.WarrantyState = 'EXPIRED' THEN j.WarrantyEnd END DESC;`);
+  return q.recordset.map(r => ({
+    no: t(r.QNNo), cid: t(r.CustomerID), cust: t(r.CustomerName), sale: t(r.ControlBy), refer: t(r.ReferSaleName),
+    amount: n(r.QuoPrice), model: t(r.Model), serial: t(r.SerialNo), calid: t(r.CalID),
+    back: d(r.Back), warranty: t(r.WarrantyMode), warrantyReason: t(r.WarrantyReason),
+    warrantyDays: n(r.WarrantyDays), end: d(r.WEnd), daysLeft: r.DaysLeft == null ? null : n(r.DaysLeft), state: t(r.WarrantyState),
+  }));
+}
+
 async function saveHours(req) {
   const b = req.body || {};
   const no = str(b.no, 30) || bad('กรุณาระบุเลข QN');
@@ -481,5 +504,5 @@ function photoPath(name) {
 
 module.exports = {
   STAGES, snapshot, one, setting, saveSetting, cancelSend, assertJob, setStage, mapRow, stageLogs, sends, saveSend, setSend, costs, savePart, deletePart, report,
-  saveHours, assess, storageFee, techs, products, instrument, openCalQuote, savePhoto, photoPath,
+  saveHours, assess, storageFee, techs, products, instrument, openCalQuote, savePhoto, photoPath, warranty,
 };

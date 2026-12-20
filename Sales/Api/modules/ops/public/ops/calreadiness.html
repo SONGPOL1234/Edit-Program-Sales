@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ความพร้อมย้ายข้อมูลจาก CalLAB</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+<style>
+main{max-width:1200px}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.verdict b{font-size:var(--fs-md)}
+.kpis.tight{margin-bottom:0}
+.grp{margin:20px 0 6px;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.grp h2{margin:0;font-size:var(--fs-lg);color:var(--brand)}
+.grp span{font-size:var(--fs-sm);color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ความพร้อมย้ายข้อมูลจาก CalLAB</h1>
+  <span class="nav"><a href="../ops/">สรุปผู้บริหาร</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+  <button type="button" class="btn ondark noprint" id="bPrint">พิมพ์ / PDF</button>
+</header>
+<main>
+  <div class="panel verdict" id="verdict"><b>กำลังตรวจ…</b></div>
+  <div class="kpis tight" id="sum"></div>
+
+  <div class="grp"><h2>คุณภาพข้อมูลหลัง sync</h2><span>ข้อมูลจากโปรแกรมเดิมที่ยัง mapping / field ไม่ครบ (ต้องเป็น 0 ก่อนปิด gap)</span></div>
+  <div id="quality"></div>
+
+  <div class="grp"><h2>เอกสารบัญชี</h2><span>ความพร้อมย้ายแต่ละชนิดออกจากโปรแกรมเดิม (ดูหน้า ผู้ออกเอกสารบัญชี สำหรับสลับผู้ออก)</span></div>
+  <div id="docs"></div>
+
+  <p class="note">ความพร้อมย้ายข้อมูล = ไม่มี mapping/field ว่าง (บน) + ไม่มีเอกสารบัญชีที่โปรแกรมเดิมออกเลขชนกับระบบนี้ (ล่าง) · เลขจะชี้ «พร้อมย้าย» เมื่อไม่มี gap ทั้งสองส่วน · การออกเอกสารในระบบนี้ตั้งได้ที่หน้า การเงิน > ผู้ออกเอกสาร</p>
+  <p class="err" id="err"></p>
+</main>
+<script src="calreadiness.js"></script>
+</body>
+</html>

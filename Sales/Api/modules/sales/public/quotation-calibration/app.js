@@ -396,6 +396,9 @@ function sendWhy(q){
   if (need.high && q.approval !== "APPROVED") return "ยอดตั้งแต่ 500,000 ยังไม่อนุมัติ";
   if (need.below && q.approval !== "APPROVED") return "กำไรต่ำกว่า 30% ยังไม่อนุมัติ";
   if (cal && q.revStale) return "ทบทวนสัญญาหลัง Revision ก่อนส่งฉบับนี้";
+  const low = q.lines.map((l, i) => cheap(l) ? i + 1 : 0).filter(Boolean);
+  if (low.length) return "บรรทัด " + low.join(", ") + " ราคาต่ำกว่าครั้งก่อนเกิน 10%";
+  if (q.lines.some(l => l.type === "SUB") && !(+q.cost.sub > 0)) return "มีบรรทัดจ้างช่วง ต้องใส่ต้นทุนจ้างภายนอกก่อนส่ง";
   return "";
 }
 const reviewHref = () => `../quotation/review.html?no=${encodeURIComponent(Q.no)}`;
@@ -420,6 +423,7 @@ function checks(q){
   else warn((q.approval === "STALE" ? "ยอดเปลี่ยนหลังอนุมัติ ต้องขอใหม่" : need.high ? "ยอดตั้งแต่ 500,000 ต้องขออนุมัติ" : "กำไรต่ำกว่า 30% ต้องขออนุมัติ") + (saved ? ` <a href="${apprHref()}">ขออนุมัติ →</a>` : ""));
   if (q.openDisc) warn(`ไม่ตรงกับสัญญา ${q.openDisc} เรื่อง <a href="${reviewHref()}#disc">ดู →</a>`);
   q.lines.forEach((l,i)=>{ if (cheap(l)) bad(`บรรทัด ${i+1} ราคาต่ำกว่าครั้งก่อน ${Math.round((1-l.up/l.last)*100)}%`); });
+  if (q.lines.some(l => l.type === "SUB") && !(+q.cost.sub > 0)) bad("มีบรรทัดจ้างช่วง ต้องใส่ต้นทุนจ้างภายนอกในส่วนต้นทุน");
   return out;
 }
 
@@ -1231,16 +1235,17 @@ function bindItems(){
     let r; try { r = await api("catalog?"+new URLSearchParams({q:qv})); } catch(e) { kl.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     if (my !== seq || !$("kList")) return;
     CATX = r;
-    kl.innerHTML = r.length ? `<table><thead><tr><th>ชื่อเครื่อง</th><th>ยี่ห้อ</th><th>รุ่น</th><th class="r">ราคาล่าสุด</th><th class="r">ใช้มาแล้ว</th><th></th></tr></thead><tbody>${r.map((c,i)=>`<tr><td>${esc(c.desc)}</td><td>${esc(c.manuf)}</td><td>${esc(c.model)}</td><td class="r">${fmtM(c.price)}</td><td class="r">${fmtN(c.n)}</td><td><button class="btn sm ghost" data-phc="${i}">ประวัติราคา</button> <button class="btn sm primary" data-ins="${i}">เพิ่ม</button></td></tr>`).join("")}</tbody></table>`
+    kl.innerHTML = r.length ? `<table><thead><tr><th>ชื่อเครื่อง</th><th>ยี่ห้อ</th><th>รุ่น</th><th class="r">ราคากลาง</th><th class="r">ราคาล่าสุด</th><th class="r">ใช้มาแล้ว</th><th></th></tr></thead><tbody>${r.map((c,i)=>`<tr><td>${esc(c.desc)}</td><td>${esc(c.manuf)}</td><td>${esc(c.model)}</td><td class="r">${+c.std ? fmtM(c.std) : "—"}</td><td class="r">${fmtM(c.price)}</td><td class="r">${fmtN(c.n)}</td><td><button class="btn sm ghost" data-phc="${i}">ประวัติราคา</button> <button class="btn sm primary" data-ins="${i}">เพิ่ม</button></td></tr>`).join("")}</tbody></table>`
       : `<div class="empty">ไม่พบ "${esc(qv)}" ในรายการเดิม · กด "+ บรรทัดว่าง" แล้วพิมพ์เอง</div>`; };
   $("kQ").addEventListener("input", ()=>{ clearTimeout(tmr); tmr=setTimeout(drawCat,250); });
   kl.addEventListener("click", e=>{ const b=e.target.closest("[data-ins]"); if(!b) return; const c=CATX[+b.dataset.ins];
     readForm();
+    const ask = +c.std > 0 ? c.std : c.price;
     if (kindFlags().pairLines) {
-      editRow = addPairItem({desc:c.desc, manuf:c.manuf, model:c.model, up:c.price, last:c.price});
+      editRow = addPairItem({desc:c.desc, manuf:c.manuf, model:c.model, up:ask, last:c.price});
       toast("เพิ่ม "+c.desc+(quoteKind(Q.fee)==="saleCal"?" (สินค้า + สอบเทียบ)":" (ซ่อม + สอบเทียบ)"));
     }
-    else { Q.lines.push(newItem({desc:c.desc,manuf:c.manuf,model:c.model,up:c.price,last:c.price})); toast("เพิ่ม "+c.desc); editRow = Q.lines.length-1; }
+    else { Q.lines.push(newItem({desc:c.desc,manuf:c.manuf,model:c.model,up:ask,last:c.price})); toast("เพิ่ม "+c.desc); editRow = Q.lines.length-1; }
     render(); $("kQ") && $("kQ").focus(); });
 }
 /* วาดใหม่โดยไม่เสียตำแหน่งเลื่อนจอ (ติ๊กเลือกบรรทัด) */

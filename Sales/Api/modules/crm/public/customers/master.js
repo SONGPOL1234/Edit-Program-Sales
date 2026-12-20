@@ -160,8 +160,11 @@ function closeDlg() {
   cur = null; drawList();
 }
 
-const field = k => document.querySelector(`#form [data-k="${k}"]`);
-const FIELDS = [...document.querySelectorAll("#form [data-k]")].map(el => el.dataset.k);
+const field = k => document.querySelector(`#dlg [data-k="${k}"]`);
+const FIELDS = [...document.querySelectorAll("#dlg [data-k]")].map(el => el.dataset.k);
+function placeDeptPhone(edit) {
+  (edit ? $("deptPhoneHost") : $("newUnit")).append($("phoneCell"), $("extCell"));
+}
 function setVal(k, v) {
   const el = field(k);
   if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v;
@@ -182,11 +185,13 @@ function blank(pre) {
   setVal("type", "USER"); setVal("legal", "C"); setVal("creditTerm", "CASH"); setVal("active", true);
   if (L.mySaleId) setVal("saleId", L.mySaleId);
   ["n_name", "n_position", "n_phone", "n_email"].forEach(id => { $(id).value = ""; });
+  $("n_unit").value = "หลัก";
+  placeDeptPhone(false);
   if (pre) { if (pre.name) setVal("name", pre.name); if (pre.contact) $("n_name").value = pre.contact; if (pre.tel) $("n_phone").value = pre.tel; }
   $("eOpp").style.display = opp ? "" : "none";
   $("eOpp").textContent = opp ? `แปลงผู้สนใจจากไปป์ไลน์ (ดีล #${opp}) : บันทึกแล้วดีลจะผูกกับรหัสลูกค้าใหม่` : "";
   $("firstContact").style.display = ""; $("activeBox").style.display = "none";
-  ["secContact", "secAddr", "secMerge", "secHist", "secSucc", "eLock", "eSucc", "eMerged", "dup", "reasonBox"].forEach(id => { $(id).style.display = "none"; });
+  ["secUnit", "secContact", "secAddr", "secMerge", "secHist", "secSucc", "eLock", "eSucc", "eMerged", "dup", "reasonBox"].forEach(id => { $(id).style.display = "none"; });
   $("eAudit").textContent = "";
   lockFields([]);
   msg("eMsg", "");
@@ -223,9 +228,12 @@ async function open(cid) {
   $("eAudit").textContent = [cur.createdBy && `สร้างโดย ${cur.createdBy}`, cur.updatedBy && `แก้ล่าสุดโดย ${cur.updatedBy} ${window.fmtDate(cur.updated)}`,
     g.merges.length && "ประวัติรวม : " + g.merges.map(m => `${m.from} → ${m.into} (${m.by} ${window.fmtDate(m.at)})`).join(", "),
     g.deals.length && "ดีล : " + g.deals.map(d => `#${d.id} ${d.title}`).join(", ")].filter(Boolean).join(" · ");
+  drawUnits(g.units || []);
   drawContacts(g.contacts);
   drawAddr(g.addresses);
-  $("secContact").style.display = $("secAddr").style.display = "";
+  $("secUnit").style.display = $("secContact").style.display = $("secAddr").style.display = "";
+  placeDeptPhone(true);
+  $("uForm").style.display = "none";
   $("secMerge").style.display = L.canMerge && cur.source === "NEW" && !cur.mergedInto ? "" : "none";
   $("cForm").style.display = "none";
   msg("eMsg", "");
@@ -247,13 +255,13 @@ function checkDup() {
   if (cur) return;
   clearTimeout(dupTimer);
   dupTimer = setTimeout(async () => {
-    const name = getVal("name"), tax = getVal("tax").replace(/[-\s]/g, ""), email = getVal("email");
-    if (name.length < 3 && !tax && !email) { showDup([]); return; }
-    const r = await api(`dup?name=${encodeURIComponent(name)}&tax=${encodeURIComponent(tax)}&email=${encodeURIComponent(email)}`).catch(() => ({ rows: [] }));
+    const name = getVal("name"), tax = getVal("tax").replace(/[-\s]/g, "");
+    if (name.length < 3 && !tax) { showDup([]); return; }
+    const r = await api(`dup?name=${encodeURIComponent(name)}&tax=${encodeURIComponent(tax)}`).catch(() => ({ rows: [] }));
     showDup(r.rows, false);
   }, 400);
 }
-["name", "tax", "email"].forEach(k => field(k).addEventListener("input", checkDup));
+["name", "tax"].forEach(k => field(k).addEventListener("input", checkDup));
 
 async function save(confirmDup) {
   msg("eMsg", "");
@@ -262,6 +270,7 @@ async function save(confirmDup) {
   if (b.saleId === "") b.saleId = null;
   if (cur) { b.cid = cur.cid; b.reason = $("f_reason").value.trim(); }
   else {
+    b.unit = $("n_unit").value.trim();
     if ($("n_name").value.trim()) b.contact = { name: $("n_name").value.trim(), position: $("n_position").value.trim(), phone: $("n_phone").value.trim(), email: $("n_email").value.trim() };
     if (opp) b.fromOpp = opp;
     if (confirmDup) b.confirmDup = true;
@@ -317,25 +326,61 @@ $("bSucceed").onclick = async () => {
   } catch (e) { msg("sMsg", e.message); }
 };
 
+/* ---------- แผนก ---------- */
+let UNITS = [], uSel = null;
+function drawUnits(list) {
+  UNITS = list;
+  $("units").innerHTML = list.map(u => `<tr style="${u.active ? "" : "opacity:.55"}"><td>${esc(u.code)}</td><td><b>${esc(u.name)}</b>
+      ${u.isDefault ? ` <span class="badge t-info">เริ่มต้น</span>` : ""}${u.active ? "" : ` <span class="badge t-neutral">ไม่ใช้</span>`}</td>
+    <td>${esc(u.phone)}</td><td>${esc(u.email)}</td>
+    <td><button class="btn sm" data-uid="${u.id}" ${cur && cur.mergedInto ? "disabled" : ""}>แก้</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="note">ยังไม่มีแผนก</td></tr>`;
+}
+function editUnit(u) {
+  uSel = u;
+  $("uForm").style.display = "";
+  $("u_code").value = u ? u.code : "";
+  $("u_name").value = u ? u.name : "";
+  $("u_phone").value = u ? u.phone : "";
+  $("u_email").value = u ? u.email : "";
+  $("u_remark").value = u ? u.remark : "";
+  $("u_isDefault").checked = u ? u.isDefault : !UNITS.some(x => x.isDefault && x.active);
+  $("u_active").checked = u ? u.active : true;
+  msg("uMsg", "");
+  $("u_name").focus();
+}
+$("bAddUnit").onclick = () => editUnit(null);
+$("uCancel").onclick = () => { $("uForm").style.display = "none"; };
+$("units").onclick = e => { const b = e.target.closest("button[data-uid]"); if (b) editUnit(UNITS.find(u => u.id === +b.dataset.uid)); };
+$("uSave").onclick = async () => {
+  const b = { cid: cur.cid, id: uSel ? uSel.id : null, code: $("u_code").value.trim(), name: $("u_name").value.trim(),
+    phone: $("u_phone").value.trim(), email: $("u_email").value.trim(), remark: $("u_remark").value.trim(),
+    isDefault: $("u_isDefault").checked, active: $("u_active").checked };
+  try { await api("unit", b); await open(cur.cid); msg("eMsg", "บันทึกแผนกแล้ว", true); }
+  catch (e) { msg("uMsg", e.message); }
+};
+
 /* ---------- ผู้ติดต่อ ---------- */
 let CONTACTS = [], cSel = null;
 function drawContacts(list) {
   CONTACTS = list;
   $("contacts").innerHTML = list.map(c => `<tr style="${c.active ? "" : "opacity:.55"}"><td><b>${esc(c.name)}</b>
       ${c.isDefault ? ` <span class="badge t-info">หลัก</span>` : ""}${c.isRecall ? ` <span class="badge t-violet">Recall</span>` : ""}${c.legacy ? ` <span class="badge t-neutral">CalLAB</span>` : ""}${c.active ? "" : ` <span class="badge t-neutral">ไม่ใช้</span>`}</td>
-    <td>${esc(c.position)}</td><td>${esc([c.phone, c.mobile].filter(Boolean).join(" / "))}</td><td>${esc(c.email)}</td>
+    <td>${esc(c.unit || "ระดับบริษัท")}</td><td>${esc(c.position)}</td><td>${esc([c.phone, c.mobile].filter(Boolean).join(" / "))}</td><td>${esc(c.email)}</td>
     <td><button class="btn sm" data-id="${c.id}" ${cur && cur.mergedInto ? "disabled" : ""}>แก้</button></td></tr>`).join("")
-    || `<tr><td colspan="5" class="note">ยังไม่มีผู้ติดต่อ</td></tr>`;
+    || `<tr><td colspan="6" class="note">ยังไม่มีผู้ติดต่อ</td></tr>`;
 }
 function editContact(c) {
   cSel = c;
   $("cForm").style.display = "";
   ["name", "position", "phone", "mobile", "email"].forEach(k => { $("c_" + k).value = c ? c[k] || "" : ""; $("c_" + k).disabled = !!(c && c.legacy); });
+  $("c_unitId").innerHTML = `<option value="">ระดับบริษัท</option>` + UNITS.filter(u => u.active || (c && c.unitId === u.id)).map(u => `<option value="${u.id}">${esc(u.code)} · ${esc(u.name)}</option>`).join("");
+  $("c_unitId").value = c && c.unitId ? String(c.unitId) : "";
   $("c_isDefault").checked = c ? c.isDefault : !CONTACTS.some(x => x.isDefault && x.active);
   $("c_isDefault").disabled = !!(c && c.legacy);
   $("c_isRecall").checked = c ? c.isRecall : false;
   $("c_active").checked = c ? c.active : true;
-  $("cLock").textContent = c && c.legacy ? "ผู้ติดต่อจาก CalLAB : แก้ได้เฉพาะรับ Recall และใช้งาน" : "";
+  $("cLock").textContent = c && c.legacy ? "ผู้ติดต่อจาก CalLAB : แก้ได้เฉพาะแผนก รับ Recall และใช้งาน" : "";
   msg("cMsg", "");
   $(c && c.legacy ? "c_isRecall" : "c_name").focus();
 }
@@ -345,6 +390,7 @@ $("contacts").onclick = e => { const b = e.target.closest("button[data-id]"); if
 $("cSave").onclick = async () => {
   const b = { cid: cur.cid, id: cSel ? cSel.id : null, isDefault: $("c_isDefault").checked, isRecall: $("c_isRecall").checked, active: $("c_active").checked };
   ["name", "position", "phone", "mobile", "email"].forEach(k => { b[k] = $("c_" + k).value.trim(); });
+  b.unitId = $("c_unitId").value ? +$("c_unitId").value : null;
   try { await api("contact", b); await open(cur.cid); msg("eMsg", "บันทึกผู้ติดต่อแล้ว", true); }
   catch (e) { msg("cMsg", e.message); }
 };

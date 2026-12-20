@@ -47,6 +47,7 @@ async function cleanup(p) {
     DELETE dbo.Cus_DataReview WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_AgentLink WHERE AgentID IN (SELECT PartyID FROM @p) OR EndUserID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Contact WHERE PartyID IN (SELECT PartyID FROM @p);
+    DELETE dbo.Cus_Unit WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_Address WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_PartyHist WHERE PartyID IN (SELECT PartyID FROM @p);
     DELETE dbo.Cus_StatusHist WHERE PartyID IN (SELECT PartyID FROM @p);

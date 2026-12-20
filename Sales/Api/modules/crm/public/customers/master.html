@@ -14,6 +14,8 @@
 .addr textarea{min-height:46px}
 .addr .t{font-size:var(--fs-sm);color:var(--text-2);padding-top:6px}
 #cForm{background:var(--panel-alt);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin-top:8px}
+#deptPhoneHost{margin-bottom:10px}
+#deptPhoneHost:empty{display:none}
 #dup ul{margin:4px 0 0;padding-left:18px}
 @media(max-width:1000px){.addr{grid-template-columns:1fr 1fr}}
 </style>
@@ -68,9 +70,6 @@
           <div><label>รูปแบบ</label><select id="f_legal" data-k="legal"><option value="C">นิติบุคคล</option><option value="P">บุคคลธรรมดา</option></select></div>
           <div><label>เลขผู้เสียภาษี / บัตรประชาชน</label><input id="f_tax" data-k="tax" inputmode="numeric" maxlength="17" placeholder="13 หลัก"></div>
           <div><label>สาขา (00000 = สนญ.)</label><input id="f_branch" data-k="branch" inputmode="numeric" maxlength="5"></div>
-          <div><label>โทร</label><input id="f_phone" data-k="phone"></div>
-          <div><label>แฟกซ์</label><input id="f_fax" data-k="fax"></div>
-          <div class="w2"><label>อีเมล (บริษัท)</label><input type="email" id="f_email" data-k="email"></div>
           <div class="w2"><label>เว็บไซต์</label><input id="f_website" data-k="website"></div>
           <div class="w2"><label>แผนที่ (ลิงก์)</label><input id="f_map" data-k="map"></div>
           <div class="w2"><label>Sale ผู้ดูแล</label><select id="f_saleId" data-k="saleId"><option value="">-</option></select></div>
@@ -81,17 +80,40 @@
           <div class="w4"><label>หมายเหตุ</label><input id="f_note" data-k="note"></div>
           <div class="w4" id="reasonBox"><label>เหตุผลที่แก้ชื่อ / เลขผู้เสียภาษี / ที่อยู่ (เก็บในประวัติ)</label><input id="f_reason" maxlength="300" placeholder="เช่น จดทะเบียนเปลี่ยนชื่อบริษัท ย้ายสำนักงาน"></div>
           <div class="w4" id="firstContact"><label>ผู้ติดต่อคนแรก (ไม่บังคับ)</label>
-            <div class="grid"><input id="n_name" placeholder="ชื่อ"><input id="n_position" placeholder="ตำแหน่ง"><input id="n_phone" placeholder="โทร"><input id="n_email" type="email" placeholder="อีเมล"></div></div>
+            <div class="grid"><input id="n_name" placeholder="ชื่อ"><input id="n_position" placeholder="ตำแหน่ง"><input id="n_phone" placeholder="โทร"><input id="n_email" type="email" placeholder="อีเมล"></div>
+            <div class="grid" id="newUnit" style="margin-top:8px">
+              <div><label>แผนก</label><input id="n_unit" maxlength="150" placeholder="เช่น หลัก, QA, ผลิต"></div>
+              <div id="phoneCell"><label>เบอร์โทรบริษัท</label><input id="f_phone" data-k="phone"></div>
+              <div id="extCell"><label>เบอร์ต่อ</label><input id="f_phoneExt" data-k="phoneExt" maxlength="20" placeholder="เช่น 123"></div>
+            </div></div>
           <div class="w4" id="activeBox"><label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:var(--fs-sm)"><input type="checkbox" id="f_active" data-k="active" checked> ใช้งานอยู่</label></div>
           <div class="w4" id="dup" style="display:none"></div>
         </div>
 
+        <div class="sec" id="secUnit" style="display:none">
+          <h3>แผนก / หน่วยงาน <span class="sp"></span><button class="btn sm" id="bAddUnit">+ เพิ่มแผนก</button></h3>
+          <div class="form" id="deptPhoneHost"></div>
+          <table class="sub"><thead><tr><th>รหัส</th><th>ชื่อแผนก</th><th>โทร</th><th>อีเมล</th><th></th></tr></thead><tbody id="units"></tbody></table>
+          <div id="uForm" style="display:none">
+            <div class="form">
+              <div><label>รหัสแผนก</label><input id="u_code" maxlength="10" placeholder="ว่าง = ลำดับถัดไป"></div>
+              <div class="w2"><label>ชื่อแผนก *</label><input id="u_name" maxlength="150"></div>
+              <div><label>โทร</label><input id="u_phone" maxlength="100"></div>
+              <div class="w2"><label>อีเมล</label><input id="u_email" type="email" maxlength="200"></div>
+              <div class="w2"><label>หมายเหตุ</label><input id="u_remark" maxlength="300"></div>
+              <div class="w4 chk"><label><input type="checkbox" id="u_isDefault"> แผนกเริ่มต้น</label><label><input type="checkbox" id="u_active" checked> ใช้งาน</label></div>
+              <div class="acts"><span class="err" id="uMsg"></span><button class="btn" id="uCancel">ปิด</button><button class="btn primary" id="uSave">บันทึกแผนก</button></div>
+            </div>
+          </div>
+        </div>
+
         <div class="sec" id="secContact" style="display:none">
           <h3>ผู้ติดต่อ <span class="sp"></span><button class="btn sm" id="bAddContact">+ เพิ่มผู้ติดต่อ</button></h3>
-          <table class="sub"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>โทร / มือถือ</th><th>อีเมล</th><th></th></tr></thead><tbody id="contacts"></tbody></table>
+          <table class="sub"><thead><tr><th>ชื่อ</th><th>แผนก</th><th>ตำแหน่ง</th><th>โทร / มือถือ</th><th>อีเมล</th><th></th></tr></thead><tbody id="contacts"></tbody></table>
           <div id="cForm" style="display:none">
             <div class="form">
               <div class="w2"><label>ชื่อ *</label><input id="c_name"></div><div class="w2"><label>ตำแหน่ง</label><input id="c_position"></div>
+              <div class="w2"><label>แผนก</label><select id="c_unitId"><option value="">ระดับบริษัท</option></select></div>
               <div><label>โทร</label><input id="c_phone"></div><div><label>มือถือ</label><input id="c_mobile"></div><div class="w2"><label>อีเมล</label><input type="email" id="c_email"></div>
               <div class="w4 chk"><label><input type="checkbox" id="c_isDefault"> ผู้ติดต่อหลัก</label><label><input type="checkbox" id="c_isRecall"> รับอีเมลแจ้ง Recall</label><label><input type="checkbox" id="c_active" checked> ใช้งาน</label>
                 <span class="lock" id="cLock"></span></div>
@@ -128,7 +150,7 @@
 
         <div class="sec" id="secMerge" style="display:none">
           <h3>รวมลูกค้า</h3>
-          <p class="note" style="margin-top:0">ใช้เมื่อสร้างลูกค้ารายนี้ซ้ำ หรือ CalLAB สร้างรายเดียวกันแล้ว : ย้ายใบเสนอราคา ดีล ผู้ติดต่อ สัญญา ฯลฯ ไปที่รหัสปลายทาง แล้วปิดรหัสนี้ (ย้อนกลับไม่ได้)</p>
+          <p class="note" style="margin-top:0">ใช้เมื่อสร้างลูกค้ารายนี้ซ้ำ หรือ CalLAB สร้างรายเดียวกันแล้ว : ย้ายใบเสนอราคา ดีล ผู้ติดต่อ แผนก สัญญา ฯลฯ ไปที่รหัสปลายทาง แล้วปิดรหัสนี้ (ย้อนกลับไม่ได้)</p>
           <div class="toolbar"><input id="mInto" list="custList" placeholder="รหัสปลายทาง เช่น C00260" style="width:240px"><datalist id="custList"></datalist>
             <button class="btn danger" id="bMerge">รวมเข้ารหัสนี้</button><span class="err" id="mMsg"></span></div>
         </div>
