@@ -194,7 +194,9 @@ function dialog() {
   dlg.stack = [];
   el.querySelector("[data-print]").addEventListener("click", () => {
     const cur = dlg.current;
-    if (cur && cur[0] === "iv") window.open("invoice-print.html?no=" + encodeURIComponent(cur[1]), "_blank", "noopener");
+    if (!cur) return;
+    if (cur[0] === "iv") window.open("invoice-print.html?no=" + encodeURIComponent(cur[1]), "_blank", "noopener");
+    else if (["rv", "bl", "ct", "ap", "pm"].includes(cur[0])) window.open("doc-print.html?kind=" + encodeURIComponent(cur[0]) + "&no=" + encodeURIComponent(cur[1]), "_blank", "noopener");
     else window.print();
   });
   el.querySelector("[data-back]").addEventListener("click", () => { dlg.stack.pop(); const p = dlg.stack.pop(); if (p) show(p[0], p[1]); });
@@ -209,7 +211,7 @@ async function show(kind, no, extra) {
   if (!el.classList.contains("show")) d.stack = [];
   d.stack.push([kind, no]);
   d.current = [kind, no];
-  q("[data-print]").textContent = kind === "iv" ? "พิมพ์ A4" : "พิมพ์";
+  q("[data-print]").textContent = ["iv", "rv", "bl", "ct", "ap", "pm"].includes(kind) ? "พิมพ์ A4" : "พิมพ์";
   q("[data-back]").style.display = d.stack.length < 2 ? "none" : "";
   q("[data-t]").textContent = NAME[kind] + " " + no;
   q("[data-badge]").innerHTML = "";
@@ -235,6 +237,10 @@ async function show(kind, no, extra) {
     q("[data-body]").innerHTML = html;
     if (extra) extra(h, q("[data-acts]"));
     else if (DocView.extra[kind]) DocView.extra[kind](h, q("[data-acts]"));
+    if (kind === "iv" || kind === "rv") q("[data-acts]").insertAdjacentHTML("beforeend",
+      ` <a class="btn" target="_blank" rel="noopener" href="/api/account/etax/${kind}/${encodeURIComponent(no)}/xml">e-Tax XML</a>`);
+    if (["bl", "ct", "ap", "pm"].includes(kind)) q("[data-acts]").insertAdjacentHTML("beforeend",
+      ` <a class="btn" download href="/api/account/doc/${kind}/${encodeURIComponent(no)}/pdf">บันทึก PDF</a>`);
   } catch (e) { q("[data-body]").innerHTML = ""; d.err("โหลดไม่ได้: " + e.message); }
 }
 

@@ -17,13 +17,15 @@
 </header>
 <main>
   <div class="utabs" id="tabs">
-    <button data-t="receipt">รับชำระ / ใบกำกับ</button><button data-t="credit">เครดิตลูกค้า</button><button data-t="aging">อายุหนี้</button>
-    <button data-t="forecast">พยากรณ์รับเงิน</button><button data-t="cash">เงินเข้าออกรายเดือน</button>
+    <button data-t="receipt">รับชำระ / ใบกำกับ</button><button data-t="credit">เครดิตลูกค้า</button><button data-t="hold">วงเงินระงับ</button><button data-t="aging">อายุหนี้</button>
+    <button data-t="forecast">พยากรณ์รับเงิน</button><button data-t="cashflow">เงินสดล่วงหน้า</button><button data-t="cash">เงินเข้าออกรายเดือน</button>
   </div>
   <section id="receipt"><div id="rvList"></div></section>
   <section id="credit" hidden><div id="crList"></div></section>
+  <section id="hold" hidden><div id="chList"></div><p class="note">รายชื่อลูกค้าที่ระบบระงับวงเงินเครดิตอัตโนมัติ (หนี้คงค้างเกินวงเงิน หรือมียอดเกินกำหนด) ประเมินใหม่ทุกคืน 02:30 · กด “ประเมินใหม่ทันที” เพื่อทบทวนดูผลก่อนบันทึก</p></section>
   <section id="aging" hidden><div id="agList"></div><p class="note">นับจากใบที่ซิงก์แล้วยังไม่มีเลข RV รวมบรรทัดขายสินค้า วันครบกำหนด = Due Date ในใบแจ้งหนี้ของโปรแกรมเดิม ถ้าไม่มีใช้วันที่ใบ + เครดิตเทอมของลูกค้า (ไม่มีเทอมใช้เกณฑ์ในตั้งค่า) ยอดคือยอดก่อน VAT ในใบ หักใบลดหนี้ นิยามเดียวกับหน้าลูกค้า 360 และงานของฉัน · คลิกแถวเพื่อบันทึกการทวงและดูประวัติ</p></section>
   <section id="forecast" hidden><div id="fcList"></div><p class="note">คาดจากใบที่ยังไม่มีเลข RV ใช้วันนัดจ่ายล่าสุดที่บันทึกตอนทวง ถ้าไม่มีใช้วันครบกำหนด (Due Date ในใบ หรือวันที่ใบ + เทอมของลูกค้า) รวมบรรทัดขายสินค้าที่ยังไม่มีการรับชำระ</p></section>
+  <section id="cashflow" hidden><div id="cfList"></div><p class="note">ยอดเปิดบัญชีจากรายการเดินบัญชีทั้งหมด (แก้ที่หน้ากระทบยอดธนาคารได้) บวกรับที่คาดจากวันครบกำหนดลูกหนี้ ลบจ่ายที่คาดจากครบกำหนดเจ้าหนี้ที่ยังไม่จ่าย · ยังไม่รวมค่าใช้จ่ายประจำที่ยังไม่ลงใบ เช่น เงินเดือน</p></section>
   <section id="cash" hidden><div id="cashList"></div><p class="note">เงินเข้าคือเลข RV ที่ซิงก์แล้ว เงินออกคือสมุดรายจ่าย จ่ายผู้ขาย และใบสำคัญจ่าย / ค่าใช้จ่ายในโปรแกรมเดิม (PM, EI, EE) ยังไม่ใช่รายการเดินบัญชี</p></section>
   <p class="note">ใบที่ต้องทวงพิมพ์จดหมายได้จากปุ่มในแถว ระบบบันทึกการทวงให้อัตโนมัติ การเพิ่มวงเงินต้องให้ผู้จัดการอนุมัติ ลดหรือล้างวงเงินทำได้จากหน้านี้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:520px">

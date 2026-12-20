@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ประมาณการการเงิน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ประมาณการการเงิน</h1>
+  <span class="nav"><a href="./">งานบัญชีวันนี้</a> · <a href="menu.html">เมนูบัญชี</a></span>
+  <span class="asof" id="asof"></span>
+</header>
+<main>
+  <p class="note">พยากรณ์เดือนถัดไป = เฉลี่ยของเส้นแนวโน้ม (linear regression) 11 เดือนที่จบแล้ว กับค่าเฉลี่ย 3 เดือนล่าสุด · ค่าประมาณเบา ๆ ใช้วางแผน ไม่ใช่ตัวเลขปิดงบ</p>
+  <div class="kpis" id="kpis"></div>
+  <div class="cards" style="grid-template-columns:1fr 1fr;gap:14px" id="charts">
+    <section class="card"><h3>รายได้ (ออกใบแจ้งหนี้)</h3><div id="chart-rev"></div></section>
+    <section class="card"><h3>รับเงินจริง</h3><div id="chart-col"></div></section>
+  </div>
+  <div id="list"></div>
+</main>
+<script src="insights.js"></script>
+</body>
+</html>

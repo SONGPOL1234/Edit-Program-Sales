@@ -18,8 +18,8 @@ ListView($("rvList"), {
   selects: [{ k: "month", label: "เดือน", all: "ทุกเดือน" }],
   dates: { k: "date", label: "วันที่รับ" },
   kpis: [
-    { l: "รับชำระแล้ว", tone: "success", v: sum, money: true, s: rs => rs.length + " ใบ RV" },
-    { l: "เดือนนี้", tone: "brand", f: x => x.month === thisMonth, v: sum, money: true, s: rs => rs.length + " ใบ RV" },
+    { l: "รับชำระแล้ว", tone: "success", v: rs => sum(rs), money: true, s: rs => rs.length + " ใบ RV" },
+    { l: "เดือนนี้", tone: "brand", f: x => x.month === thisMonth, v: rs => sum(rs), money: true, s: rs => rs.length + " ใบ RV" },
   ],
   cols: [{ k: "rv", t: "เลข RV / ใบเสร็จ", type: "key" }, { k: "biz", t: "ธุรกิจ", type: "badge", tones: { CAL: ["สอบเทียบ / ซ่อม", "info"], TRN: ["อบรม", "amber"] } }, { k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "cust", wrap: true },
     { k: "invoices", t: "ใบแจ้งหนี้", type: "num" }, { k: "amount", t: "ยอด", type: "money" }],
@@ -98,7 +98,7 @@ $("agList").addEventListener("click", async e => {
 const BK = { OVER: ["เกินกำหนดแล้ว", "danger"], D30: ["ภายใน 30 วัน", "warning"], D60: ["31–60 วัน", "info"], LATER: ["หลังจากนั้น", "brand"] };
 const fc = Object.keys(BK).map(k => Object.assign({ bucket: k, n: 0, amount: 0 }, (D.forecast || []).find(x => x.bucket === k) || {}));
 ListView($("fcList"), {
-  kpis: Object.entries(BK).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.bucket === k, v: sum, money: true, s: rs => sum(rs, "n") + " ใบ" })),
+  kpis: Object.entries(BK).map(([k, v]) => ({ l: v[0], tone: v[1], f: x => x.bucket === k, v: rs => sum(rs), money: true, s: rs => sum(rs, "n") + " ใบ" })),
   cols: [{ k: "bucket", t: "ช่วง", type: "badge", tones: BK }, { k: "n", t: "จำนวนใบ", type: "num" }, { k: "amount", t: "ยอดที่คาดว่าจะได้รับ", type: "money" }],
   title: "พยากรณ์รับเงิน", unit: "ช่วง", sum: "amount", csvName: "Cash_Forecast", rows: fc,
 });
@@ -116,4 +116,56 @@ ListView($("cashList"), {
     { k: "net", t: "สุทธิ", type: "money", html: x => `<b style="color:var(--${x.net < 0 ? "danger" : "success"})">${money(x.net)}</b>` }],
   title: "เงินเข้าออกรายเดือน", unit: "เดือน", sum: "net", sumText: "สุทธิ", csvName: "Cash_Monthly", sort: { k: "month", desc: true }, empty: "ยังไม่มีเลข RV หรือรายจ่าย", rows: cash,
 });
+
+/* เงินสดล่วงหน้า : ยอดเปิดบัญชี + รับคาด - จ่ายคาด แยก 30/60/90 วัน */
+const cf = await fetch("/api/account/cashflow").then(r => r.json()).catch(() => ({}));
+$("cfList").innerHTML =
+  `<div class="kpis">` +
+  `<div class="kpi"><div class="l">ยอดเปิดบัญชี</div><div class="v" style="color:var(--brand)">${money(cf.opening || 0)}</div><div class="s">เดินบัญชีทั้งหมด</div></div>` +
+  (cf.overdueIn ? `<div class="kpi"><div class="l">เลยกำหนดค้างรับ</div><div class="v" style="color:var(--danger)">${money(cf.overdueIn)}</div><div class="s">ควรเร่งทวง</div></div>` : "") +
+  (cf.overdueOut ? `<div class="kpi"><div class="l">เลยกำหนดค้างจ่าย</div><div class="v" style="color:var(--warning)">${money(cf.overdueOut)}</div><div class="s">เจ้าหนี้ที่เลยกำหนด</div></div>` : "") +
+  `</div><div id="cfRows"></div>`;
+ListView($("cfRows"), {
+  kpis: [{ l: "สุทธิ 90 วัน", tone: "brand", f: x => x.days === 90, v: () => ((cf.horizons || []).find(x => x.days === 90) || { net: 0 }).net, money: true },
+    { l: "ปิด 90 วัน", tone: "success", f: () => false, v: () => ((cf.horizons || []).find(x => x.days === 90) || { closing: 0 }).closing, money: true }],
+  cols: [{ k: "label", t: "ช่วงเวลา", type: "key" }, { k: "inflow", t: "รับคาด", type: "money" }, { k: "outflow", t: "จ่ายคาด", type: "money" },
+    { k: "net", t: "สุทธิ", type: "money", html: x => `<b style="color:var(--${x.net < 0 ? "danger" : "success"})">${money(x.net)}</b>` },
+    { k: "closing", t: "ยอดปิดสะสม", type: "money", html: x => `<b style="color:var(--${x.closing < 0 ? "danger" : "success"})">${money(x.closing)}</b>` }],
+  title: "พยากรณ์เงินสดล่วงหน้า", unit: "ช่วง", sum: "inflow", csvName: "Cash_Flow_Forecast", rows: cf.horizons || [],
+});
+
+/* วงเงินที่ถูกระงับอัตโนมัติ (Credit_Control.sql) */
+async function loadHold() {
+  const j = await fetch("/api/account/credit-hold").then(r => r.json()).catch(() => ({}));
+  $("chList").innerHTML = "";
+  if (!j.ready) { $("chList").innerHTML = `<p class="note">ยังไม่ได้ติดตั้ง Credit_Control.sql (ตาราง v_Cus_CreditHold)</p>`; return; }
+  ListView($("chList"), {
+    search: { ph: "ลูกค้า", keys: ["cid", "name"] },
+    kpis: [
+      { l: "ถูกระงับ", tone: "danger", v: rs => rs.length, s: () => "ราย" },
+      { l: "หนี้คงค้าง", tone: "warning", v: rs => sum(rs, "open"), money: true },
+      { l: "เกินกำหนด", tone: "violet", v: rs => sum(rs, "over"), money: true },
+    ],
+    cols: [{ k: "cid", t: "ลูกค้า", type: "cust", name: "name", wrap: true }, { k: "limit", t: "วงเงิน", type: "money" },
+      { k: "open", t: "คงค้าง", type: "money" }, { k: "over", t: "เกินกำหนด", type: "money" }, { k: "reason", t: "เหตุผล", wrap: true }],
+    title: "ลูกค้าที่ถูกระงับวงเงินเครดิต", unit: "ราย", sum: "open", sumText: "คงค้าง", csvName: "Credit_Hold", sort: { k: "over", desc: true }, empty: "ไม่มีลูกค้าถูกระงับวงเงิน", rows: j.rows || [],
+    actions: [{ t: "ประเมินใหม่ทันที", on: refreshHold }],
+  });
+}
+async function refreshHold() {
+  try {
+    const p = await fetch("/api/account/credit-hold/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preview: true }) }).then(r => r.json());
+    const s = p.preview
+      ? `จะระงับเพิ่ม ${(p.rows || []).filter(x => !x.holdNow && x.holdNext).length} ราย · ปลด ${(p.rows || []).filter(x => x.holdNow && !x.holdNext).length} ราย`
+      : `ระงับเพิ่ม ${p.NewHold} · ปลด ${p.NewRelease} · รวมถูกระงับ ${p.TotalHold} ราย`;
+    if (p.preview) {
+      const detail = (p.rows || []).slice(0, 20).map(x => (x.holdNext ? "ระงับ" : "ปลด") + "  " + (x.name || x.cid) + (x.reasonNext ? " — " + x.reasonNext : "")).join("\n");
+      if (!confirm(s + (detail ? "\n\n" + detail : "") + "\n\nบันทึกเลยหรือไม่?")) return;
+    }
+    const r = await fetch("/api/account/credit-hold/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) }).then(r => r.json());
+    alert(`ระงับเพิ่ม ${r.NewHold} · ปลด ${r.NewRelease} · รวมถูกระงับ ${r.TotalHold} ราย`);
+  } catch (e) { alert(e.message || "เกิดข้อผิดพลาด"); }
+  await loadHold();
+}
+loadHold();
 })();

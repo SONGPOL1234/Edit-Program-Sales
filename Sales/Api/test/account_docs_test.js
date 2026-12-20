@@ -96,6 +96,46 @@ const FROM = day(-700), TO = day(30), RANGE = `from=${FROM}&to=${TO}`;
       ok(/^\d{13}$/.test(whd.head.taxNo), 'รายละเอียด 50 ทวิ แสดงเลขเต็ม', whd.head.taxNo);
     }
 
+    console.log('พิมพ์ A4 เป็น PDF');
+    for (const kind of ['bl', 'ap']) {
+      const no = ((await get('account/doc/' + kind)).body.rows || [])[0];
+      if (!no) continue;
+      /* เลขเอกสารมี / : ทั้งแบบเข้ารหัสและไม่เข้ารหัสต้องได้ PDF ไม่ใช่ JSON ของหน้ารายละเอียด */
+      for (const path of [encodeURIComponent(no.no), no.no]) {
+        const pr = await fetch(BASE + 'account/doc/' + kind + '/' + path + '/pdf', { headers: H('ACCOUNT') });
+        const head = Buffer.from(await pr.arrayBuffer()).subarray(0, 5).toString();
+        ok(pr.status === 200 && head === '%PDF-' && /pdf/.test(pr.headers.get('content-type') || ''), `${kind} ${path} : PDF`, { status: pr.status, head });
+      }
+    }
+    const ivNo = ((await get('account/doc/iv')).body.rows || [])[0];
+    if (ivNo) {
+      const pr = await fetch(BASE + 'account/doc/iv/' + encodeURIComponent(ivNo.no) + '/pdf', { headers: H('ACCOUNT') });
+      ok(pr.status === 400, 'ชนิดที่ยังไม่รองรับ PDF : 400', pr.status);
+      /* e-Tax : ใบจากโปรแกรมเดิมก็ต้องได้ (อ่านจากวิวเมื่อไม่ใช่ใบที่ออกจากระบบนี้) */
+      const en = encodeURIComponent(ivNo.no);
+      const ej = await get('account/etax/iv/' + en);
+      ok(ej.status === 200 && ej.body.no === ivNo.no && ej.body.totals && ej.body.seller, 'e-Tax : ชุดข้อมูลใบกำกับ', ej.body.error || ej.status);
+      const ex = await fetch(BASE + 'account/etax/iv/' + ivNo.no + '/xml', { headers: H('ACCOUNT') });
+      const xt = await ex.text();
+      ok(ex.status === 200 && xt.startsWith('<?xml') && xt.includes(ivNo.no), 'e-Tax : XML (เลขมี / ไม่เข้ารหัส)', ex.status);
+      const ep = await fetch(BASE + 'account/etax/iv/' + en + '/pdf', { headers: H('ACCOUNT') });
+      ok(ep.status === 200 && Buffer.from(await ep.arrayBuffer()).subarray(0, 5).toString() === '%PDF-', 'e-Tax : PDF/A-3', ep.status);
+      ok((await get('account/etax/iv/NOPE0000')).status === 400, 'e-Tax : ไม่พบเอกสาร = 400');
+      ok((await get('account/etax/iv/' + en, 'SALE')).status === 403, 'e-Tax : Sale เปิดไม่ได้');
+    }
+
+    console.log('ภาพรวมการเงิน (พยากรณ์)');
+    {
+      const ins = await get('account/insights');
+      const rv = ins.body.revenue || {}, cl = ins.body.collections || {};
+      ok(ins.status === 200 && (rv.months || []).length === 12 && (cl.months || []).length === 12, 'insights : ครบ 12 เดือน', ins.body);
+      ok([rv, cl].every(x => !x.trend || (x.next >= 0 && x.next3 >= 0 && ['UP', 'DOWN', 'FLAT'].includes(x.trend))), 'insights : พยากรณ์ไม่ติดลบ มีแนวโน้ม', { rv, cl });
+      /* เดือนปัจจุบันยังไม่จบ ไม่ถูกนับในเส้นแนวโน้ม : ถ้า 11 เดือนก่อนหน้าเท่ากันหมด ค่าพยากรณ์ต้องไม่ลงตามเดือนปัจจุบัน */
+      const full = rv.months.slice(0, -1).map(x => x.amt);
+      if (full.length && full.every(v => v === full[0]) && full[0] > 0) ok(rv.next === full[0], 'insights : ไม่นับเดือนที่ยังไม่จบ', rv);
+      ok((await get('account/insights', 'SALE')).status === 403, 'insights : SALE ห้ามดู');
+    }
+
     console.log('ผู้ออกเอกสาร (ขั้น D)');
     const tomorrow = day(1), yy = tomorrow.slice(2, 4);
     const ser = (await get('account/series')).body.rows;

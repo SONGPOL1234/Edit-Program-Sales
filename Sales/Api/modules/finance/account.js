@@ -407,6 +407,83 @@ router.get('/collect', wrap(async (req, res) => {
   });
 }));
 
+/* พยากรณ์เงินสดล่วงหน้า 30 / 60 / 90 วัน : ยอดเปิดบัญชีจากเดินบัญชี + รายรับคาด (Expect ของลูกหนี้) + รายจ่ายคาด (Due เจ้าหนี้ที่ยังไม่จ่าย)
+   ยังไม่รวมรายจ่ายที่ยังไม่ลงใบ (เช่นเงินเดือน) — ใช้อ่านสภาพคล่องคร่าว ๆ */
+router.get('/cashflow', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    DECLARE @today DATE = CAST(GETDATE() AS DATE);
+    /* ยอดเปิดบัญชี = ผลรวมเดินบัญชีที่ใช้อยู่ (บวกเข้า ลบออก) ไม่แน่ใจยอดธนาคารจริงให้แก้ที่หน้ากระทบยอด */
+    SELECT AsOf = CONVERT(CHAR(10), @today, 23),
+           Opening = ISNULL((SELECT SUM(Amount) FROM dbo.Ac_BankLine WHERE IsActive = 1), 0),
+           OverdueIn  = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_OpenInvoice WHERE ExpectDate < @today), 0),
+           OverdueOut = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_PayableAll WHERE IsPaid = 0 AND DueDate < @today), 0);
+
+    SELECT Horizon = H.Days,
+           Inflow  = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_OpenInvoice  WHERE ExpectDate BETWEEN @today AND DATEADD(DAY, H.Days, @today)), 0),
+           Outflow = ISNULL((SELECT SUM(Amount) FROM dbo.v_Ac_PayableAll WHERE IsPaid = 0 AND DueDate BETWEEN @today AND DATEADD(DAY, H.Days, @today)), 0)
+    FROM (VALUES (30),(60),(90)) H(Days);
+  `);
+  const round = v => Math.round(num(v) * 100) / 100;
+  const meta = q.recordsets[0][0] || {};
+  const opening = round(meta.Opening);
+  let carry = opening;
+  const horizons = q.recordsets[1].map(r => {
+    const inflow = round(r.Inflow), outflow = round(r.Outflow);
+    const net = round(inflow - outflow);
+    carry = round(carry + net);
+    return { days: num(r.Horizon), label: num(r.Horizon) + ' วัน', inflow, outflow, net, closing: carry };
+  });
+  res.json({
+    asof: text(meta.AsOf),
+    opening,
+    overdueIn: round(meta.OverdueIn),
+    overdueOut: round(meta.OverdueOut),
+    horizons,
+  });
+}));
+
+/* ลูกค้าที่ถูกระงับวงเงินเครดิตอยู่ (v_Cus_CreditHold จาก Credit_Control.sql) */
+router.get('/credit-hold', wrap(async (req, res) => {
+  const q = await (await pool()).request().query(`
+    SET NOCOUNT ON;
+    SELECT Ready = CASE WHEN OBJECT_ID('dbo.v_Cus_CreditHold') IS NULL THEN 0 ELSE 1 END;
+    SELECT p.CustomerNo, p.AccountName, p.CreditLimit, p.CreditHoldReason,
+           OpenAmt = ROUND(ISNULL(p.OpenAmt, 0), 2), OverAmt = ROUND(ISNULL(p.OverAmt, 0), 2)
+    FROM dbo.v_Cus_CreditHold p
+    ORDER BY p.OverAmt DESC, p.OpenAmt DESC;`);
+  const ready = !!(q.recordsets[0][0] || {}).Ready;
+  res.json({
+    ok: true, ready,
+    rows: ready ? q.recordsets[1].map(r => ({
+      cid: text(r.CustomerNo), name: text(r.AccountName),
+      limit: r.CreditLimit == null ? null : Math.round(num(r.CreditLimit) * 100) / 100,
+      reason: text(r.CreditHoldReason),
+      open: Math.round(num(r.OpenAmt) * 100) / 100, over: Math.round(num(r.OverAmt) * 100) / 100,
+    })) : [],
+  });
+}));
+
+/* ประเมินระงับ / ปลดวงเงินใหม่ทันที preview = 1 ดูอย่างเดียว */
+router.post('/credit-hold/refresh', wrap(async (req, res) => {
+  const preview = !!(req.body && req.body.preview);
+  const r = await (await pool()).request()
+    .input('PreviewOnly', sql.Bit, preview ? 1 : 0)
+    .execute('dbo.sp_Cus_RefreshCreditHold');
+  if (preview) {
+    res.json({
+      ok: true, preview: true,
+      rows: (r.recordset[0] || []).map(x => ({
+        cid: text(x.CustomerNo), name: text(x.CustomerName),
+        holdNow: !!x.HoldNow, reasonNow: text(x.ReasonNow),
+        holdNext: !!x.HoldNext, reasonNext: text(x.ReasonNext),
+      })),
+    });
+  } else {
+    res.json({ ok: true, ...(r.recordset[0] || {}) });
+  }
+}));
+
 /* วงเงินในทะเบียนลูกค้า ว่างคือยังไม่กำหนด */
 router.post('/credit', wrap(async (req, res) => {
   const cid = str(req.body && req.body.cid, 20) || bad('กรุณาระบุรหัสลูกค้า');
@@ -906,6 +983,31 @@ router.post('/bank-match', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* จับคู่เดินบัญชีอัตโนมัติ (sp_Ac_AutoMatchBank) : จับเฉพาะคู่ 1:1 ที่ยอดเท่าและวันที่ใกล้กัน
+   { year, windowDays, preview }  preview = ดูอย่างเดียวไม่บันทึก */
+router.post('/bank-automatch', wrap(async (req, res) => {
+  const year = reqNum(req.body && req.body.year, 'ปี', 2000, 2100) || new Date().getFullYear();
+  const windowDays = reqNum(req.body && req.body.windowDays, 'ช่วงวัน', 0, 30) || 3;
+  const preview = !!(req.body && req.body.preview);
+  const r = await (await pool()).request()
+    .input('Year', sql.SmallInt, year)
+    .input('DateWindowDays', sql.Int, windowDays)
+    .input('PreviewOnly', sql.Bit, preview ? 1 : 0)
+    .execute('dbo.sp_Ac_AutoMatchBank');
+  if (preview) {
+    res.json({
+      ok: true, preview: true,
+      summary: (r.recordsets[1] && r.recordsets[1][0]) || { InMatch: 0, OutMatch: 0, Matched: 0 },
+      rows: (r.recordsets[0] || []).map(x => ({
+        direction: text(x.RowNo), id: num(x.LineId), date: text(x.TxnDate),
+        amount: Math.round(num(x.Amount) * 100) / 100, kind: text(x.Kind), ref: text(x.Ref),
+      })),
+    });
+  } else {
+    res.json({ ok: true, ...(r.recordset[0] || {}) });
+  }
+}));
+
 router.get('/budget-cat', wrap(async (req, res) => {
   const year = reqNum(req.query.year, 'ปี', 2000, 2100) || new Date().getFullYear();
   const q = await (await pool()).request().input('Y', sql.SmallInt, year).query(`
@@ -1008,5 +1110,9 @@ router.post('/storage-bill', wrap(async (req, res) => {
 /* เอกสารที่ระบบนี้บันทึก (books.js) แล้วจึงหน้าอ่านของโปรแกรมเดิม (docs.js) */
 router.use(require('./books').router);
 router.use(require('./docs'));
+/* e-Tax Invoice / e-Receipt (XML + ชุดข้อมูลสำหรับผู้ให้บริการกรมสรรพากร) */
+router.use(require('./etax'));
+/* Predictive Insights เบา ๆ : พยากรณ์รายได้ / รับเงินเดือนถัดไป + DSO + หนี้เกินกำหนด */
+router.use('/insights', require('./insights'));
 
 module.exports = router;

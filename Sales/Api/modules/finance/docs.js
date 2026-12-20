@@ -9,6 +9,7 @@
 const express = require('express');
 const { sql, pool } = require('../../db');
 const books = require('./books');
+const { buildDocPdf } = require('../../lib/pdf-doc');
 const { userOf, str, date, num: reqNum, bad, wrap } = require('../../routes/util');
 
 const router = express.Router();
@@ -21,6 +22,7 @@ const daysAgo = k => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10)
 const isPerson = x => !!x && /^\d{13}$/.test(x) && x[0] !== '0';
 const mask = x => isPerson(x) ? x.slice(0, 1) + 'xxxxxxxx' + x.slice(-4) : x;
 const PAY = { TRANSFER: 'โอน', CHEQUE: 'เช็ค', CASH: 'เงินสด', OTHER: 'อื่น ๆ' };
+const TITLE_PRINT = { bl: 1, ct: 1, ap: 1, pm: 1 };
 
 /* ---------- รายการ ---------- */
 const LIST = {
@@ -301,6 +303,53 @@ const DETAIL = {
   },
 };
 
+/* ---------- พิมพ์ A4 (PDF) ---------- */
+/* รายละเอียดเอกสาร : ใบที่ออกจากระบบนี้ (books) ก่อน ไม่มีจึงอ่านจากวิวของโปรแกรมเดิม  ใช้ร่วมกับ e-Tax (etax.js) */
+async function loadDetail(kind, no) {
+  const own = await books.detail(kind, no);
+  if (own) return own;
+  const k = DETAIL[kind];
+  if (!k) return null;
+  const r = await (await pool()).request().input('No', sql.NVarChar(30), no).query('SET NOCOUNT ON;' + k.sql);
+  const sets = r.recordsets;
+  if (!sets[0] || !sets[0].length) return null;
+  sets[0] = sets[0][0];
+  return k.map(sets);
+}
+
+async function companyHeader() {
+  const c = (await (await pool()).request().query(`
+    SELECT TaxID, CompanyNameTh, CompanyNameEn, AddressText, TelText FROM dbo.Qt_FormSetting WHERE SettingID = 1`)).recordset[0] || {};
+  return { id: t(c.TaxID), name: t(c.CompanyNameTh), nameEn: t(c.CompanyNameEn), address: t(c.AddressText), phone: t(c.TelText) };
+}
+
+async function customerParty(cid) {
+  if (!cid) return { name: '', id: null, address: '' };
+  const r = (await (await pool()).request().input('C', sql.VarChar(20), cid).query(`
+    SELECT TOP (1) p.AccountName, p.NameTH, p.CertificateName, p.TaxID, a.AddressText, a.Province, a.PostCode
+    FROM dbo.Cus_Party p LEFT JOIN dbo.Cus_Address a ON a.PartyID = p.PartyID AND a.AddrType = 'BILL'
+    WHERE p.CustomerNo = @C AND p.IsActive = 1 AND p.MergedInto IS NULL
+    ORDER BY CASE WHEN a.IsDefault = 1 THEN 0 ELSE 1 END, a.AddressID`)).recordset[0] || {};
+  return { name: t(r.AccountName || r.CertificateName || r.NameTH), id: t(r.TaxID), address: [t(r.AddressText), t(r.Province), t(r.PostCode)].filter(Boolean).join(' ') };
+}
+
+/* ต้องมาก่อน /doc/:kind/{*no} : เลขเอกสารมี / (เช่น BL00467/26) จึงใช้ wildcard แล้วตามด้วย /pdf */
+router.get('/doc/:kind/*no/pdf', wrap(async (req, res) => {
+  const kind = req.params.kind;
+  if (!TITLE_PRINT[kind]) bad('ชนิดนี้ยังไม่รองรับการพิมพ์ PDF');
+  const no = keyOf(req);
+  if (!no || no.length > 30) bad('เลขที่เอกสารไม่ถูกต้อง');
+  const detail = await loadDetail(kind, no);
+  if (!detail) { res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' }); return; }
+  const h = detail.head || {};
+  const co = await companyHeader();
+  const party = h.cid ? await customerParty(h.cid) : { name: h.supp || h.cust || '', id: null, address: '' };
+  const pdf = await buildDocPdf(kind, detail, { company: co, party });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'inline; filename="' + kind + '-' + String(h.no || 'doc').replace(/[/\\#?&%\s]+/g, '_') + '.pdf"');
+  res.send(Buffer.from(pdf));
+}));
+
 router.get('/doc/:kind/{*no}', wrap(async (req, res) => {
   const k = DETAIL[req.params.kind];
   if (!k) bad('ไม่รู้จักชนิดเอกสาร');
@@ -414,3 +463,4 @@ router.get('/wht-cert/:id', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.loadDetail = loadDetail;

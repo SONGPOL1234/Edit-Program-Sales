@@ -32,6 +32,7 @@ const lv = ListView($("list"), {
   actions: [
     { t: "+ บันทึกรายการ", cls: "primary", on: () => openForm(null) },
     { t: "นำเข้า CSV", on: () => csvDlg.open() },
+    { t: "จับคู่อัตโนมัติ", on: autoMatch },
   ],
 });
 function tile(l, v, s, tone) {
@@ -49,6 +50,23 @@ async function load() {
   ].join("");
   $("asof").textContent = "ปี " + d.year + " · " + d.rows.length + " รายการ";
   lv.set(d.rows);
+}
+async function autoMatch() {
+  const w = prompt("ช่วงวันที่ห่างกันที่ยอมให้จับได้ (วัน, 0 = วันเดียวกัน) ค่าเริ่มต้น 3", "3");
+  if (w == null) return;
+  const windowDays = Math.max(0, Math.min(30, parseInt(w) || 3));
+  try {
+    const p = await api("/api/account/bank-automatch", { year: +$("year").value, windowDays, preview: true });
+    const s = p.summary || {};
+    const list = (p.rows || []).slice(0, 30).map(r => `${r.direction === "IN" ? "เข้า" : "ออก"}  ${r.date}  ${money(r.amount)}  ->  ${r.kind} ${r.ref || ""}`).join("\n");
+    const msg = `ตรวจพบรายการที่จับได้อย่างชัดเจน\nเงินเข้า ${s.InMatch} รายการ · เงินออก ${s.OutMatch} รายการ` +
+      (list ? `\n\n${list}` + ((p.rows || []).length > 30 ? "\n(แสดง 30 แรก …)" : "") : "") +
+      `\n\nต้องการบันทึกการจับคู่เลยหรือไม่?`;
+    if (!confirm(msg)) return;
+    const r = await api("/api/account/bank-automatch", { year: +$("year").value, windowDays });
+    alert("จับคู่แล้ว " + r.Matched + " รายการ (เงินเข้า " + r.InMatch + " · เงินออก " + r.OutMatch + ")\nยังเหลือรอจับเองอีก เงินเข้า " + r.RemainingIn + " · เงินออก " + r.RemainingOut);
+    await load();
+  } catch (e) { alert(e.message); }
 }
 $("year").onchange = () => load().catch(e => { $("asof").textContent = e.message; });
 $("bSave").onclick = async () => {
