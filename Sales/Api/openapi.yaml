@@ -351,7 +351,7 @@ paths:
           description: ok
     post:
       tags: [crm]
-      summary: บันทึกกิจกรรม
+      summary: บันทึกกิจกรรม (การเข้าพบวันนี้ส่ง lat / lng / acc ได้ = เช็กอิน · ครั้งแรกที่แม่นยำ ≤ 150 ม. ตั้งเป็นพิกัดลูกค้า)
       responses:
         "200":
           description: ok
@@ -2103,7 +2103,7 @@ paths:
   /api/account/insights:
     get:
       tags: [finance]
-      summary: ภาพรวมการเงิน : อายุลูกหนี้ ลูกค้าเสี่ยง
+      summary: "ภาพรวมการเงิน : อายุลูกหนี้ ลูกค้าเสี่ยง"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
@@ -2131,14 +2131,14 @@ paths:
   /api/ops/calreadiness:
     get:
       tags: [ops]
-      summary: ความพร้อมย้ายข้อมูลจาก CalLAB : ชุดตรวจคุณภาพข้อมูล (ขั้น 58)
+      summary: "ความพร้อมย้ายข้อมูลจาก CalLAB : ชุดตรวจคุณภาพข้อมูล (ขั้น 58)"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
   /api/ops/decommission:
     get:
       tags: [ops]
-      summary: ความพร้อมปิดระบบ CalLAB : 5 gate ก่อนหยุด sync (ขั้น 60)
+      summary: "ความพร้อมปิดระบบ CalLAB : 5 gate ก่อนหยุด sync (ขั้น 60)"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
@@ -2157,6 +2157,138 @@ paths:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
 
+  # ---------------- เครื่องมือเพิ่มยอดขาย (ขั้น 61 Sales_Growth.sql) ----------------
+  /api/quotation/followup-report:
+    get:
+      tags: [sales]
+      summary: ใบรอ PO ทุกใบกับสถานะการติดตาม 3 / 7 / 14 / 30 วัน และวินัยการติดตามราย Sale
+      parameters:
+        - { name: sale, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/winloss:
+    get:
+      tags: [sales]
+      summary: วิเคราะห์ชนะ / แพ้ ตามการติดตาม มูลค่า ลูกค้าใหม่ / เดิม ที่มา ประเภท เหตุผล และไปป์ไลน์
+      parameters:
+        - { name: months, in: query, required: false, schema: { type: string } }
+        - { name: sale, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/kits:
+    get:
+      tags: [sales]
+      summary: ชุดรายการสำเร็จรูป (ของลูกค้ารายนี้ก่อน แล้วชุดทั่วไป)
+      parameters:
+        - { name: cid, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/kit:
+    post:
+      tags: [sales]
+      summary: สร้าง / แก้ชุดรายการ { id?, name, cid?, note?, lines[], fromQn? }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/kit-void:
+    post:
+      tags: [sales]
+      summary: เลิกใช้ชุดรายการ (ผู้สร้างหรือผู้จัดการ)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/kit-used:
+    post:
+      tags: [sales]
+      summary: นับการใช้ชุดรายการ
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/my-work/suggest:
+    get:
+      tags: [crm]
+      summary: "งานแนะนำประจำวัน : ลูกค้าหลุดหาย Recall ลูกค้าหลักต่ำกว่าแผน ขายเพิ่ม เรียงตามมูลค่าที่คาด"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/suggest-dismiss:
+    post:
+      tags: [crm]
+      summary: ข้ามงานแนะนำ 7 / 30 / 90 วัน (เฉพาะผู้ใช้คนนั้น)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/account-plan:
+    get:
+      tags: [crm]
+      summary: เป้ายอดลูกค้าหลักต่อปีเทียบยอดจริง ใบรอ PO และ Recall
+      parameters:
+        - { name: year, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [crm]
+      summary: ตั้ง / แก้เป้าลูกค้าหลัก { cid, year, target, note? }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/account-plan-delete:
+    post:
+      tags: [crm]
+      summary: ลบเป้าลูกค้าหลักของปีนั้น
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/activity/photo:
+    get:
+      tags: [crm]
+      summary: เปิดรูปประกอบการเข้าพบ
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [crm]
+      summary: แนบรูปประกอบการเข้าพบ (JPG / PNG ไม่เกิน 5 MB) เฉพาะบันทึกที่ตัวเองสร้าง
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/nearby:
+    get:
+      tags: [crm]
+      summary: ลูกค้าของฉันที่มีพิกัด เรียงตามระยะทางจากตำแหน่งที่ส่งมา
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: string } }
+        - { name: lng, in: query, required: true, schema: { type: string } }
+        - { name: km, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/customer-geo:
+    post:
+      tags: [crm]
+      summary: "ตั้ง / ล้างพิกัดลูกค้า { cid, lat, lng } หรือ { cid, clear: true }"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/visits:
+    get:
+      tags: [crm]
+      summary: รายงานการเข้าพบพร้อมสถานะเช็กอิน ระยะจากลูกค้า และรูป
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string } }
+        - { name: to, in: query, required: false, schema: { type: string } }
+        - { name: sale, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     cookieAuth:
