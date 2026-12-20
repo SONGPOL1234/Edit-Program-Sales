@@ -1206,6 +1206,14 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
+  /api/account/doc/{kind}/{no}/pdf:
+    get:
+      tags: [finance]
+      summary: พิมพ์ A4 เป็น PDF (bl วางบิล · ct ใบลดหนี้ · ap ตั้งหนี้ · pm จ่ายเงิน) เลขเอกสารมี / ได้
+      responses:
+        "200": { description: application/pdf }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/account/doc/{kind}/{no}:
     get:
       tags: [finance]
@@ -2023,6 +2031,128 @@ paths:
     get:
       tags: [training]
       summary: "training today"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  # ---------------- งานต่อจาก Trae (ขั้น 53–60, e-Tax, PDF) ----------------
+  /api/account/bank-automatch:
+    post:
+      tags: [finance]
+      summary: กระทบยอดเดินบัญชีอัตโนมัติ (ขั้น 53) จับคู่รายการธนาคารกับรับเงินที่ยอดเท่าและวันใกล้กัน
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/cashflow:
+    get:
+      tags: [finance]
+      summary: พยากรณ์กระแสเงินสด รับจากลูกหนี้ตามวันครบกำหนด จ่ายเจ้าหนี้ผู้ขาย
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/credit-hold:
+    get:
+      tags: [finance]
+      summary: ลูกค้าที่ถูกระงับวงเงินเครดิต (ขั้น 55)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/credit-hold/refresh:
+    post:
+      tags: [finance]
+      summary: คำนวณการระงับวงเงินใหม่ (บัญชี / ผู้จัดการ)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/etax:
+    get:
+      tags: [finance]
+      summary: e-Tax Invoice / e-Receipt ตามโครง ETDA v2.0 (เส้นจริงอยู่ด้านล่าง อ่านอย่างเดียว ยังไม่ลงลายมือชื่อและไม่ส่งกรมสรรพากร)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+  /api/account/etax/{kind}/{no}:
+    get:
+      tags: [finance]
+      summary: ชุดข้อมูล e-Tax (JSON)
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [iv, rv] } }
+        - { name: no, in: path, required: true, description: "เลขเอกสาร มี / ได้ (เช่น IV01156/26)", schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/etax/{kind}/{no}/xml:
+    get:
+      tags: [finance]
+      summary: XML e-Tax ETDA v2.0
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [iv, rv] } }
+        - { name: no, in: path, required: true, description: "เลขเอกสาร มี / ได้ (เช่น IV01156/26)", schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/etax/{kind}/{no}/pdf:
+    get:
+      tags: [finance]
+      summary: PDF/A-3 ฝัง XML (จุดต่อลงนาม PAdES)
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [iv, rv] } }
+        - { name: no, in: path, required: true, description: "เลขเอกสาร มี / ได้ (เช่น IV01156/26)", schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/insights:
+    get:
+      tags: [finance]
+      summary: ภาพรวมการเงิน : อายุลูกหนี้ ลูกค้าเสี่ยง
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights/churn:
+    get:
+      tags: [crm]
+      summary: ลูกค้าที่ห่างหาย ยอดปีก่อน และคำแนะนำดึงกลับ
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights/crosssell:
+    get:
+      tags: [crm]
+      summary: ลูกค้าที่ใช้ไม่ครบสามบริการ (สอบเทียบ ซ่อม อบรม) และคำแนะนำขายเพิ่ม
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/crm/insights/seasonal:
+    get:
+      tags: [crm]
+      summary: ยอดขายตามฤดูกาลรายเดือน
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ops/calreadiness:
+    get:
+      tags: [ops]
+      summary: ความพร้อมย้ายข้อมูลจาก CalLAB : ชุดตรวจคุณภาพข้อมูล (ขั้น 58)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ops/decommission:
+    get:
+      tags: [ops]
+      summary: ความพร้อมปิดระบบ CalLAB : 5 gate ก่อนหยุด sync (ขั้น 60)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/quotation/from-contract:
+    post:
+      tags: [sales]
+      summary: เปิดใบเสนอราคาจากสัญญาลูกค้า (Sale / ผู้จัดการ)
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/repair/warranty:
+    get:
+      tags: [repair]
+      summary: งานซ่อมที่ประกันใกล้หมด (30 วัน) / หมดแล้ว ใน 12 เดือน (ขั้น 59) Sale เห็นเฉพาะลูกค้าตัวเอง
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
