@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สมุดรายวัน</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>สมุดรายวัน</h1>
+  <span class="nav"><a href="close.html">ปิดงวด</a> · <a href="tax.html">ภาษี</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel"><div class="form"><div><label>เดือน</label><input type="month" id="month"></div>
+    <div class="w3"><label>ส่งออกให้สำนักงานบัญชี</label><div class="pills"><a class="btn" id="xJ">สมุดรายวัน (CSV)</a> <a class="btn" id="xT">งบทดลอง (CSV)</a></div></div></div></div>
+  <div class="utabs" id="tabs"><button data-t="j">สมุดรายวัน</button><button data-t="tb">งบทดลอง</button><button data-t="gl">ผังบัญชีและการจับคู่</button></div>
+  <section id="j"><div id="jList"></div></section>
+  <section id="tb" hidden><div id="tbList"></div></section>
+  <section id="gl" hidden>
+    <div id="accList"></div>
+    <h3>คู่บัญชีของรายการ</h3><div id="mapList"></div>
+    <h3>รหัสค่าใช้จ่าย → รหัสบัญชี</h3><div id="expList"></div>
+  </section>
+  <p class="note">สร้างอัตโนมัติจากเอกสาร (ไม่ต้องคีย์ซ้ำ) : รับเงิน RV / RVN, ลดหนี้, ตั้งหนี้และจ่าย AP / PM, รายจ่าย, ใบรับของจัดซื้อ, เงินสดย่อย และค่าเสื่อมราคา
+    · ใช้ส่งให้สำนักงานบัญชีหรือนำเข้าโปรแกรมบัญชีอื่น ยังไม่ใช่สมุดบัญชีแยกประเภทที่สมบูรณ์ (ไม่มีรายการปรับปรุงที่คีย์เอง ยอดยกมา และสต็อก)
+    · รหัสบัญชีปรับได้ที่แท็บ ผังบัญชี (ผู้จัดการ) ค่าใช้จ่ายที่ไม่จับคู่จะลงบัญชีค่าใช้จ่ายรวม</p>
+  <div class="mback" id="dAcc"><div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3>รหัสบัญชี</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รหัส *</label><input id="aCode" maxlength="10"></div><div class="w3"><label>ชื่อบัญชี *</label><input id="aName" maxlength="120"></div>
+      <div class="w2"><label>ประเภท</label><select id="aType"><option value="A">สินทรัพย์</option><option value="L">หนี้สิน</option><option value="Q">ทุน</option><option value="R">รายได้</option><option value="E">ค่าใช้จ่าย</option></select></div>
+      <div class="w2 chk"><label><input type="checkbox" id="aActive" checked> ใช้งาน</label></div>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="aSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="journal.js"></script>
+</body>
+</html>

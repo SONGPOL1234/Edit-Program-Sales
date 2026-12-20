@@ -32,6 +32,19 @@ function billAddr(list) {
 }
 const row = (l, v) => `<tr><td>${esc(l)}</td><td class="n">${v}</td></tr>`;
 
+/* QR พร้อมเพย์ตามยอดใบ : แสดงเมื่อผู้จัดการเปิดพร้อมเพย์ที่หน้า ค่าตั้งบัญชี (ปิดอยู่ = 404 ไม่แสดง) */
+async function promptPayQr(amount, ref) {
+  if (!(amount > 0)) return;
+  const r = await fetch("/api/account/promptpay.svg?amount=" + encodeURIComponent(amount)).catch(() => null);
+  if (!r || !r.ok) return;
+  const url = URL.createObjectURL(await r.blob());
+  const box = document.createElement("div");
+  box.className = "qr";
+  box.innerHTML = `<img alt="QR พร้อมเพย์" src="${url}"><div>สแกนจ่ายด้วยพร้อมเพย์ ยอด ${money(amount)} บาท<br>กรุณาแจ้งเลขที่ ${esc(ref)} เมื่อโอนแล้ว</div>`;
+  const w = document.querySelector("#doc .words");
+  if (w) w.after(box);
+}
+
 try {
   if (window.authReady) await authReady;
   if (!no) throw new Error("ไม่ได้ระบุเลขที่ใบแจ้งหนี้");
@@ -90,5 +103,6 @@ try {
       <div><div class="ln">ผู้ส่งมอบ<br>${esc(h.deliverer || "")}</div></div>
       <div><div class="ln">ผู้มีอำนาจลงนาม</div></div>
     </div>`;
+  if (!h.paid && h.status !== "VOID") await promptPayQr(h.grand, h.no);
 } catch (e) { $("doc").innerHTML = ""; $("msg").textContent = "โหลดไม่ได้: " + e.message; }
 })();

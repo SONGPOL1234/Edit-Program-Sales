@@ -183,6 +183,19 @@ const BODY = {
   },
 };
 
+/* QR พร้อมเพย์ตามยอดใบ : แสดงเมื่อผู้จัดการเปิดพร้อมเพย์ที่หน้า ค่าตั้งบัญชี (ปิดอยู่ = 404 ไม่แสดง) */
+async function promptPayQr(amount, ref) {
+  if (!(amount > 0)) return;
+  const r = await fetch("/api/account/promptpay.svg?amount=" + encodeURIComponent(amount)).catch(() => null);
+  if (!r || !r.ok) return;
+  const url = URL.createObjectURL(await r.blob());
+  const box = document.createElement("div");
+  box.className = "qr";
+  box.innerHTML = `<img alt="QR พร้อมเพย์" src="${url}"><div>สแกนจ่ายด้วยพร้อมเพย์ ยอด ${money(amount)} บาท<br>กรุณาแจ้งเลขที่ ${esc(ref)} เมื่อโอนแล้ว</div>`;
+  const w = document.querySelector("#doc .words");
+  if (w) w.after(box);
+}
+
 try {
   if (!TITLE[kind]) throw new Error("ไม่รองรับเอกสารชนิดนี้");
   if (!no) throw new Error("ไม่ได้ระบุเลขที่เอกสาร");
@@ -204,5 +217,6 @@ try {
   document.title = TITLE[kind][0] + " " + h.no;
   $("hTitle").textContent = "พิมพ์ " + TITLE[kind][0];
   $("doc").innerHTML = top(f, TITLE[kind], h) + BODY[kind](h, d, c);
+  if (kind === "bl" && h.status !== "VOID") await promptPayQr(h.grand, h.no);
 } catch (e) { $("doc").innerHTML = ""; $("msg").textContent = "โหลดไม่ได้: " + e.message; }
 })();

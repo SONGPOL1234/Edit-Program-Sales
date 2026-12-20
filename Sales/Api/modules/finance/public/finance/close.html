@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ปิดงวดบัญชี</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ปิดงวดบัญชี</h1>
+  <span class="nav"><a href="tax.html">ภาษี</a> · <a href="journal.html">สมุดรายวัน</a> · <a href="bank.html">กระทบยอดธนาคาร</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <h3>ประวัติปิด / เปิดงวด</h3>
+  <div id="hist"></div>
+  <p class="note">เดือนที่ปิดแล้ว บันทึก แก้ หรือยกเลิกเอกสารที่ลงวันที่ในเดือนนั้นไม่ได้ทุกหน้า (sp_Ac_AssertOpen) · ก่อนปิดระบบตรวจรายการค้างให้
+    หัวข้อสีแดงต้องแก้ก่อน (ผู้จัดการปิดทั้งที่ยังค้างได้เมื่อใส่เหตุผล) หัวข้อสีส้มเป็นคำเตือน · เปิดงวดที่ปิดแล้วได้เฉพาะ GM / MD พร้อมเหตุผล</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3 id="dT">ตรวจก่อนปิดงวด</h3><span id="dSt"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="gridwrap"><table class="grid"><thead><tr><th>ระดับ</th><th>หัวข้อ</th><th class="r">จำนวน</th><th></th></tr></thead><tbody id="chk"></tbody></table></div>
+      <div class="form">
+        <div class="w4"><label>เหตุผล (ต้องใส่เมื่อปิดทั้งที่ยังค้าง หรือเปิดงวด)</label><input id="why" maxlength="300"></div>
+        <div class="w4 chk" id="forceBox"><label><input type="checkbox" id="force"> ปิดทั้งที่ยังมีหัวข้อสีแดง (ผู้จัดการ)</label></div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิดหน้าต่าง</button>
+      <button class="btn danger" id="bReopen">เปิดงวด</button><button class="btn primary" id="bClose">ปิดงวด</button></div>
+  </div></div>
+</main>
+<script src="close.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รอบจ่ายผู้ขาย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>รอบจ่ายผู้ขาย</h1>
+  <span class="nav"><a href="payable.html">เจ้าหนี้ผู้ขาย</a> · <a href="ap.html#pm">ใบสำคัญจ่าย</a> · <a href="tax.html#parties">ทะเบียนผู้ขาย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ขั้นตอน : เลือกใบค้างจ่ายเป็นรอบ (ฉบับร่าง) → ผู้จัดการอนุมัติ (ต้องไม่ใช่ผู้สร้าง) → ดาวน์โหลดไฟล์โอนเงินไปทำรายการที่ธนาคาร → ถึงวันจ่ายกด «บันทึกจ่าย»
+    · ใบรับของจัดซื้อบันทึกจ่ายตามกติกาเดิม (เลขอ้างอิง = เลขรอบ คนรับของจ่ายใบที่ตัวเองรับไม่ได้) · ใบตั้งหนี้ APN รวมเป็นใบสำคัญจ่าย PMN ต่อผู้ขาย (ต้องตั้งให้ระบบนี้ออก PM ที่หน้า ผู้ออกเอกสาร)
+    · บรรทัดที่จ่ายไม่ผ่านแสดงเหตุ แก้แล้วกดบันทึกจ่ายซ้ำได้ · หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) ออกที่หน้า WH ตามเดิม</p>
+  <div class="mback" id="dNew"><div class="mbox" style="max-width:1000px">
+    <div class="mhead"><h3>สร้างรอบจ่าย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="form"><div><label>วันจ่าย *</label><input type="date" id="nDate"></div><div class="w3"><label>หมายเหตุ</label><input id="nNote" maxlength="400"></div></div>
+      <div id="cand"></div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><b id="nSum"></b><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCreate">สร้างรอบ (ร่าง)</button></div>
+  </div></div>
+  <div class="mback" id="dRun"><div class="mbox" style="max-width:1000px">
+    <div class="mhead"><h3 id="rT">รอบจ่าย</h3><span id="rSt"></span><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><p class="note" id="rInfo"></p><div id="rLines"></div>
+      <div class="form"><div class="w4"><label>เหตุผลที่ยกเลิกรอบ</label><input id="rWhy" maxlength="300"></div></div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button>
+      <button class="btn danger" id="bVoid">ยกเลิกรอบ</button><a class="btn" id="bCsv">ไฟล์โอนเงิน (CSV)</a>
+      <button class="btn primary" id="bApprove">อนุมัติ</button><button class="btn primary" id="bPay">บันทึกจ่าย</button></div>
+  </div></div>
+</main>
+<script src="payrun.js"></script>
+</body>
+</html>

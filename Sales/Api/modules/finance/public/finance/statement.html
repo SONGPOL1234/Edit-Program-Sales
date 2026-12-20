@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบแจ้งยอดลูกค้า</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ใบแจ้งยอดลูกค้า</h1>
+  <span class="nav"><a href="collect.html#aging">อายุหนี้</a> · <a href="../account/">ลูกหนี้</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ลูกค้าที่มีใบแจ้งหนี้ค้างชำระ · พิมพ์ใบแจ้งยอดเป็น PDF หรือกดส่งทางอีเมล (เข้าคิวส่งภายใน 5 นาที ต้องตั้ง SMTP_HOST)
+    · «รับอัตโนมัติ» = ส่งใบแจ้งยอดทุกเดือนในวันที่ตั้งไว้ ทำงานเฉพาะเมื่อผู้จัดการเปิดส่งอัตโนมัติที่หน้า <a href="settings.html">ค่าตั้งบัญชี</a></p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3 id="dT">ใบแจ้งยอด</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="kpis" id="aging"></div>
+      <div class="form">
+        <div class="w3"><label>อีเมลผู้รับ</label><input id="email" type="email" maxlength="200"></div>
+        <div class="chk"><label><input type="checkbox" id="optin"> รับอัตโนมัติทุกเดือน</label></div>
+      </div>
+      <h3>ประวัติการส่ง</h3><div class="gridwrap"><table class="grid"><thead><tr><th>ส่งเมื่อ</th><th>ถึง</th><th class="r">ยอด</th><th>โดย</th></tr></thead><tbody id="log"></tbody></table></div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button>
+      <button class="btn" id="bOpt">บันทึกการรับอัตโนมัติ</button><a class="btn" id="bPrint" target="_blank">พิมพ์ / PDF</a><button class="btn primary" id="bSend">ส่งอีเมล</button></div>
+  </div></div>
+</main>
+<script src="statement.js"></script>
+</body>
+</html>

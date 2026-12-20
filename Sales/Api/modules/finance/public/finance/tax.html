@@ -16,16 +16,48 @@
 </header>
 <main>
   <div class="utabs" id="tabs">
-    <button data-t="out">ภาษีขาย</button><button data-t="in">ภาษีซื้อ</button><button data-t="pp30">ภ.พ.30</button><button data-t="wht">หัก ณ ที่จ่าย</button>
+    <button data-t="out">ภาษีขาย</button><button data-t="in">ภาษีซื้อ</button><button data-t="pp30">ภ.พ.30</button><button data-t="wht">หัก ณ ที่จ่าย</button><button data-t="issues">ตรวจภาษีซื้อ</button><button data-t="files">รายงานและไฟล์ยื่น</button><button data-t="parties">ทะเบียนผู้ขาย</button>
   </div>
   <section id="out"><div id="outList"></div>
     <p class="note">จากใบกำกับภาษี/ใบเสร็จ (RV) ในโปรแกรมเดิมที่ไม่ยกเลิก ตามวันที่ RV ใช้ยอดภาษีที่พิมพ์ในใบ หักใบลดหนี้ที่อ้าง RV · แยกธุรกิจตาม Subject ของ RV · ค่าอบรมที่ไม่ได้ออก RV ในโปรแกรมเดิมไม่อยู่ในนี้</p></section>
   <section id="in" hidden><div id="inList"></div>
     <p class="note">ตั้งหนี้ (AP) และค่าใช้จ่ายมี VAT (EI) ในโปรแกรมเดิม + สมุดรายจ่ายที่อนุมัติแล้ว + ใบรับของจัดซื้อ (PO ที่ตั้งหนี้ในโปรแกรมเดิมแล้วไม่นับซ้ำ) ตามวันที่เอกสาร</p></section>
   <section id="pp30" hidden><div id="ppList"></div>
-    <p class="note">ภาษีขาย − ภาษีซื้อ รายเดือน ใช้ตรวจก่อนยื่น ภ.พ.30 · ยอดบวก = ต้องชำระ ยอดลบ = เครดิตภาษียกไป</p></section>
+    <p class="note">ภาษีขาย − ภาษีซื้อที่ใช้สิทธิ์ได้ รายเดือน ใช้ตรวจก่อนยื่น ภ.พ.30 · ภาษีซื้อที่ซ้ำหรือใบกำกับเกิน 6 เดือนไม่นับ (ดูแท็บ ตรวจภาษีซื้อ)
+      · เครดิตภาษียกไปเดือนถัดไป เริ่มนับจากมกราคมของปีที่เลือก (เครดิตยกมาจากปีก่อนต้องบวกเอง)</p></section>
   <section id="wht" hidden><div id="whtList"></div>
     <p class="note">หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) ที่บริษัทหักผู้รับเงิน ในโปรแกรมเดิม แยกแบบที่ยื่น · ส่วนที่ลูกค้าหักบริษัทอยู่ที่หน้ารับเงิน</p></section>
+  <section id="issues" hidden><div id="issueList"></div>
+    <p class="note">ตรวจภาษีซื้อรายใบก่อนยื่น : <b>ซ้ำ</b> (ผู้ขายเดียวกันเลขใบกำกับเดียวกัน) และ <b>เกิน 6 เดือน</b> (นับจากวันที่ใบกำกับถึงเดือนที่ขอคืน) ใช้สิทธิ์ไม่ได้ และกันการปิดงวด
+      · ไม่มีเลขผู้เสียภาษี / เลขไม่ผ่านหลักตรวจสอบ / ไม่มีเลขใบกำกับ / อัตราไม่ใช่ 7% เป็นคำเตือน : แก้เลขภาษีที่แท็บ ทะเบียนผู้ขาย แก้วันที่ใบกำกับที่เอกสาร APN หรือรายจ่าย</p></section>
+  <section id="files" hidden>
+    <div class="panel"><div class="form">
+      <div><label>เดือน</label><input type="month" id="fMonth"></div>
+      <div class="w3"><label>ดาวน์โหลด</label><div class="pills">
+        <a class="btn" id="fOut">รายงานภาษีขาย (CSV)</a> <a class="btn" id="fIn">รายงานภาษีซื้อ (CSV)</a>
+        <a class="btn" id="f3">ภ.ง.ด.3 (TXT)</a> <a class="btn" id="f53">ภ.ง.ด.53 (TXT)</a>
+        <a class="btn" id="f3c">ภ.ง.ด.3 (CSV)</a> <a class="btn" id="f53c">ภ.ง.ด.53 (CSV)</a></div></div>
+    </div></div>
+    <div id="lineList"></div>
+    <p class="note">รายงานภาษีซื้อใช้วันที่และเลขที่ใบกำกับของผู้ขาย (ถ้ามี) · ไฟล์ ภ.ง.ด.3 / 53 คั่นด้วย | ลำดับ เลขผู้เสียภาษี สาขา ชื่อ ที่อยู่ วันที่จ่าย (พ.ศ.) ประเภทเงินได้ อัตรา เงินได้ ภาษี เงื่อนไข เลขหนังสือรับรอง
+      · <b>ก่อนยื่นจริงครั้งแรก ให้นำเข้าโปรแกรมแปลงข้อมูลของกรมสรรพากร (RD Prep) แล้วเทียบคอลัมน์ก่อน</b> รูปแบบของกรมฯ อาจเปลี่ยน</p></section>
+  <section id="parties" hidden><div id="partyList"></div>
+    <p class="note">เลขผู้เสียภาษีและสาขาที่ใช้ในรายงานภาษีซื้อ ค้นจากทะเบียนนี้ก่อน แล้วจึงทะเบียนผู้ขายจัดซื้อและโปรแกรมเดิม (ชื่อต้องตรงกับในเอกสาร)
+      · เลขบัญชีธนาคารใช้ในไฟล์โอนเงินของรอบจ่ายผู้ขาย</p></section>
+  <div class="mback" id="dParty"><div class="mbox" style="max-width:600px">
+    <div class="mhead"><h3>ข้อมูลผู้ขาย / คู่ค้า</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w4"><label>ชื่อตามเอกสาร *</label><input id="pName" maxlength="200"></div>
+      <div class="w2"><label>เลขผู้เสียภาษี 13 หลัก</label><input id="pTax" maxlength="17" inputmode="numeric"></div>
+      <div class="w2"><label>สาขา (00000 = สำนักงานใหญ่)</label><input id="pBranch" maxlength="5" inputmode="numeric"></div>
+      <div class="w2"><label>ธนาคาร</label><input id="pBank" maxlength="100"></div>
+      <div class="w2"><label>เลขบัญชี</label><input id="pAcct" maxlength="20" inputmode="numeric"></div>
+      <div class="w2"><label>ชื่อบัญชี</label><input id="pAcctName" maxlength="200"></div>
+      <div class="w2"><label>อีเมล</label><input id="pEmail" type="email" maxlength="200"></div>
+      <p class="note w4" id="pChk"></p>
+    </div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn danger" id="pDel">ลบ</button><button class="btn primary" id="pSave">บันทึก</button></div>
+  </div></div>
 </main>
 <script src="tax.js"></script>
 </body>

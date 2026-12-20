@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เงินสดย่อย</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>เงินสดย่อย</h1>
+  <span class="nav"><a href="expense.html">ค่าใช้จ่าย</a> · <a href="settings.html">ค่าตั้งบัญชี</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="sum"></div>
+  <div id="list"></div>
+  <h3>เบิกชดเชย</h3>
+  <div id="repl"></div>
+  <p class="note">ระบบวงเงินคงที่ : จ่ายออกด้วยใบสำคัญจ่ายเงินสดย่อย (PCV) ได้ไม่เกินเงินคงเหลือ แล้วเบิกชดเชยจากธนาคารเท่ายอดที่จ่าย ให้เงินในมือกลับเท่าวงเงิน
+    · วงเงินตั้งที่หน้า ค่าตั้งบัญชี (ผู้จัดการ) · ใบที่เบิกชดเชยแล้วยกเลิกไม่ได้ · ลงสมุดรายวันอัตโนมัติ (ค่าใช้จ่าย / เงินสดย่อย และ เงินสดย่อย / ธนาคาร)</p>
+  <div class="mback" id="dV"><div class="mbox" style="max-width:600px">
+    <div class="mhead"><h3>ใบสำคัญจ่ายเงินสดย่อย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>วันที่ *</label><input id="vDate" type="date"></div><div class="w3"><label>ผู้รับเงิน *</label><input id="vPayee" maxlength="200"></div>
+      <div class="w4"><label>รายการ *</label><input id="vTitle" maxlength="200"></div>
+      <div><label>จำนวนเงิน (รวมภาษี) *</label><input id="vAmt" type="number" min="0" step="0.01"></div><div><label>ภาษีซื้อ</label><input id="vVat" type="number" min="0" step="0.01"></div>
+      <div><label>รหัสค่าใช้จ่าย</label><input id="vExp" maxlength="15" list="expCodes"></div><div><label>เลขใบเสร็จ</label><input id="vRcpt" maxlength="40"></div>
+      <div class="w4"><label>เหตุผลที่ยกเลิก</label><input id="vWhy" maxlength="300"></div>
+    </div></div>
+    <datalist id="expCodes"></datalist>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn danger" id="vVoid">ยกเลิกใบ</button><button class="btn primary" id="vSave">บันทึก</button></div>
+  </div></div>
+  <div class="mback" id="dR"><div class="mbox" style="max-width:520px">
+    <div class="mhead"><h3>เบิกชดเชยเงินสดย่อย</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div class="w2"><label>วันที่เบิก *</label><input id="rDate" type="date"></div><div class="w2"><label>อ้างอิงธนาคาร</label><input id="rRef" maxlength="60" placeholder="เลขเช็ค / โอน"></div>
+      <p class="note w4" id="rInfo"></p></div></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="rSave">เบิกชดเชย</button></div>
+  </div></div>
+</main>
+<script src="petty.js"></script>
+</body>
+</html>

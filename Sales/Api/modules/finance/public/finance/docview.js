@@ -239,6 +239,20 @@ async function show(kind, no, extra) {
     else if (DocView.extra[kind]) DocView.extra[kind](h, q("[data-acts]"));
     if (kind === "iv" || kind === "rv") q("[data-acts]").insertAdjacentHTML("beforeend",
       ` <a class="btn" target="_blank" rel="noopener" href="/api/account/etax/${kind}/${encodeURIComponent(no)}/xml">e-Tax XML</a>`);
+    /* e-Tax Invoice by Email : เข้าคิวส่ง PDF ให้ลูกค้า + สำเนาถึงระบบรับของ สพธอ. (ต้องเปิดที่หน้า ค่าตั้งบัญชี) */
+    if (kind === "iv" || kind === "rv") {
+      q("[data-acts]").insertAdjacentHTML("beforeend", ` <button class="btn" data-etaxmail>ส่ง e-Tax ทางอีเมล</button>`);
+      q("[data-etaxmail]").onclick = async () => {
+        const to = prompt("อีเมลลูกค้าที่จะรับ " + no + " (ระบบจะสำเนาถึงระบบรับของ สพธอ. ตามค่าตั้ง)", h.email || "");
+        if (!to) return;
+        try {
+          const r = await fetch("/api/account/etax-mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, no, to }) });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || r.status);
+          alert("เข้าคิวส่งแล้ว : " + to + (j.cc ? " (สำเนา " + j.cc + ")" : ""));
+        } catch (e) { alert("ส่งไม่ได้ : " + e.message); }
+      };
+    }
     if (["bl", "ct", "ap", "pm"].includes(kind)) q("[data-acts]").insertAdjacentHTML("beforeend",
       ` <a class="btn" download href="/api/account/doc/${kind}/${encodeURIComponent(no)}/pdf">บันทึก PDF</a>`);
   } catch (e) { q("[data-body]").innerHTML = ""; d.err("โหลดไม่ได้: " + e.message); }

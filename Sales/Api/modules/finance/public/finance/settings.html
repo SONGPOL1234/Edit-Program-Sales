@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ค่าตั้งบัญชี</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ค่าตั้งบัญชี</h1>
+  <span class="nav"><a href="issuer.html">ผู้ออกเอกสาร</a> · <a href="journal.html#gl">ผังบัญชี</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div class="panel">
+    <h3>พร้อมเพย์บนใบแจ้งหนี้ / ใบวางบิล / ใบแจ้งยอด</h3>
+    <div class="form">
+      <div class="w2"><label>เลขพร้อมเพย์ (เลขผู้เสียภาษีบริษัท 13 หลัก / มือถือ 10 หลัก)</label><input id="ppId" maxlength="20" inputmode="numeric"></div>
+      <div class="w2 chk"><label><input type="checkbox" id="ppOn"> แสดง QR พร้อมเพย์ตามยอดบนเอกสารที่พิมพ์</label></div>
+      <p class="note w4">QR โอนพร้อมเพย์ไม่มีเลขอ้างอิงกลับมาจากธนาคาร จึงยังต้องจับคู่เงินเข้าที่หน้ากระทบยอดธนาคารเหมือนเดิม (ใบพิมพ์ขอให้ลูกค้าแจ้งเลขที่ใบเมื่อโอน)</p>
+    </div>
+    <h3>อีเมลถึงลูกค้า (ส่งผ่านคิว outbox ต้องตั้ง SMTP_HOST)</h3>
+    <div class="form">
+      <div class="w2 chk"><label><input type="checkbox" id="etaxOn"> เปิดปุ่ม «ส่ง e-Tax ทางอีเมล» ที่ใบกำกับ / ใบเสร็จ</label></div>
+      <div class="w2"><label>สำเนาถึง (ระบบรับของ สพธอ. สำหรับ e-Tax Invoice by Email)</label><input id="etaxCc" type="email" maxlength="200"></div>
+      <div class="w2 chk"><label><input type="checkbox" id="stmOn"> ส่งใบแจ้งยอดอัตโนมัติทุกเดือน (เฉพาะลูกค้าที่เปิดรับ)</label></div>
+      <div><label>วันที่ส่งของทุกเดือน (1–28)</label><input id="stmDay" type="number" min="1" max="28" step="1"></div>
+      <p class="note w4">e-Tax by Email ส่ง PDF/A-3 ที่ระบบสร้าง ยังไม่ได้ลงลายมือชื่อดิจิทัล · ก่อนใช้แทนใบกระดาษต้องลงทะเบียนกับกรมสรรพากรและตรวจเงื่อนไขของ สพธอ. ก่อน
+        · ใบแจ้งยอดอัตโนมัติต้องลงทะเบียนงาน «Sales - Statement» (Register-SalesJobs.ps1) และตั้ง SMTP_HOST</p>
+    </div>
+    <h3>เงินสดย่อย</h3>
+    <div class="form"><div><label>วงเงินสดย่อย (บาท)</label><input id="petty" type="number" min="0" step="0.01"></div></div>
+    <div class="form"><div class="acts"><span class="err" id="err"></span><button class="btn primary" id="bSave">บันทึก</button></div></div>
+  </div>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>

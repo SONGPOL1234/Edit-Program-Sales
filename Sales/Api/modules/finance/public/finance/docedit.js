@@ -52,7 +52,7 @@ function form(k, h, lines) {
   else if (k === "bl") html += `<div class="w4"><label>หมายเหตุ</label><input id="fNote" value="${esc(h.note || "")}"></div></div><div id="fChoose"></div>`;
   else if (k === "rv") html += `<div class="form">${field("วันที่", "fDate", "date")}<div class="w2"><label>ใบแจ้งหนี้</label><select id="fInv"></select></div>${field("หัก ณ ที่จ่าย %", "fWht", "number")}<div><label>รับโดย</label><select id="fPay"><option value="TRANSFER">โอน</option><option value="CASH">เงินสด</option><option value="CHEQUE">เช็ค</option><option value="OTHER">อื่น ๆ</option></select></div>${field("ธนาคาร", "fBank")}${field("สาขา", "fBranch")}${field("เลขเช็ค/บัญชี", "fChq")}${field("วันที่เช็ค/โอน", "fChqD", "date")}<div class="w4"><label>หมายเหตุ</label><input id="fNote"></div></div>`;
   else if (k === "ct") html += `<div><label>อ้าง</label><select id="fRefKind"><option value="INV">ใบแจ้งหนี้</option><option value="RV">ใบกำกับ</option></select></div><div class="w2"><label>เอกสาร</label><select id="fRef"></select></div><div class="w4"><label>หมายเหตุ</label><input id="fNote"></div></div><div id="fCt"></div>`;
-  else if (k === "ap") html += `<div class="form">${field("วันที่", "fDate", "date")}${field("ครบกำหนด", "fDue", "date")}<div class="w2"><label>ผู้ขาย</label><input id="fSup" value="${esc(h.supp || "")}"></div>${field("ใบกำกับผู้ขาย", "fSupInv")}${field("PO", "fPo")}${field("รหัสค่าใช้จ่าย", "fExp")}${field("ก่อน VAT", "fNet", "number")}${field("VAT %", "fVat", "number")}${field("หัก ณ ที่จ่าย %", "fWht", "number")}<div class="w4"><label>หมายเหตุ</label><input id="fNote"></div></div>`;
+  else if (k === "ap") html += `<div class="form">${field("วันที่", "fDate", "date")}${field("ครบกำหนด", "fDue", "date")}<div class="w2"><label>ผู้ขาย</label><input id="fSup" value="${esc(h.supp || "")}"></div>${field("ใบกำกับผู้ขาย", "fSupInv")}${field("วันที่ใบกำกับ", "fSupDate", "date")}${field("PO", "fPo")}${field("รหัสค่าใช้จ่าย", "fExp")}${field("ก่อน VAT", "fNet", "number")}${field("VAT %", "fVat", "number")}${field("หัก ณ ที่จ่าย %", "fWht", "number")}<div class="w4"><label>หมายเหตุ</label><input id="fNote"></div></div>`;
   else html += `<div class="form">${field("วันที่จ่าย", "fDate", "date")}<div><label>จ่ายโดย</label><select id="fPay"><option value="TRANSFER">โอน</option><option value="CASH">เงินสด</option><option value="CHEQUE">เช็ค</option><option value="OTHER">อื่น ๆ</option></select></div>${field("ธนาคาร", "fBank")}${field("เลขเช็ค/บัญชี", "fChq")}<div class="w4"><label>หมายเหตุ</label><input id="fNote"></div></div><div id="fChoose"></div>`;
   $("[data-body]").innerHTML = html;
   const set = (id, v) => { const n = document.getElementById(id); if (n && v != null) n.value = v; };
@@ -61,7 +61,7 @@ function form(k, h, lines) {
   set("fVat", h.vatPct == null ? 7 : h.vatPct); set("fDisc", h.discount || 0); set("fNote", h.note || "");
   set("fWht", h.whtPct == null ? 0 : h.whtPct); set("fPay", h.pay || "TRANSFER"); set("fBank", h.bank || "");
   set("fBranch", h.branch || ""); set("fChq", h.chequeNo || ""); set("fNet", h.total || h.net || "");
-  set("fSup", h.supp || ""); set("fSupInv", h.supInv || ""); set("fExp", h.expCode || ""); set("fRefKind", h.refKind || "INV");
+  set("fSup", h.supp || ""); set("fSupInv", h.supInv || ""); set("fSupDate", h.supDate || ""); set("fExp", h.expCode || ""); set("fRefKind", h.refKind || "INV");
   if (k === "iv") {
     const tb = document.querySelector("#fLines tbody");
     (lines && lines.length ? lines : [{}]).forEach(l => tb.insertAdjacentHTML("beforeend", lineRow(l)));
@@ -132,7 +132,7 @@ function payload() {
   } else if (kind === "bl") { body.cid = v("fCid"); body.billDate = v("fBill"); body.invoices = checked("#fChoose"); }
   else if (kind === "rv") { body.invNo = v("fInv"); body.whtPct = +v("fWht") || 0; body.pay = v("fPay"); body.bank = v("fBank"); body.branch = v("fBranch"); body.chequeNo = v("fChq"); body.chequeDate = v("fChqD"); }
   else if (kind === "ct") { body.refKind = v("fRefKind"); body.refNo = v("fRef"); body.lines = [...document.querySelectorAll("[data-new]")].map(n => ({ item: +n.dataset.new, price: +n.value })); }
-  else if (kind === "ap") { body.due = v("fDue"); body.supplier = v("fSup"); body.supInv = v("fSupInv"); body.po = v("fPo"); body.expCode = v("fExp"); body.net = +v("fNet"); body.vatPct = +v("fVat") || 0; body.whtPct = +v("fWht") || 0; }
+  else if (kind === "ap") { body.due = v("fDue"); body.supplier = v("fSup"); body.supInv = v("fSupInv"); body.supDate = v("fSupDate") || null; body.po = v("fPo"); body.expCode = v("fExp"); body.net = +v("fNet"); body.vatPct = +v("fVat") || 0; body.whtPct = +v("fWht") || 0; }
   else { body.pay = v("fPay"); body.bank = v("fBank"); body.chequeNo = v("fChq"); body.aps = checked("#fChoose"); }
   return body;
 }

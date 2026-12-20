@@ -78,7 +78,7 @@ $("bSave").onclick = async () => {
   catch (e) { dlg.err(e.message); }
 };
 $("xSave").onclick = async () => {
-  try { const r = await api("/api/account/expense-doc", { id: docRow.id, expCode: $("xCode").value, supInv: $("xInv").value }); dDoc.close(); await load(); alert("ออกเลข " + r.no); }
+  try { const r = await api("/api/account/expense-doc", { id: docRow.id, expCode: $("xCode").value, supInv: $("xInv").value, supDate: $("xInvDate").value || null }); dDoc.close(); await load(); alert("ออกเลข " + r.no); }
   catch (e) { dDoc.err(e.message); }
 };
 $("list").addEventListener("click", async e => {
@@ -92,7 +92,7 @@ $("list").addEventListener("click", async e => {
     const k = docKind(docRow);
     $("xT").textContent = "ออกเลข " + k + (k === "EI" ? " ค่าใช้จ่ายมี VAT" : " ค่าใช้จ่ายไม่มี VAT");
     $("xInfo").textContent = `${ListView.date(docRow.date)} · ${docRow.payee} · ${docRow.title} · ${ListView.money(docRow.amount)} บาท` + (k === "EI" ? ` (ภาษีซื้อ ${ListView.money(docRow.vat)})` : "");
-    $("xInvBox").hidden = k !== "EI"; $("xInv").value = "";
+    $("xInvBox").hidden = $("xInvDateBox").hidden = k !== "EI"; $("xInv").value = ""; $("xInvDate").value = "";
     dDoc.open();
     return;
   }

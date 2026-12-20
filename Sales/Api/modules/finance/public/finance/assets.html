@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ทะเบียนสินทรัพย์</title>
+<link rel="stylesheet" href="../shared/sales.css">
+<script src="../shared/auth.js"></script>
+<script src="../shared/nav.js"></script>
+<script src="../shared/listview.js"></script>
+</head>
+<body>
+<header>
+  <h1>ทะเบียนสินทรัพย์</h1>
+  <span class="nav"><a href="journal.html">สมุดรายวัน</a> · <a href="petty.html">เงินสดย่อย</a></span>
+  <span class="asof" id="asof">กำลังโหลด…</span>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">ค่าเสื่อมราคาวิธีเส้นตรงรายเดือน : (ราคาทุน − ราคาซาก) ÷ อายุ (เดือน) เริ่มเดือนที่ได้มา เดือนสุดท้ายปัดเศษให้ครบ หยุดก่อนเดือนที่จำหน่าย
+    · ค่าเสื่อมลงสมุดรายวันอัตโนมัติ (ค่าเสื่อมราคา / ค่าเสื่อมสะสม) · เมื่อเดือนที่คิดค่าเสื่อมปิดงวดแล้ว แก้ราคาทุน อายุ หรือวันที่ได้มาไม่ได้ ให้บันทึกจำหน่ายแทน</p>
+  <div class="mback" id="dlg"><div class="mbox" style="max-width:720px">
+    <div class="mhead"><h3 id="dT">สินทรัพย์</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div class="form">
+      <div><label>รหัส *</label><input id="fCode" maxlength="30"></div><div class="w3"><label>ชื่อ *</label><input id="fName" maxlength="200"></div>
+      <div><label>หมวด</label><input id="fCat" maxlength="60" list="cats"></div><div><label>ที่ตั้ง / ผู้ใช้</label><input id="fLoc" maxlength="100"></div>
+      <div><label>วันที่ได้มา *</label><input id="fDate" type="date"></div><div><label>เอกสารซื้อ</label><input id="fRef" maxlength="40" placeholder="APN / ใบรับของ"></div>
+      <div><label>ราคาทุน *</label><input id="fCost" type="number" min="0" step="0.01"></div><div><label>ราคาซาก</label><input id="fSalv" type="number" min="0" step="0.01" value="1"></div>
+      <div><label>อายุ (เดือน) *</label><input id="fLife" type="number" min="1" max="600" step="1" value="60"></div><div><label>ค่าเสื่อม / เดือน</label><input id="fPer" disabled></div>
+      <div class="w4"><label>หมายเหตุ</label><input id="fNote" maxlength="400"></div>
+    </div>
+    <div id="dispBox"><h3>จำหน่าย / ยกเลิก</h3><div class="form">
+      <div><label>วันที่จำหน่าย</label><input id="xDate" type="date"></div><div><label>ราคาขาย</label><input id="xAmt" type="number" min="0" step="0.01"></div>
+      <div class="w2"><label>หมายเหตุ / เหตุผล</label><input id="xNote" maxlength="300"></div></div></div>
+    <div id="sched"></div></div>
+    <datalist id="cats"><option>เครื่องมือวัด</option><option>อุปกรณ์สำนักงาน</option><option>คอมพิวเตอร์</option><option>ยานพาหนะ</option><option>ส่วนปรับปรุงอาคาร</option></datalist>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button>
+      <button class="btn danger" id="bVoid">ยกเลิก (บันทึกผิด)</button><button class="btn" id="bDisp">บันทึกจำหน่าย</button><button class="btn primary" id="bSave">บันทึก</button></div>
+  </div></div>
+</main>
+<script src="assets.js"></script>
+</body>
+</html>

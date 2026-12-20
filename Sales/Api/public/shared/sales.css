@@ -448,6 +448,9 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
 .qf .tot,.qf .ft{display:grid;grid-template-columns:1fr 260px;gap:10px;margin-top:4px}
 .qf .tot table td{font-size:11.5px}
 .qf .words{border:1px solid var(--print-line);padding:6px 8px;font-weight:600;background:var(--print-tint)}
+/* QR พร้อมเพย์บนใบแจ้งหนี้ / ใบวางบิล (GET /api/account/promptpay.svg) */
+.qf .qr{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12px}
+.qf .qr img{width:96px;height:96px;border:1px solid var(--print-line)}
 .qf .terms{font-size:11px;margin-top:8px;white-space:pre-line}
 .qf .sig{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:34px;text-align:center;font-size:11px}
 .qf .sig .ln{border-top:1px solid var(--print-ink);margin-top:40px;padding-top:4px}
