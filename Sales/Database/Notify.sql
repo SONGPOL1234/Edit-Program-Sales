@@ -249,6 +249,9 @@ BEGIN
         WHERE REPLACE(REPLACE(LOWER(u.SaleName), N'' '', N''''), N''.'', N'''') = g.SK
            OR EXISTS (SELECT 1 FROM dbo.Sys_UserRole r WHERE r.LoginName = u.LoginName AND r.IsActive = 1 AND r.RoleCode = ''SALES_MGR'');';
 
+    /* งานบัญชี (Account_Usability.sql ขั้น 67) : รอบจ่ายรออนุมัติ / ถึงวันจ่าย และกำหนดยื่นภาษี */
+    IF OBJECT_ID('dbo.sp_Ac_NotifyAdd') IS NOT NULL EXEC dbo.sp_Ac_NotifyAdd;
+
     DELETE n
     FROM dbo.Sys_Notify n
     WHERE n.Source = 'JOB' AND n.ReadAt IS NULL
