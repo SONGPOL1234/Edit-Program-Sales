@@ -136,6 +136,9 @@ IF OBJECT_ID(N'dbo.Ac_Setting') IS NULL OR OBJECT_ID(N'dbo.v_Ac_Journal') IS NUL
 IF OBJECT_ID(N'dbo.Ac_Attach') IS NULL OR OBJECT_ID(N'dbo.Ac_BankProfile') IS NULL OR OBJECT_ID(N'dbo.sp_Ac_NotifyAdd') IS NULL OR COL_LENGTH(N'dbo.Ac_Setting', N'AttachRequiredOver') IS NULL
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Sys_RefreshNotify')) NOT LIKE N'%sp_Ac_NotifyAdd%'
     THROW 50950, N'ยังไม่มีงานบัญชีใช้ง่ายขึ้น (นำเข้า statement แนบรูป แจ้งเตือนรอบจ่ายและภาษี) : รัน Account_Usability.sql และ Notify.sql', 1;
+IF OBJECT_ID(N'dbo.Sys_SavedView') IS NULL OR OBJECT_ID(N'dbo.Sys_UserPref') IS NULL OR OBJECT_ID(N'dbo.Tr_SelfCheckIn') IS NULL OR OBJECT_ID(N'dbo.sp_Qt_NotifyAdd') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Sys_RefreshNotify')) NOT LIKE N'%sp_Qt_NotifyAdd%'
+    THROW 50951, N'ยังไม่มีตัวกรองที่บันทึกไว้ ค่าผู้ใช้ เช็กชื่อด้วย QR และแจ้งเตือนเซลล์ : รัน Usability_Common.sql และ Notify.sql', 1;
 IF OBJECT_ID(N'dbo.Cust_PortalBooking') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBook') IS NULL OR OBJECT_ID(N'dbo.sp_Cust_PortalBookingSet') IS NULL
     THROW 50932, N'ยังไม่มีการขอนัดจากพอร์ทัล : รัน Portal_Booking.sql', 1;
 IF OBJECT_ID(N'dbo.Sys_AssistantLog') IS NULL

@@ -251,6 +251,8 @@ BEGIN
 
     /* งานบัญชี (Account_Usability.sql ขั้น 67) : รอบจ่ายรออนุมัติ / ถึงวันจ่าย และกำหนดยื่นภาษี */
     IF OBJECT_ID('dbo.sp_Ac_NotifyAdd') IS NOT NULL EXEC dbo.sp_Ac_NotifyAdd;
+    /* เซลล์ (Usability_Common.sql ขั้น 68) : ลูกค้าเปิดดูใบแล้วยังไม่คุยต่อ และครบรอบใบที่ได้งานปีก่อน */
+    IF OBJECT_ID('dbo.sp_Qt_NotifyAdd') IS NOT NULL EXEC dbo.sp_Qt_NotifyAdd;
 
     DELETE n
     FROM dbo.Sys_Notify n

@@ -64,5 +64,6 @@ $SalesInstallOrder = @(
     @{ N = 61; File = 'Database\Sales_Growth.sql' },
     @{ N = 62; File = 'Database\Outbox.sql' },
     @{ N = 63; File = 'Database\Account_Tools.sql' },
-    @{ N = 67; File = 'Database\Account_Usability.sql' }
+    @{ N = 67; File = 'Database\Account_Usability.sql' },
+    @{ N = 68; File = 'Database\Usability_Common.sql' }
 )
