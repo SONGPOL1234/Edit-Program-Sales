@@ -1120,7 +1120,7 @@ paths:
   /api/account/bank-import:
     post:
       tags: [finance]
-      summary: "account bank-import"
+      summary: "นำเข้า statement {csv} หรือ {rows:[{date,amount,detail,ref}], fileName, profile, autoMatch} : ข้ามแถวที่มีแล้ว บันทึกประวัติ และจับคู่อัตโนมัติต่อได้"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
@@ -2613,6 +2613,88 @@ paths:
     post:
       tags: [finance]
       summary: "เบิกชดเชยใบที่รอทั้งหมดถึงวันที่ {date, bankRef}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/parties/suggest:
+    get:
+      tags: [finance]
+      summary: "ชื่อผู้ขาย / ผู้รับเงินจากทะเบียนบัญชี ทะเบียนจัดซื้อ โปรแกรมเดิม และที่เคยใช้ พร้อมเลขผู้เสียภาษี"
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/assist/today:
+    get:
+      tags: [finance]
+      summary: "งานบัญชีที่ต้องทำ : รอบจ่ายรออนุมัติ / ถึงวันจ่าย ภาษีซื้อที่ต้องตรวจ เงินสดย่อย ปิดงวดเดือนก่อน กำหนดยื่นภาษี"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/statement/send-bulk:
+    post:
+      tags: [finance]
+      summary: "ส่งใบแจ้งยอดหลายลูกค้า {cids} อีเมลจากที่ขอรับไว้หรือทะเบียนลูกค้า ข้ามรายที่ไม่มีอีเมล"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/bank/profiles:
+    get:
+      tags: [finance]
+      summary: "รูปแบบคอลัมน์ไฟล์ statement ที่บันทึกไว้ และประวัติการนำเข้า"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [finance]
+      summary: "บันทึก / ลบรูปแบบ {name, map:{skip,date,detail,amount,debit,credit,ref,dateFmt,sep}, remove}"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/attach:
+    post:
+      tags: [finance]
+      summary: "แนบรูป / PDF (ตัวไฟล์ทั้งก้อน ไม่เกิน 10 MB) กับรายจ่าย EXP ใบสำคัญเงินสดย่อย PCV หรือตั้งหนี้ AP"
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: id, in: query, required: true, schema: { type: integer } }
+        - { name: name, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/attach/list:
+    get:
+      tags: [finance]
+      summary: "ไฟล์แนบของเอกสาร"
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: id, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/attach/count:
+    get:
+      tags: [finance]
+      summary: "จำนวนไฟล์แนบต่อเอกสาร และเกณฑ์ที่ต้องแนบ"
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/attach/file:
+    get:
+      tags: [finance]
+      summary: "เปิดไฟล์แนบ"
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/account/attach-remove:
+    post:
+      tags: [finance]
+      summary: "เอาไฟล์แนบออก {id} : ผู้แนบหรือผู้จัดการ"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
