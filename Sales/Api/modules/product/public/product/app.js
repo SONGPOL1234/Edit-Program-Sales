@@ -6,6 +6,8 @@ const esc = ListView.esc, fmt = ListView.num, fmtM = ListView.money;
 /* รับ / จ่าย / ปรับยอด และเพิ่มสินค้า : เจ้าหน้าที่ ผู้จัดการ ผู้ดูแลระบบ (ตรงกับสิทธิ์ใน server.js) */
 const AU = await window.authReady.catch(() => ({ roles: [] }));
 const CAN_STOCK = (AU.roles || []).some(r => ["STAFF", "SALES_MGR", "GM", "MD", "ADMIN"].includes(r));
+/* ขอซื้อได้ตามสิทธิ์ของหน้าจัดซื้อ (procurement/perm.js ASK) */
+const CAN_PR = (AU.roles || []).some(r => ["SALE", "STAFF", "TECH", "ACCOUNT", "SALES_MGR", "GM", "MD", "ADMIN"].includes(r));
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   let r;
@@ -22,7 +24,7 @@ const dP = ListView.dialog("dlgP"), dM = ListView.dialog("dlgM"), dG = ListView.
 let D = { products: [], moves: [], sales: [], categories: [] };
 ListView.tabs("tabs");
 const stock = ListView($("stockList"), {
-  search: { ph: "SKU ชื่อ ยี่ห้อ รุ่น", keys: ["sku", "name", "brand", "model"] },
+  search: { ph: "SKU ชื่อ ยี่ห้อ รุ่น", keys: ["sku", "name", "brand", "model"], scan: true },
   selects: [{ k: "category", label: "หมวด", all: "ทุกหมวด" }, { k: "supplierName", label: "ผู้ขาย", all: "ทุกผู้ขาย" }, { k: "brand", label: "ยี่ห้อ", all: "ทุกยี่ห้อ" }],
   chips: { k: "st", label: "สต็อก", tones: ST },
   kpis: [
@@ -34,13 +36,51 @@ const stock = ListView($("stockList"), {
   ],
   cols: [{ k: "sku", t: "SKU", type: "key" }, { k: "name", t: "ชื่อ", wrap: true, html: p => `${esc(p.name)}<span class="age">${esc([p.brand, p.model].filter(Boolean).join(" · "))}</span>` },
     { k: "category", t: "หมวด" }, { k: "onHand", t: "คงเหลือ", type: "num" }, { k: "available", t: "พร้อมขาย", type: "num" },
-    { k: "onOrder", t: "กำลังมา", type: "num" }, { k: "rop", t: "จุดสั่ง", type: "num" }, { k: "cost", t: "ทุนเฉลี่ย", type: "money" },
+    { k: "onOrder", t: "กำลังมา", type: "num", html: p => fmt(p.onOrder) + (p.openPr > 0 ? `<span class="age">ขอซื้อค้าง ${fmt(p.openPr)}</span>` : "") }, { k: "rop", t: "จุดสั่ง", type: "num" }, { k: "cost", t: "ทุนเฉลี่ย", type: "money" },
     { k: "price", t: "ราคา", type: "money" }, { k: "st", t: "สถานะ", type: "badge", tones: ST },
     { t: "", csv: false, sort: false, html: p => `<button class="btn sm" data-mv="${p.id}">รับ / จ่าย</button> <button class="btn sm" data-gp="${p.id}">GP</button>` }],
   title: "สินค้า", unit: "รายการ", csvName: "Stock", empty: "ยังไม่มีสินค้า กด + สินค้า เพื่อเพิ่ม", sort: { k: "sku" },
   actions: [{ t: "ตรวจ GP", on: () => openGp() }].concat(CAN_STOCK ? [{ t: "รับ / จ่าย / ปรับ", on: () => openMove() }, { t: "+ สินค้า", cls: "primary", on: () => openProduct() }] : []),
   onRow: p => openProduct(p),
+  /* ติ๊กสินค้าที่ต่ำกว่าจุดสั่ง (ยังไม่มีใบขอซื้อค้าง) แล้วออกใบขอซื้อพร้อมกัน */
+  select: CAN_PR ? { can: lowNoPr, actions: [{ t: "ขอซื้อที่เลือก", cls: "primary", on: openPr }] } : null,
 });
+function lowNoPr(p) { return p.active && (p.st === "LOW" || p.st === "OUT") && !(p.openPr > 0); }
+const suggestQty = p => Math.max(1, Math.ceil(p.rop * 2 - p.available - p.onOrder));
+let prRows = [];
+const dPr = ListView.dialog("dlgPr", { draft: false });
+function openPr(rows) {
+  prRows = rows.filter(lowNoPr);
+  if (!prRows.length) { alert("เลือกสินค้าที่ต่ำกว่าจุดสั่งและยังไม่มีใบขอซื้อค้าง"); return; }
+  $("prNeed").value = ymdShift(D.asof || new Date().toLocaleDateString("sv-SE"), 14);
+  $("prRows").innerHTML = prRows.map((p, i) => `<tr><td><b>${esc(p.sku)}</b></td><td class="wrap">${esc(p.name)}</td><td class="r">${fmt(p.available)}</td><td class="r">${fmt(p.onOrder)}</td><td class="r">${fmt(p.rop)}</td>
+    <td class="r"><input type="number" min="1" step="1" style="width:80px" data-prq="${i}" value="${suggestQty(p)}"></td><td class="r" data-pre="${i}">${fmtM(suggestQty(p) * p.cost)}</td></tr>`).join("");
+  dPr.open();
+}
+$("prRows").addEventListener("input", e => {
+  const i = e.target.dataset.prq; if (i == null) return;
+  $("prRows").querySelector(`[data-pre="${i}"]`).textContent = fmtM((+e.target.value || 0) * prRows[+i].cost);
+});
+$("bPr").onclick = async () => {
+  const btn = $("bPr"); dPr.err(""); btn.disabled = true;
+  const done = [], fail = [];
+  try {
+    for (const [i, p] of prRows.entries()) {
+      const qty = +$("prRows").querySelector(`[data-prq="${i}"]`).value;
+      if (!(qty > 0)) { fail.push(p.sku + " : จำนวนต้องมากกว่า 0"); continue; }
+      try {
+        const r = await fetch("/api/procurement/pr", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: p.id, qty, need: $("prNeed").value, desc: `${p.sku} ${p.name} (ต่ำกว่าจุดสั่ง ${fmt(p.rop)})`.slice(0, 200), est: Math.round(qty * p.cost * 100) / 100 }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || j.ok === false) throw new Error(j.error || r.status);
+        done.push(p.sku);
+      } catch (err) { fail.push(p.sku + " : " + err.message); }
+    }
+    if (fail.length) dPr.err("ส่งไม่ได้ " + fail.length + " รายการ : " + fail.join(" · "));
+    else dPr.close();
+    if (done.length) { alert("ออกใบขอซื้อแล้ว " + done.length + " รายการ ดูได้ที่หน้าจัดซื้อ"); stock.clearPicked(); await reload(); }
+  } finally { btn.disabled = false; }
+};
 const hist = ListView($("histList"), {
   search: { ph: "SKU เอกสาร ลูกค้า หมายเหตุ", keys: ["sku", "doc", "customer", "note", "by"] },
   selects: [{ k: "sku", label: "SKU", all: "ทุกรายการ" }],

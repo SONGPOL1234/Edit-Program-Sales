@@ -29,7 +29,10 @@ router.get('/data', wrap(async (req, res) => {
            OnOrder = ISNULL((SELECT SUM(l.Qty - l.QtyReceived)
                              FROM dbo.Pd_PurchaseOrderLine l
                              JOIN dbo.Pd_PurchaseOrder h ON h.VendorPONo = l.VendorPONo
-                             WHERE l.ProductId = p.ProductId AND h.Status IN ('DRAFT','SENT','PARTIAL')), 0)
+                             WHERE l.ProductId = p.ProductId AND h.Status IN ('DRAFT','SENT','PARTIAL')), 0),
+           /* ใบขอซื้อที่ยังไม่เป็น PO (ขอซื้อจากของต่ำกว่าจุดสั่งซ้ำไม่ได้) */
+           OpenPr = ISNULL((SELECT SUM(r.Qty) FROM dbo.Pd_PurchaseRequest r
+                             WHERE r.ProductId = p.ProductId AND r.Status NOT IN ('PO', 'CANCEL')), 0)
     FROM dbo.Pd_Product p
     JOIN dbo.Pd_Category c ON c.CategoryId = p.CategoryId
     ORDER BY p.Sku;
@@ -69,7 +72,7 @@ router.get('/data', wrap(async (req, res) => {
     products: q.recordsets[3].map(p => ({
       id: p.ProductId, sku: p.Sku, name: p.ProductName, brand: t(p.Brand), model: t(p.Model),
       categoryId: p.CategoryId, category: p.CategoryName, unit: p.Unit, supplier: t(p.SupplierCode),
-      onHand: n(p.OnHand), reserved: n(p.Reserved), available: n(p.Available), onOrder: n(p.OnOrder),
+      onHand: n(p.OnHand), reserved: n(p.Reserved), available: n(p.Available), onOrder: n(p.OnOrder), openPr: n(p.OpenPr),
       rop: n(p.ReorderPoint), cost: n(p.AvgCost), price: n(p.ListPrice), minGp: n(p.MinGPPct), active: !!p.Active,
       cycle: n(p.UsageCycleDays), lastSale: t(p.LastSale),
     })),

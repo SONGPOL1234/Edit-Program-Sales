@@ -89,6 +89,10 @@
       <div id="fulog"></div>
     </div>
   </section>
+  <div class="panel" id="prefBox" hidden>
+    <label class="chk"><input type="checkbox" id="briefMail"> รับสรุปงานทุกเช้า 07:30 ทางอีเมล</label>
+    <p class="note" id="briefMsg">นัดวันนี้ ใบที่ถึงรอบติดตาม ใบที่ลูกค้าเปิดดูแล้วยังไม่ได้คุย และแจ้งเตือนที่ยังไม่อ่าน ส่งไปที่อีเมลในบัญชีของคุณ</p>
+  </div>
 </main>
 <script>
 var rows = [], current = null;
@@ -331,10 +335,49 @@ document.getElementById("vSave").onclick = function () {
   .catch(function (e) { msg.textContent = e.message; })
   .then(function () { btn.disabled = false; });
 };
+/* ---- พูดแทนพิมพ์ (ภาษาไทย) : ใช้ระบบรู้จำเสียงของเบราว์เซอร์ เสียงถูกส่งไปแปลงที่บริการของผู้ผลิตเบราว์เซอร์ จึงเริ่มเมื่อกดปุ่มเท่านั้น ---- */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) ["vSub", "vDetail", "vNextAct", "note"].forEach(function (id) {
+  var input = document.getElementById(id); if (!input) return;
+  var b = document.createElement("button");
+  b.type = "button"; b.className = "btn sm"; b.textContent = "🎤 พูด"; b.style.marginTop = "4px";
+  b.title = "กดแล้วพูด ระบบพิมพ์ให้ (เสียงถูกส่งไปแปลงเป็นข้อความที่บริการของเบราว์เซอร์)";
+  input.insertAdjacentElement("afterend", b);
+  var rec = null;
+  b.onclick = function () {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = "th-TH"; rec.interimResults = false; rec.maxAlternatives = 1;
+    b.textContent = "■ หยุด"; b.classList.add("danger");
+    rec.onresult = function (e) {
+      var said = Array.prototype.map.call(e.results, function (r) { return r[0].transcript; }).join(" ").trim();
+      if (said) { input.value = (input.value ? input.value.replace(/\s+$/, "") + " " : "") + said; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    };
+    rec.onerror = function (e) { if (e.error === "not-allowed") alert("ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน"); };
+    rec.onend = function () { rec = null; b.textContent = "🎤 พูด"; b.classList.remove("danger"); };
+    try { rec.start(); } catch (e) { rec = null; b.textContent = "🎤 พูด"; b.classList.remove("danger"); }
+  };
+});
+/* ---- สรุปเช้าทางอีเมล (เลือกรับเอง ค่าเริ่มต้นไม่รับ) ---- */
+function loadPref() {
+  fetch("/api/me/pref").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d || !d.ready) return;
+    var box = document.getElementById("prefBox"), cb = document.getElementById("briefMail"), msg = document.getElementById("briefMsg");
+    box.hidden = false;
+    cb.checked = d.prefs["brief.mail"] === "1";
+    if (!d.email) { cb.disabled = !cb.checked; msg.textContent = "บัญชีของคุณยังไม่มีอีเมล ให้ผู้ดูแลระบบใส่อีเมลก่อนจึงจะรับสรุปเช้าได้"; }
+    cb.onchange = function () {
+      postJson("/api/me/pref", { key: "brief.mail", value: cb.checked ? "1" : "0" }).then(function (x) {
+        if (!x.ok) { cb.checked = !cb.checked; alert((x.b && x.b.error) || "บันทึกไม่ได้"); return; }
+        msg.textContent = cb.checked ? "รับสรุปทุกเช้าที่ " + (d.email || "อีเมลในบัญชี") + " ยกเลิกได้ที่นี่" : "ยกเลิกสรุปเช้าแล้ว";
+      });
+    };
+  }).catch(function () {});
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(function () {});
 showQueue();
 authReady.then(function () {
   loadToday();
+  loadPref();
   flushQueue();
   return fetch("/api/crm/customers").then(function (r) { return r.json(); });
 }).then(function (d) {

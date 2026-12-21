@@ -71,6 +71,7 @@ const promiseCell = x => !x.promise ? "" : ListView.date(x.promise)
   + (x.broken ? `<span class="age late">เลยวันนัด</span>` : x.promise === today ? `<span class="badge t-amber">วันนี้</span>` : "")
   + (x.promiseAmt != null ? `<span class="age">${money(x.promiseAmt)}</span>` : "");
 ListView($("agList"), {
+  url: true,   /* ลิงก์จากสรุปรายสัปดาห์ : ?chip=A30,A60&quick=เลยวันนัดจ่าย#aging */
   search: { ph: "ใบแจ้งหนี้ ลูกค้า Sale", keys: ["invoice", "cust", "cid", "sale"] },
   selects: [{ k: "sale", label: "Sale", all: "ทุกคน" }],
   chips: { k: "band", label: "อายุหนี้", tones: AGE },

@@ -10,7 +10,7 @@ async function api(path, body) {
   return j;
 }
 const lv = ListView($("list"), {
-  search: { ph: "QN ลูกค้า SKU PO", keys: ["no", "cust", "cid", "sku", "po", "sale"] },
+  search: { ph: "QN ลูกค้า SKU PO", keys: ["no", "cust", "cid", "sku", "po", "sale"], scan: true },
   selects: [{ k: "sale", label: "Sale", all: "ทุก Sale" }],
   kpis: [
     { l: "พร้อมส่ง", tone: "success" },

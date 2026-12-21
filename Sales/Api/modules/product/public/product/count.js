@@ -94,6 +94,11 @@ function paint() {
   }).join("") + (show.length > 1500 ? `<tr><td colspan="10" class="lmeta">แสดง 1,500 บรรทัดแรก ค้นหาเพื่อดูบรรทัดอื่น</td></tr>` : "");
 }
 $("cQ").addEventListener("input", paint);
+/* สแกนบาร์โค้ด SKU ด้วยกล้อง : เจอบรรทัดเดียวไปที่ช่องนับได้ทันที */
+if (window.Scan) Scan.attach($("cQ"), { onHit: () => {
+  const qs = $("cLines").querySelectorAll('input[data-k="qty"]');
+  if (qs.length === 1) { qs[0].focus(); qs[0].select(); }
+} });
 $("cOnly").addEventListener("change", paint);
 $("cLines").addEventListener("change", e => {
   const tr = e.target.closest("tr[data-p]");

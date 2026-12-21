@@ -856,6 +856,7 @@ const HASH_F = {
   FU:   ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.fu&&q.fu.due; },
   LATE: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.waitDays>WAIT_LATE; },
   EXPS: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.exp==="S"; },
+  HOT:  ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.fu&&q.fu.hot; },
   EXPX: ()=>{ setSt(["WAIT","PARTIAL"]); extra=q=>q.exp==="X"; },
   DRAFT:()=>{ setSt(["DRAFT"]); },
   LOST: ()=>{ setSt(["LOST"]); },

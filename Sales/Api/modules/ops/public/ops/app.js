@@ -146,6 +146,9 @@ const weekLate = ListView($("weekLate"), {
     { k: "days", t: "เกินมา (วัน)", type: "num" },
   ],
   title: "ใบเกินกำหนดยอดสูง", unit: "ใบ", sum: "amount", csvName: "Weekly_Overdue", empty: "ไม่มีใบเกินกำหนด", sort: { k: "amount", desc: true },
+  url: false,
+  /* คลิกแถวไปหน้าอายุหนี้ที่ค้นเลขใบนี้ไว้ ทวงต่อได้เลย */
+  onRow: x => { location.href = "../finance/collect.html?q=" + encodeURIComponent(x.no) + "#aging"; },
 });
 function paint(rows) {
   rows.forEach(r => {
@@ -537,12 +540,13 @@ async function loadWeek() {
   weekLoaded = true;
   $("weekAsof").textContent = "ณ " + LV.date(d.asof);
   LV.kpis($("weekKpis"), [
-    { l: "ลูกหนี้ค้าง", v: d.ar.openAmt, money: true, s: d.ar.openN + " ใบ", tone: d.ar.openN ? "warning" : "success" },
-    { l: "เกินกำหนด", v: d.ar.overAmt, money: true, s: d.ar.overN + " ใบ", tone: d.ar.overN ? "danger" : "success" },
-    { l: "รออนุมัติใบเสนอราคา", v: d.approvals, s: "ใบ", tone: d.approvals ? "warning" : "success" },
-    { l: "ใบรอ PO", v: d.waitPo, s: "ใบ", tone: "brand" },
-    { l: "ใกล้หมดอายุยืนราคา", v: d.soon, s: "ภายใน 7 วัน", tone: d.soon ? "amber" : "success" },
-    { l: "เลยวันนัดจ่าย", v: d.payLate, s: "ใบ", tone: d.payLate ? "danger" : "success" },
+    /* คลิกการ์ดไปดูรายการจริงของตัวเลขนั้น */
+    { l: "ลูกหนี้ค้าง", v: d.ar.openAmt, money: true, s: d.ar.openN + " ใบ", tone: d.ar.openN ? "warning" : "success", href: "../finance/collect.html#aging" },
+    { l: "เกินกำหนด", v: d.ar.overAmt, money: true, s: d.ar.overN + " ใบ", tone: d.ar.overN ? "danger" : "success", href: "../finance/collect.html?chip=A30,A60,A90,A90P#aging" },
+    { l: "รออนุมัติใบเสนอราคา", v: d.approvals, s: "ใบ", tone: d.approvals ? "warning" : "success", href: "../quotation/approve.html" },
+    { l: "ใบรอ PO", v: d.waitPo, s: "ใบ", tone: "brand", href: "../quotation/#f=WAIT" },
+    { l: "ใกล้หมดอายุยืนราคา", v: d.soon, s: "ภายใน 7 วัน", tone: d.soon ? "amber" : "success", href: "../quotation/#f=EXPS" },
+    { l: "เลยวันนัดจ่าย", v: d.payLate, s: "ใบ", tone: d.payLate ? "danger" : "success", href: "../finance/collect.html?quick=" + encodeURIComponent("เลยวันนัดจ่าย") + "#aging" },
   ]);
   weekLate.set((d.overdue || []).map(x => ({ ...x, days: x.due ? Math.max(0, daySpan(x.due, d.asof)) : null })));
 }

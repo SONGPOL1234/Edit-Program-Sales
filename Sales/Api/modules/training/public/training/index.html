@@ -151,6 +151,7 @@
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
       <button class="btn" type="button" id="bEditClass">แก้รุ่น</button>
       <button class="btn danger" type="button" id="bCancelClass">ยกเลิกรุ่น</button>
+      <button class="btn" type="button" id="bCheckinQr" title="ผู้เรียนสแกนแล้วเลือกชื่อตัวเอง ระบบติ๊กมาเรียนวันนั้นให้">QR เช็กชื่อ</button>
       <button class="btn" type="button" id="bEvalLink">QR ประเมิน</button>
       <button class="btn" type="button" id="bSign">พิมพ์ใบลงชื่อ</button>
       <button class="btn" type="button" id="bCerts">พิมพ์ใบประกาศ</button>
@@ -158,6 +159,12 @@
       <button class="btn" data-close>ปิด</button>
       <button class="btn primary" type="button" id="bSaveClass">บันทึกผลอบรม</button>
     </div>
+  </div></div>
+  <div class="mback" id="dlgQr"><div class="mbox" style="max-width:420px">
+    <div class="mhead"><h3 id="qrHead">QR เช็กชื่อ</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont"><div id="qrBox" style="max-width:300px;margin:0 auto"></div>
+      <p class="note">ผู้เรียนสแกนแล้วเลือกชื่อตัวเอง ระบบติ๊กมาเรียนของวันนั้นให้ (เปิดเฉพาะวันที่อบรม) ลิงก์เดียวกับแบบประเมิน หมดอายุ 14 วันหลังจบรุ่น<br><a id="qrLink" target="_blank" rel="noopener"></a></p></div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" type="button" id="bQrPrint">พิมพ์ติดหน้าห้อง</button></div>
   </div></div>
   <div class="mback" id="dlgEval"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3 id="evHead">แบบประเมินหลังอบรม</h3><button class="btn x" data-close>✕</button></div>

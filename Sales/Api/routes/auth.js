@@ -129,8 +129,8 @@ async function loadSession(token) {
 const has = (user, ...roles) => !!user && user.roles.some(r => roles.includes(r));
 
 /* ---------- middleware ---------- */
-const PUBLIC_API = new Set(['/api/auth/login', '/api/auth/totp/verify', '/api/health', '/api/training/eval-public', '/api/training/cert-public']);
-const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert)\.html|portal\/(quote|track|csat|print|home)\.html|shared\/(sales\.css|auth\.js|listview\.js|pcal\.js|quote-money\.js)|m\/(manifest\.webmanifest|icon\.svg|sw\.js)|favicon\.ico)$/;
+const PUBLIC_API = new Set(['/api/auth/login', '/api/auth/totp/verify', '/api/health', '/api/training/eval-public', '/api/training/cert-public', '/api/training/checkin-public']);
+const PUBLIC_FILE = /^\/(login\.html|training\/(eval|cert|checkin)\.html|portal\/(quote|track|csat|print|home)\.html|shared\/(sales\.css|auth\.js|listview\.js|pcal\.js|quote-money\.js)|m\/(manifest\.webmanifest|icon\.svg|sw\.js)|favicon\.ico)$/;
 const isPublicApi = p => PUBLIC_API.has(p) || p.startsWith('/api/portal/');
 
 async function authenticate(req, res, next) {

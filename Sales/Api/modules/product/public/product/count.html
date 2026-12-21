@@ -7,6 +7,7 @@
 <script src="../shared/auth.js"></script>
 <script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
+<script src="../shared/scan.js"></script>
 <style>
   .cnt input[type=number]{width:90px}
   .cnt input.n{width:160px}
@@ -37,8 +38,8 @@
     <div class="mcont">
       <div class="kpis" id="cKpi"></div>
       <div class="form" style="margin:8px 0">
-        <div class="w2"><label for="cQ">ค้นหา</label><input id="cQ" placeholder="SKU ชื่อ ยี่ห้อ รุ่น"></div>
-        <div class="w2"><label for="cOnly">แสดง</label><select id="cOnly"><option value="">ทุกบรรทัด</option><option value="todo">ยังไม่นับ</option><option value="diff">มีส่วนต่าง</option></select></div>
+        <div class="w2"><label for="cQ">ค้นหา</label><input id="cQ" data-draft="off" placeholder="SKU ชื่อ ยี่ห้อ รุ่น หรือสแกนบาร์โค้ด"></div>
+        <div class="w2"><label for="cOnly">แสดง</label><select id="cOnly" data-draft="off"><option value="">ทุกบรรทัด</option><option value="todo">ยังไม่นับ</option><option value="diff">มีส่วนต่าง</option></select></div>
       </div>
       <div class="gridwrap cnt" style="max-height:calc(100vh - 360px)"><table class="grid"><thead><tr>
         <th>SKU</th><th>สินค้า</th><th>หน่วย</th><th class="r">ในบัญชี (ตอนเปิด)</th><th class="r">นับได้</th><th class="r">ส่วนต่าง</th><th class="r">มูลค่าส่วนต่าง</th><th class="r">เข้า/ออกระหว่างนับ</th><th>หมายเหตุ</th><th>ผู้นับ</th>
@@ -48,7 +49,7 @@
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span>
       <button class="btn" data-close>ปิด</button>
       <button class="btn danger" id="cCancel" hidden>ยกเลิกรอบ</button>
-      <button class="btn" id="cSave" hidden>บันทึกยอดนับ</button>
+      <button class="btn" id="cSave" data-save hidden>บันทึกยอดนับ</button>
       <button class="btn primary" id="cPost" hidden>ลงยอด</button>
     </div>
   </div></div>

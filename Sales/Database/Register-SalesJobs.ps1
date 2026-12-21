@@ -5,7 +5,7 @@
 # งานทำงานแม้ไม่มีคน login (ค่าเริ่มต้น -LogonType S4U ต้องเปิด PowerShell แบบ Administrator ตอนลงทะเบียน)
 #   สำรองไปไดรฟ์เครือข่าย หรือ SQL Server อยู่เครื่องอื่น : -LogonType Password -Account DOMAIN\svc-sales (ถามรหัสผ่านครั้งเดียว)
 param(
-  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Commission', 'Notify', 'NotifyUrgent', 'Weekly', 'CreditHold', 'Outbox', 'Statement', 'Backup')]
+  [ValidateSet('Register', 'Nightly', 'Recall', 'CloseMonth', 'Commission', 'Notify', 'NotifyUrgent', 'Weekly', 'CreditHold', 'Outbox', 'Statement', 'Brief', 'Backup')]
   [string]$Job = 'Register',
   [string]$Server = '.\SQLEXPRESS',
   [string]$Database = 'CalLAB_Test',
@@ -40,6 +40,7 @@ switch ($Job) {
   'CreditHold' { Invoke-SalesSql 'EXEC dbo.sp_Cus_RefreshCreditHold;'; return }
   'Outbox'     { Invoke-Node @('tools/outbox-worker.js'); return }
   'Statement'  { Invoke-Node @('tools/statement-mail.js'); return }
+  'Brief'      { Invoke-SalesSql 'EXEC dbo.sp_Sys_RefreshNotify;'; Invoke-Node @('tools/morning-brief.js'); return }
   'Backup'     { & (Join-Path $Api 'tools\backup-sales.ps1') -Server $Server -Database $Database; return }
 }
 
@@ -92,5 +93,7 @@ $outbox.Repetition = (New-ScheduledTaskTrigger -Once -At '00:00' -RepetitionInte
 Register-SalesJob 'Sales - Outbox' 'Outbox' $outbox 'ทุก 5 นาที ส่งงานค้างในคิว outbox (อีเมลใบเสนอราคา แจ้งระงับวงเงิน สรุปค่าคอม) พร้อมลองใหม่'
 # ใบแจ้งยอดลูกค้าอัตโนมัติ : ตรวจทุกวัน 08:30 ส่งจริงเฉพาะเมื่อผู้จัดการเปิดที่หน้า ค่าตั้งบัญชี ในวันที่ตั้งไว้ และลูกค้าที่เปิดรับ (เดือนละครั้ง)
 Register-SalesJob 'Sales - Statement' 'Statement' (New-ScheduledTaskTrigger -Daily -At '08:30') 'ทุกวัน 08:30 เข้าคิวใบแจ้งยอดลูกค้าที่เปิดรับ (ทำงานเฉพาะเมื่อเปิดส่งอัตโนมัติและตรงวันที่ตั้ง)'
+# สรุปเช้ารายคน : ส่งเฉพาะคนที่เลือกรับเองที่หน้ามือถือ (ค่าเริ่มต้นไม่ส่ง) ต้องตั้ง SMTP และ APP_URL
+Register-SalesJob 'Sales - Morning Brief' 'Brief' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At '07:30') 'วันทำงาน 07:30 อีเมลสรุปงานของแต่ละคนที่เลือกรับ (นัดวันนี้ ใบที่ต้องติดตาม ใบที่ลูกค้าเปิดดู แจ้งเตือน)'
 Register-SalesJob 'Sales - Weekly Report' 'Weekly' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:30') 'เช้าวันจันทร์ ส่งสรุปผู้บริหาร'
 & (Join-Path $Api 'tools\backup-sales.ps1') -Register -Server $Server -Database $Database -LogonType $LogonType -Account $Account -Credential $cred

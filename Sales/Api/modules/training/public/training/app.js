@@ -187,7 +187,19 @@ const att = ListView($("attList"), {
     { t: "", csv: false, sort: false, html: a => a.cert ? `<button class="btn sm" type="button" data-print="${a.id}">พิมพ์</button>` : "" }],
   title: "ผู้เรียน / ใบประกาศ", unit: "คน", csvName: "Trainees", empty: "ยังไม่มีผู้เข้าอบรม", sort: { k: "start", desc: true }, limit: 1000,
   onRow: a => openClass(D.classes.find(c => c.no === a.classNo)),
+  /* ติ๊กหลายคนแล้วส่งใบประกาศทางอีเมลพร้อมกัน (เฉพาะคนที่มีเลขใบประกาศ) */
+  select: P.edit ? { can: a => !!a.cert, actions: [{ t: "ส่งใบประกาศทางอีเมล", cls: "primary", on: mailCerts }] } : null,
 });
+async function mailCerts(rows, btn) {
+  if (!rows.length || !confirm(`ส่งอีเมลใบประกาศถึงผู้เรียน ${rows.length} คน ?\nระบบส่งไปที่อีเมลของผู้เรียนแต่ละคน คนที่ไม่มีอีเมลจะข้าม`)) return;
+  btn.disabled = true;
+  try {
+    const j = await api("cert-mail-bulk", { ids: rows.map(a => a.id) });
+    const miss = j.rows.filter(x => !x.mailed).map(x => (rows.find(a => a.id === x.id) || {}).name + " : " + x.error);
+    alert(`ส่งแล้ว ${j.mailed} จาก ${j.total} คน` + (miss.length ? "\n\nส่งไม่ได้\n" + miss.slice(0, 20).join("\n") + (miss.length > 20 ? "\n…" : "") : ""));
+    att.clearPicked();
+  } catch (e) { alert(e.message); } finally { btn.disabled = false; }
+}
 const INT = { IH: ["สนใจ In-house", "violet"], CAL: ["สนใจสอบเทียบ", "teal"] };
 const evalLv = ListView($("evalList"), {
   search: { ph: "ชื่อ บริษัท รุ่น", keys: ["name", "cust", "classNo", "course"] },
@@ -716,6 +728,23 @@ $("bCancelClass").onclick = async () => {
     await reload();
   } catch (e) { dView.err(e.message); }
 };
+/* QR ให้ผู้เรียนสแกนเช็กชื่อเอง (ลิงก์เดียวกับแบบประเมิน เช็กได้เฉพาะวันอบรม) */
+const dQr = ListView.dialog("dlgQr", { draft: false });
+$("bCheckinQr").onclick = async () => {
+  try {
+    const j = await api("checkin-qr", { classNo: viewNo });
+    $("qrHead").textContent = "QR เช็กชื่อ · " + viewNo;
+    $("qrBox").innerHTML = j.svg;
+    const url = location.origin + j.href;
+    $("qrLink").href = url; $("qrLink").textContent = url;
+    dQr.open();
+  } catch (e) { dView.err(e.message); }
+};
+$("bQrPrint").onclick = () => {
+  const w = window.open("", "_blank"); if (!w) return;
+  w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>QR เช็กชื่อ</title><link rel="stylesheet" href="/shared/sales.css"></head><body><main style="text-align:center"><h1>สแกนเพื่อเช็กชื่อเข้าอบรม</h1><p>${esc($("qrHead").textContent)}</p><div style="width:320px;margin:0 auto">${$("qrBox").innerHTML}</div><p class="note">${esc($("qrLink").textContent)}</p></main><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+};
 $("bEvalLink").onclick = async () => {
   try {
     const j = await api("eval-link", { classNo: viewNo });
@@ -873,7 +902,7 @@ document.body.addEventListener("click", async e => {
   if (tr && !e.target.closest("button,a,input,select")) openClass(D.classes.find(c => c.no === tr.dataset.open));
 });
 const hide = el => { if (el) el.style.display = "none"; };
-if (!P.edit) ["bSaveClass", "bIssue", "bEval", "bEditClass", "bCancelClass", "bEvalLink"].forEach(id => hide($(id)));
+if (!P.edit) ["bSaveClass", "bIssue", "bEval", "bEditClass", "bCancelClass", "bEvalLink", "bCheckinQr"].forEach(id => hide($(id)));
 if (!P.reg) hide($("bLead"));
 try {
   await reload();

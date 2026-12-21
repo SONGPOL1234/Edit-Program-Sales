@@ -841,9 +841,8 @@ router.get('/cert-public', wrap(async (req, res) => {
   });
 }));
 
-router.post('/cert-mail', EDIT, wrap(async (req, res) => {
-  const id = num((req.body || {}).id, 'ผู้เข้าอบรม', 1);
-  if (!id) bad('ต้องระบุผู้เรียน');
+/* ส่งใบประกาศทางอีเมลของผู้เรียนหนึ่งคน (ใช้ทั้งปุ่มรายคนและส่งหลายคน) */
+async function certMail(id, origin) {
   const q = await (await pool()).request().input('Id', sql.Int, id).query(`
     SELECT x.FullName, x.Email, x.CertNo, co.CourseName, Expire = CONVERT(CHAR(10), x.CertExpireDate, 23)
     FROM dbo.Tr_Attendee x
@@ -853,15 +852,117 @@ router.post('/cert-mail', EDIT, wrap(async (req, res) => {
     WHERE x.AttendeeId = @Id AND x.CertNo IS NOT NULL`);
   const row = q.recordset[0];
   if (!row) bad('ยังไม่มีใบประกาศ');
-  if (!row.Email) bad('ผู้เรียนคนนี้ไม่มีอีเมล');
+  if (!row.Email || !String(row.Email).trim()) bad('ผู้เรียนคนนี้ไม่มีอีเมล');
   const { deliver } = require('../../tools/outbound');
-  const link = (req.get('origin') || '') + '/training/cert.html?no=' + encodeURIComponent(String(row.CertNo).trim());
-  const sent = await deliver({
+  const link = (origin || '') + '/training/cert.html?no=' + encodeURIComponent(String(row.CertNo).trim());
+  return deliver({
     to: String(row.Email).trim(),
     subject: 'ใบประกาศอบรม ' + String(row.CertNo).trim(),
     text: `${row.FullName}\nผ่านการอบรม ${row.CourseName}\nเลขที่ ${String(row.CertNo).trim()} หมดอายุ ${d(row.Expire)}\nตรวจสอบใบประกาศได้ที่ ${link}\n`,
   });
+}
+
+router.post('/cert-mail', EDIT, wrap(async (req, res) => {
+  const id = num((req.body || {}).id, 'ผู้เข้าอบรม', 1);
+  if (!id) bad('ต้องระบุผู้เรียน');
+  const sent = await certMail(id, req.get('origin'));
   res.json({ ok: true, mailed: sent.length > 0, channels: sent });
+}));
+
+/* ส่งใบประกาศหลายคนในครั้งเดียว (เจ้าหน้าที่เลือกเองจากรายชื่อ) คนที่ส่งไม่ได้บอกเหตุผลแยกราย */
+router.post('/cert-mail-bulk', EDIT, wrap(async (req, res) => {
+  const ids = [...new Set((Array.isArray((req.body || {}).ids) ? req.body.ids : []).map(x => num(x, 'ผู้เข้าอบรม', 1)).filter(Boolean))];
+  if (!ids.length) bad('ยังไม่ได้เลือกผู้เรียน');
+  if (ids.length > 200) bad('ส่งได้ครั้งละไม่เกิน 200 คน');
+  const out = [];
+  for (const id of ids) {
+    try {
+      const sent = await certMail(id, req.get('origin'));
+      out.push({ id, mailed: sent.length > 0, channels: sent, error: sent.length ? null : 'ยังไม่ได้ตั้งช่องทางส่ง' });
+    } catch (e) { out.push({ id, mailed: false, error: e.message }); }
+  }
+  res.json({ ok: true, total: ids.length, mailed: out.filter(x => x.mailed).length, rows: out });
+}));
+
+/* ---------- ผู้เรียนเช็กชื่อเองด้วย QR (Usability_Common.sql ขั้น 68) ----------
+   ใช้ลิงก์เดียวกับแบบประเมิน (Tr_EvalLink) เช็กได้เฉพาะวันที่อยู่ในช่วงอบรม วันที่ n = วันนี้ - วันเริ่ม + 1
+   ผลลง Tr_AttendDay ผ่าน sp_Tr_SaveAttendance เหมือนเจ้าหน้าที่ติ๊ก และเก็บประวัติ (เวลา ที่อยู่เครื่อง) ไว้ใน Tr_SelfCheckIn */
+const CHECKIN_SQL = `
+    SELECT c.ClassNo, co.CourseName, StartDate = CONVERT(CHAR(10), c.StartDate, 23), EndDate = CONVERT(CHAR(10), c.EndDate, 23),
+           DayNo = DATEDIFF(DAY, c.StartDate, CAST(GETDATE() AS DATE)) + 1,
+           Open_ = CASE WHEN CAST(GETDATE() AS DATE) BETWEEN c.StartDate AND ISNULL(c.EndDate, c.StartDate) AND c.Status <> 'CANCEL' THEN 1 ELSE 0 END
+    FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Class c ON c.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Course co ON co.CourseId = c.CourseId
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE)`;
+const ready68 = async () => (await (await pool()).request().query(`SELECT n = CASE WHEN OBJECT_ID('dbo.Tr_SelfCheckIn') IS NULL THEN 0 ELSE 1 END`)).recordset[0].n === 1;
+
+router.post('/checkin-qr', EDIT, wrap(async (req, res) => {
+  const classNo = str((req.body || {}).classNo, 20);
+  if (!classNo) bad('ต้องระบุรุ่น');
+  if (!(await ready68())) bad('ยังไม่ได้ติดตั้งฐานข้อมูลขั้น 68 (Usability_Common.sql)');
+  /* ใช้ลิงก์เดิมที่ยังไม่หมดอายุ QR ที่พิมพ์แปะไว้จะได้ไม่เปลี่ยน */
+  const cur = await (await pool()).request().input('C', sql.VarChar(20), classNo).query(`
+    SELECT TOP (1) Token FROM dbo.Tr_EvalLink WHERE ClassNo = @C AND Expires >= CAST(GETDATE() AS DATE) ORDER BY Expires DESC, Token`);
+  let token = cur.recordset.length ? t(cur.recordset[0].Token) : null;
+  if (!token) {
+    const r = await (await pool()).request().input('ClassNo', sql.VarChar(20), classNo).output('Token', sql.Char(32)).execute('dbo.sp_Tr_EvalLink');
+    token = t(r.output.Token);
+  }
+  const href = '/training/checkin.html?token=' + encodeURIComponent(token);
+  const QR = require('qrcode');
+  const svg = await QR.toString((req.get('origin') || (req.protocol + '://' + req.get('host'))) + href, { type: 'svg', margin: 1, width: 260, errorCorrectionLevel: 'M' });
+  res.json({ ok: true, token, href, svg });
+}));
+
+router.get('/checkin-public', wrap(async (req, res) => {
+  const token = str(req.query.token, 32);
+  if (!token) bad('ไม่พบลิงก์');
+  if (!(await ready68())) bad('ระบบยังไม่เปิดให้เช็กชื่อเอง');
+  const q = await (await pool()).request().input('T', sql.Char(32), token).query(CHECKIN_SQL + `;
+    SELECT x.AttendeeId, x.FullName, Here = CASE WHEN a.Present = 1 THEN 1 ELSE 0 END
+    FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Class c ON c.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Registration g ON g.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.Status = 'A'
+    LEFT JOIN dbo.Tr_AttendDay a ON a.AttendeeId = x.AttendeeId AND a.DayNo = DATEDIFF(DAY, c.StartDate, CAST(GETDATE() AS DATE)) + 1
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE)
+    ORDER BY x.FullName`);
+  if (!q.recordsets[0].length) bad('ลิงก์หมดอายุหรือไม่ถูกต้อง');
+  const c = q.recordsets[0][0];
+  res.json({
+    classNo: t(c.ClassNo), course: t(c.CourseName), start: d(c.StartDate), end: d(c.EndDate), day: n(c.DayNo), open: !!c.Open_,
+    people: c.Open_ ? q.recordsets[1].map(r => ({ id: r.AttendeeId, name: t(r.FullName), here: !!r.Here })) : [],
+  });
+}));
+
+router.post('/checkin-public', wrap(async (req, res) => {
+  const b = req.body || {};
+  const token = str(b.token, 32);
+  const id = num(b.id, 'ผู้เข้าอบรม', 1);
+  if (!token || !id) bad('ต้องมีลิงก์และชื่อ');
+  if (!(await ready68())) bad('ระบบยังไม่เปิดให้เช็กชื่อเอง');
+  const p = await pool();
+  const q = await p.request().input('T', sql.Char(32), token).input('Id', sql.Int, id).query(CHECKIN_SQL + `;
+    SELECT x.AttendeeId FROM dbo.Tr_EvalLink l
+    JOIN dbo.Tr_Registration g ON g.ClassNo = l.ClassNo
+    JOIN dbo.Tr_Attendee x ON x.RegId = g.RegId AND x.AttendeeId = @Id AND x.Status = 'A'
+    WHERE l.Token = @T AND l.Expires >= CAST(GETDATE() AS DATE)`);
+  const c = q.recordsets[0][0];
+  if (!c) bad('ลิงก์หมดอายุหรือไม่ถูกต้อง');
+  if (!c.Open_) bad('เช็กชื่อได้เฉพาะวันที่มีอบรม');
+  if (!q.recordsets[1].length) bad('ไม่ใช่ผู้เรียนของรุ่นนี้');
+  const day = n(c.DayNo);
+  if (day < 1 || day > 30) bad('เช็กชื่อได้เฉพาะวันที่มีอบรม');
+  await p.request()
+    .input('ClassNo', sql.VarChar(20), t(c.ClassNo))
+    .input('DayNo', sql.TinyInt, day)
+    .input('Rows', sql.NVarChar(sql.MAX), JSON.stringify([{ id, present: '1' }]))
+    .execute('dbo.sp_Tr_SaveAttendance');
+  await p.request().input('Id', sql.Int, id).input('D', sql.TinyInt, day).input('T', sql.Char(32), token)
+    .input('Ip', sql.VarChar(45), String(req.ip || '').slice(0, 45))
+    .query('INSERT dbo.Tr_SelfCheckIn (AttendeeId, DayNo, Token, Ip) VALUES (@Id, @D, @T, @Ip)');
+  res.json({ ok: true, day, course: t(c.CourseName) });
 }));
 
 router.post('/remind', EDIT, wrap(async (req, res) => {

@@ -8,6 +8,7 @@
 <script src="../shared/auth.js"></script>
 <script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
+<script src="../shared/scan.js"></script>
 <style>
 .ov{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
 .bars{display:flex;align-items:flex-end;gap:4px;height:168px}
@@ -81,6 +82,15 @@
       <div class="w4" id="gOut"></div>
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bGp">ตรวจ GP</button></div>
+  </div></div>
+  <div class="mback" id="dlgPr"><div class="mbox" style="max-width:760px">
+    <div class="mhead"><h3>ขอซื้อสินค้าที่ต่ำกว่าจุดสั่ง</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="form"><div><label>ต้องการภายใน</label><input id="prNeed" type="date"></div>
+        <div class="w3"><p class="note">จำนวนที่เสนอ = จุดสั่ง × 2 − พร้อมขาย − กำลังมา (อย่างน้อย 1) แก้ได้ก่อนส่ง ระบบออกใบขอซื้อแยกรายสินค้า ส่งให้หัวหน้าอนุมัติตามขั้นตอนจัดซื้อ</p></div></div>
+      <div class="gridwrap"><table class="grid"><thead><tr><th>SKU</th><th>ชื่อ</th><th class="r">พร้อมขาย</th><th class="r">กำลังมา</th><th class="r">จุดสั่ง</th><th class="r">ขอซื้อ</th><th class="r">ประมาณการ</th></tr></thead><tbody id="prRows"></tbody></table></div>
+    </div>
+    <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bPr">ส่งใบขอซื้อ</button></div>
   </div></div>
 </main>
 <script src="app.js"></script>
