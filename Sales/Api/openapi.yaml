@@ -827,6 +827,35 @@ paths:
       responses:
         "200":
           description: ok
+  /api/training/checkin-public:
+    get:
+      tags: [training]
+      security: []
+      summary: ผู้เรียนเช็กชื่อเองด้วย QR (ไม่ต้องเข้า) รายชื่อของรุ่น เปิดเฉพาะวันอบรม
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [training]
+      security: []
+      summary: เช็กชื่อตัวเองของวันนี้ { token, id }
+      responses:
+        "200":
+          description: ok
+  /api/training/checkin-qr:
+    post:
+      tags: [training]
+      summary: QR เช็กชื่อของรุ่น (SVG) ใช้ลิงก์เดิมถ้ายังไม่หมดอายุ
+      responses:
+        "200":
+          description: ok
+  /api/training/cert-mail-bulk:
+    post:
+      tags: [training]
+      summary: ส่งใบประกาศทางอีเมลหลายคน { ids } (ไม่เกิน 200)
+      responses:
+        "200":
+          description: ok
 
   # ---------------- repair ----------------
   /api/repair/dashboard:
@@ -887,6 +916,13 @@ paths:
           description: ok
 
   # ---------------- procurement ----------------
+  /api/procurement/pr:
+    post:
+      tags: [procurement]
+      summary: ใบขอซื้อ { id สินค้า, qty, need, desc, est } (หน้าสินค้าออกหลายใบจากของต่ำกว่าจุดสั่ง)
+      responses:
+        "200":
+          description: ok
   /api/procurement/dashboard:
     get:
       tags: [procurement]
@@ -1089,6 +1125,39 @@ paths:
           description: ok
 
   # ---------------- notify / audit ----------------
+  /api/me/views:
+    get:
+      tags: [ops]
+      summary: ตัวกรองที่บันทึกของผู้ใช้ ?page=
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [ops]
+      summary: บันทึกตัวกรอง { page, list, name, query } ชื่อซ้ำแทนที่
+      responses:
+        "200":
+          description: ok
+  /api/me/views-remove:
+    post:
+      tags: [ops]
+      summary: ลบตัวกรองของตัวเอง { id }
+      responses:
+        "200":
+          description: ok
+  /api/me/pref:
+    get:
+      tags: [ops]
+      summary: ค่าที่ผู้ใช้ตั้งเอง (brief.mail) และอีเมลในบัญชี
+      responses:
+        "200":
+          description: ok
+    post:
+      tags: [ops]
+      summary: ตั้งค่า { key, value } เฉพาะคีย์ที่อนุญาต
+      responses:
+        "200":
+          description: ok
   /api/notify:
     get:
       tags: [ops]
