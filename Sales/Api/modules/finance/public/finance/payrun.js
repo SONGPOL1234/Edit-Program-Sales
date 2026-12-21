@@ -99,5 +99,10 @@ const act = (path, body, msg) => async () => {
 $("bApprove").onclick = act("/api/account/payrun-approve", () => ({ id: cur.id }));
 $("bPay").onclick = act("/api/account/payrun-pay", () => ({ id: cur.id }), "บันทึกจ่ายทุกรายการในรอบนี้ (โอนเงินที่ธนาคารแล้ว)?");
 $("bVoid").onclick = async () => { try { await api("/api/account/payrun-void", { id: cur.id, reason: $("rWhy").value }); dRun.close(); await load(); } catch (e) { dRun.err(e.message); } };
-try { if (window.authReady) await authReady; await load(); } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
+try {
+  if (window.authReady) await authReady; await load();
+  /* payrun.html?id=N : ลิงก์จากแจ้งเตือนรออนุมัติ / ถึงวันจ่าย */
+  const qid = +new URLSearchParams(location.search).get("id");
+  if (qid > 0) await openRun(qid);
+} catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
 })();

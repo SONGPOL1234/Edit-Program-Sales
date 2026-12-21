@@ -56,7 +56,8 @@ function csv(res, name, head, rows) {
 async function setting(db) {
   const r = (await run(db, `SELECT * FROM dbo.Ac_Setting WHERE SettingId=1`)).recordset[0] || {};
   return { promptPayId: tx(r.PromptPayId), promptPayOn: !!r.PromptPayOn, etaxMailOn: !!r.EtaxMailOn, etaxMailCc: tx(r.EtaxMailCc),
-    statementMailOn: !!r.StatementMailOn, statementDay: Number(r.StatementDay || 5), pettyFloat: r2(r.PettyFloat), updatedBy: tx(r.UpdatedBy), updatedAt: r.UpdatedAt || null };
+    statementMailOn: !!r.StatementMailOn, statementDay: Number(r.StatementDay || 5), pettyFloat: r2(r.PettyFloat),
+    attachRequiredOver: r2(r.AttachRequiredOver), taxEFiling: r.TaxEFiling == null ? true : !!r.TaxEFiling, updatedBy: tx(r.UpdatedBy), updatedAt: r.UpdatedAt || null };
 }
 async function enqueue(db, type, ref, payload) {
   await run(db, `EXEC dbo.sp_Sys_OutboxEnqueue @EventType=@T, @RefNo=@R, @Payload=@P`,
@@ -76,10 +77,12 @@ router.post('/tools/setting', wrap(async (req, res) => {
   if (cc && !EMAIL.test(cc)) bad('อีเมลสำเนา e-Tax ไม่ถูกต้อง');
   const sday = num(b.statementDay, 'วันส่งใบแจ้งยอด', 1, 28) || 5;
   const pf = num(b.pettyFloat, 'วงเงินสดย่อย', 0, 1e9) || 0;
+  const ao = num(b.attachRequiredOver, 'ยอดที่ต้องแนบรูป', 0, 1e9) || 0;
   await run(null, `UPDATE dbo.Ac_Setting SET PromptPayId=@P, PromptPayOn=@PO, EtaxMailOn=@EO, EtaxMailCc=ISNULL(@CC, EtaxMailCc),
-      StatementMailOn=@SO, StatementDay=@SD, PettyFloat=@PF, UpdatedBy=@U, UpdatedAt=SYSDATETIME() WHERE SettingId=1`,
+      StatementMailOn=@SO, StatementDay=@SD, PettyFloat=@PF, AttachRequiredOver=@AO, TaxEFiling=@EF, UpdatedBy=@U, UpdatedAt=SYSDATETIME() WHERE SettingId=1`,
   [['P', sql.VarChar(15), ppId ? ppId.replace(/\D/g, '') : null], ['PO', sql.Bit, ppOn ? 1 : 0], ['EO', sql.Bit, b.etaxMailOn ? 1 : 0],
-    ['CC', sql.NVarChar(200), cc], ['SO', sql.Bit, b.statementMailOn ? 1 : 0], ['SD', sql.TinyInt, sday], ['PF', sql.Decimal(18, 2), pf], ['U', sql.NVarChar(100), userOf(req)]]);
+    ['CC', sql.NVarChar(200), cc], ['SO', sql.Bit, b.statementMailOn ? 1 : 0], ['SD', sql.TinyInt, sday], ['PF', sql.Decimal(18, 2), pf],
+    ['AO', sql.Decimal(18, 2), ao], ['EF', sql.Bit, b.taxEFiling === false || b.taxEFiling === 0 ? 0 : 1], ['U', sql.NVarChar(100), userOf(req)]]);
   res.json({ ok: true, ...(await setting(null)) });
 }));
 
@@ -126,17 +129,17 @@ async function closeChecks(m) {
   const vat = b => Number((q.recordsets[3].find(r => !!r.Blocking === b) || {}).n || 0);
   const drafts = q.recordsets[2];
   const items = [
-    { key: 'bank', level: 'block', n: n(0), label: 'รายการธนาคารในเดือนที่ยังไม่จับคู่', link: 'bank.html' },
-    { key: 'expense', level: 'block', n: n(1), label: 'ค่าใช้จ่ายที่รออนุมัติ', link: 'expense.html' },
+    { key: 'bank', level: 'block', n: n(0), label: 'รายการธนาคารในเดือนที่ยังไม่จับคู่', link: `bank.html?year=${y}&from=${from}&to=${to}&quick=${encodeURIComponent('ยังไม่จับคู่')}` },
+    { key: 'expense', level: 'block', n: n(1), label: 'ค่าใช้จ่ายที่รออนุมัติ', link: `expense.html?from=${from}&to=${to}&chip=BOOK&quick=${encodeURIComponent('รออนุมัติ')}` },
     { key: 'draft', level: 'block', n: drafts.length, label: 'เอกสารฉบับร่างลงวันที่ในเดือน', detail: drafts.slice(0, 20).map(r => tx(r.no)) },
-    { key: 'vatBlock', level: 'block', n: vat(true), label: 'ภาษีซื้อซ้ำหรือเกิน 6 เดือน (ใช้สิทธิ์ไม่ได้)', link: 'tax.html#issues' },
-    { key: 'journal', level: 'block', n: n(4) + n(5), label: 'สมุดรายวันไม่สมดุลหรือไม่มีรหัสบัญชี', link: 'journal.html' },
-    { key: 'payrun', level: 'warn', n: n(6), label: 'รอบจ่ายผู้ขายที่ยังไม่จ่าย (ถึงวันจ่ายแล้ว)', link: 'payrun.html' },
-    { key: 'whtCert', level: 'warn', n: n(7), label: 'รับเงินที่ลูกค้าหัก ณ ที่จ่ายแต่ยังไม่มีเลขหนังสือรับรอง', link: 'income.html' },
-    { key: 'writeoff', level: 'warn', n: n(8), label: 'ขอตัดหนี้สูญที่รออนุมัติ', link: 'writeoff.html' },
-    { key: 'petty', level: 'warn', n: Number(q.recordsets[9][0].n), label: 'ใบสำคัญเงินสดย่อยที่ยังไม่เบิกชดเชย (' + r2(q.recordsets[9][0].amt).toLocaleString('en-US') + ' บาท)', link: 'petty.html' },
+    { key: 'vatBlock', level: 'block', n: vat(true), label: 'ภาษีซื้อซ้ำหรือเกิน 6 เดือน (ใช้สิทธิ์ไม่ได้)', link: `tax.html?month=${m}#issues` },
+    { key: 'journal', level: 'block', n: n(4) + n(5), label: 'สมุดรายวันไม่สมดุลหรือไม่มีรหัสบัญชี', link: `journal.html?month=${m}&quick=${encodeURIComponent('ไม่มีรหัสบัญชี')}` },
+    { key: 'payrun', level: 'warn', n: n(6), label: 'รอบจ่ายผู้ขายที่ยังไม่จ่าย (ถึงวันจ่ายแล้ว)', link: `payrun.html?chip=DRAFT,APPROVED` },
+    { key: 'whtCert', level: 'warn', n: n(7), label: 'รับเงินที่ลูกค้าหัก ณ ที่จ่ายแต่ยังไม่มีเลขหนังสือรับรอง', link: `income.html?from=${from}&to=${to}&quick=${encodeURIComponent('ยังไม่มีเลข 50 ทวิ')}` },
+    { key: 'writeoff', level: 'warn', n: n(8), label: 'ขอตัดหนี้สูญที่รออนุมัติ', link: `writeoff.html?chip=P` },
+    { key: 'petty', level: 'warn', n: Number(q.recordsets[9][0].n), label: 'ใบสำคัญเงินสดย่อยที่ยังไม่เบิกชดเชย (' + r2(q.recordsets[9][0].amt).toLocaleString('en-US') + ' บาท)', link: `petty.html?to=${to}&chip=WAIT` },
     { key: 'prev', level: 'warn', n: n(10) ? 0 : 1, label: 'เดือนก่อนหน้ายังไม่ปิด' },
-    { key: 'vatWarn', level: 'warn', n: vat(false), label: 'ภาษีซื้อขาดเลขผู้เสียภาษี / เลขใบกำกับ หรืออัตราไม่ตรง', link: 'tax.html#issues' },
+    { key: 'vatWarn', level: 'warn', n: vat(false), label: 'ภาษีซื้อขาดเลขผู้เสียภาษี / เลขใบกำกับ หรืออัตราไม่ตรง', link: `tax.html?month=${m}#issues` },
   ];
   return { month: m, closed: n(11) > 0, items, blocking: items.filter(i => i.level === 'block' && i.n > 0).length };
 }
@@ -605,12 +608,12 @@ router.post('/petty-voucher', wrap(async (req, res) => {
     const spent = Number((await run(db, `SELECT s = ISNULL(SUM(Amount), 0) FROM dbo.Ac_PettyVoucher WITH (UPDLOCK, HOLDLOCK) WHERE IsVoid=0 AND ReplenishId IS NULL`)).recordset[0].s);
     if (spent + amt > s.pettyFloat + 0.001) bad('เงินสดย่อยคงเหลือไม่พอ (คงเหลือ ' + money(s.pettyFloat - spent) + ' บาท) : เบิกชดเชยก่อน หรือผู้จัดการเพิ่มวงเงินที่หน้า ค่าตั้งบัญชี');
     const n = await new sql.Request(db).input('Kind', sql.VarChar(3), 'PCV').input('D', sql.Date, d).output('No', sql.NVarChar(16)).execute('dbo.sp_Ac_ToolNo');
-    await run(db, `INSERT dbo.Ac_PettyVoucher (VoucherNo, VDate, Payee, Title, ExpCode, Amount, VatAmt, ReceiptNo, CreatedBy) VALUES (@N, @D, @P, @T, @E, @A, @V, @R, @U)`,
+    const ins = await run(db, `INSERT dbo.Ac_PettyVoucher (VoucherNo, VDate, Payee, Title, ExpCode, Amount, VatAmt, ReceiptNo, CreatedBy) OUTPUT inserted.VoucherId id VALUES (@N, @D, @P, @T, @E, @A, @V, @R, @U)`,
       [['N', sql.NVarChar(16), n.output.No], ['D', sql.Date, d], ['P', sql.NVarChar(200), payee], ['T', sql.NVarChar(200), title], ['E', sql.NVarChar(15), str(b.expCode, 15)],
         ['A', sql.Decimal(18, 2), amt], ['V', sql.Decimal(18, 2), vat], ['R', sql.NVarChar(40), str(b.receipt, 40)], ['U', sql.NVarChar(100), userOf(req)]]);
-    return n.output.No;
+    return { no: n.output.No, id: ins.recordset[0].id };
   });
-  res.json({ ok: true, no });
+  res.json({ ok: true, ...no });
 }));
 router.post('/petty-voucher-void', wrap(async (req, res) => {
   const b = req.body || {}, id = num(b.id, 'ใบสำคัญ', 1) || bad('กรุณาระบุใบสำคัญ'), why = str(b.reason, 300) || bad('กรุณาใส่เหตุผลที่ยกเลิก');
@@ -630,6 +633,8 @@ router.post('/petty-replenish', wrap(async (req, res) => {
     await assertOpen(db, d);
     const s = Number((await run(db, `SELECT s = ISNULL(SUM(Amount), 0) FROM dbo.Ac_PettyVoucher WITH (UPDLOCK, HOLDLOCK) WHERE IsVoid=0 AND ReplenishId IS NULL AND VDate <= @D`, [['D', sql.Date, d]])).recordset[0].s);
     if (s <= 0) bad('ไม่มีใบสำคัญที่รอเบิกชดเชย');
+    const ids = (await run(db, `SELECT VoucherId FROM dbo.Ac_PettyVoucher WHERE IsVoid=0 AND ReplenishId IS NULL AND VDate <= @D`, [['D', sql.Date, d]])).recordset.map(x => x.VoucherId);
+    await require('./assist').needAttach(db, 'PCV', ids, 'ใบสำคัญ');
     const id = (await run(db, `INSERT dbo.Ac_PettyReplenish (ReplDate, Amount, BankRef, CreatedBy) OUTPUT inserted.ReplenishId id VALUES (@D, @A, @R, @U)`,
       [['D', sql.Date, d], ['A', sql.Decimal(18, 2), s], ['R', sql.NVarChar(60), str(b.bankRef, 60)], ['U', sql.NVarChar(100), userOf(req)]])).recordset[0].id;
     await run(db, `UPDATE dbo.Ac_PettyVoucher SET ReplenishId=@I WHERE IsVoid=0 AND ReplenishId IS NULL AND VDate <= @D`, [['I', sql.Int, id], ['D', sql.Date, d]]);
@@ -667,3 +672,4 @@ module.exports.statementOf = statementOf;
 module.exports.sendStatement = sendStatement;
 module.exports.setting = setting;
 module.exports.taxIdOk = taxIdOk;
+module.exports.closeChecks = closeChecks;

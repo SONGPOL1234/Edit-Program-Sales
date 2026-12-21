@@ -401,6 +401,7 @@ router.post('/expense-doc', wrap(async (req, res) => {
   const x = req.body || {};
   const id = reqNum(x.id, 'รายจ่าย', 1);
   if (id == null) bad('กรุณาระบุรายจ่าย');
+  await require('./assist').needAttach(null, 'EXP', [id], 'รายจ่าย');
   const r = await (await pool()).request()
     .input('ExpenseId', sql.Int, id)
     .input('ExpCode', sql.NVarChar(15), str(x.expCode, 15))

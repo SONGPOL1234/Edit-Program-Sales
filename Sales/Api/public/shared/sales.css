@@ -322,6 +322,15 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
 .pills button{border:1px solid var(--line-strong);background:var(--panel);color:var(--text-2);font:inherit;font-size:var(--fs-sm);padding:2px 10px;border-radius:var(--r-pill);cursor:pointer;min-height:26px}
 .pills button:hover{border-color:var(--brand2);color:var(--brand)}
 .pills button.on{background:var(--brand);border-color:var(--brand);color:var(--on-dark)}
+/* รูปแนบ (ใบเสร็จ / ใบกำกับ) : .att > figure > a > img + figcaption */
+.att{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.att figure{margin:0;width:112px;border:1px solid var(--line);border-radius:var(--r);background:var(--sunken);overflow:hidden}
+.att figure a{display:flex;align-items:center;justify-content:center;height:96px;color:var(--text-2);font-size:var(--fs-sm);text-decoration:none}
+.att figure img{max-width:100%;max-height:96px;object-fit:cover}
+.att figcaption{display:flex;align-items:center;gap:4px;padding:3px 6px;font-size:var(--fs-sm);color:var(--muted);border-top:1px solid var(--line);background:var(--panel)}
+.att figcaption span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att .add{display:flex;align-items:center;justify-content:center;width:112px;min-height:120px;border:1px dashed var(--line-strong);border-radius:var(--r);color:var(--brand);cursor:pointer;font-size:var(--fs-sm)}
+.att .add input{display:none}
 
 /* ---------- 13. Dialog --------------------------------------------------- */
 .modal,.mback{display:none;position:fixed;inset:0;background:var(--scrim);z-index:50;align-items:flex-start;justify-content:center;padding:30px 16px;overflow:auto}

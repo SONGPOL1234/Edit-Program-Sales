@@ -61,7 +61,8 @@ function form(k, h, lines) {
   set("fVat", h.vatPct == null ? 7 : h.vatPct); set("fDisc", h.discount || 0); set("fNote", h.note || "");
   set("fWht", h.whtPct == null ? 0 : h.whtPct); set("fPay", h.pay || "TRANSFER"); set("fBank", h.bank || "");
   set("fBranch", h.branch || ""); set("fChq", h.chequeNo || ""); set("fNet", h.total || h.net || "");
-  set("fSup", h.supp || ""); set("fSupInv", h.supInv || ""); set("fSupDate", h.supDate || ""); set("fExp", h.expCode || ""); set("fRefKind", h.refKind || "INV");
+  set("fSup", h.supp || "");
+  if (k === "ap" && window.PartyPick) PartyPick.bind(document.getElementById("fSup")); set("fSupInv", h.supInv || ""); set("fSupDate", h.supDate || ""); set("fExp", h.expCode || ""); set("fRefKind", h.refKind || "INV");
   if (k === "iv") {
     const tb = document.querySelector("#fLines tbody");
     (lines && lines.length ? lines : [{}]).forEach(l => tb.insertAdjacentHTML("beforeend", lineRow(l)));

@@ -13,6 +13,32 @@ async function opt(url) {
     return r.ok ? j : null;
   } catch (e) { return null; }
 }
+/* งานจากเครื่องมือบัญชี : รอบจ่าย ภาษีซื้อที่ต้องตรวจ เงินสดย่อย กำหนดยื่นภาษี ปิดงวดเดือนก่อน */
+function paintTasks(t) {
+  if (!t) { $("tasks").innerHTML = ""; return; }
+  const p = t.payrun, v = t.vat, pc = t.petty;
+  const vb = v.prev.block + v.cur.block, vw = v.prev.warn + v.cur.warn;
+  const tiles = [
+    tile(p.draft ? "payrun.html?chip=DRAFT" : "payrun.html", "รอบจ่ายรออนุมัติ", String(p.draft), p.canApprove ? "ผู้จัดการอนุมัติ (ห้ามอนุมัติรอบของตัวเอง)" : "รอผู้จัดการอนุมัติ", p.draft ? "warning" : "success"),
+    tile("payrun.html?chip=APPROVED", "รอบจ่ายถึงวันจ่าย", String(p.due), p.due ? "ยอด " + money(p.dueAmt) + " · ดาวน์โหลดไฟล์โอน" : "ไม่มีรอบที่ต้องโอนวันนี้", p.due ? "danger" : "neutral"),
+    tile("tax.html?month=" + (vb ? v.month : v.curMonth) + "#issues", "ภาษีซื้อที่ต้องตรวจ", String(vb + vw), "ใช้สิทธิ์ไม่ได้ " + vb + " · คำเตือน " + vw + " (เดือนก่อนและเดือนนี้)", vb ? "danger" : vw ? "warning" : "success"),
+  ];
+  if (pc.float > 0) tiles.push(tile("petty.html?chip=WAIT", "เงินสดย่อยคงเหลือ", money(pc.balance), "จากวงเงิน " + money(pc.float) + " · รอเบิกชดเชย " + pc.pending + " ใบ", pc.low ? "danger" : "teal"));
+  for (const d of t.tax.due) {
+    const wht = t.tax.wht.map(x => "ภ.ง.ด." + x.form + " " + x.n + " ใบ").join(" · ");
+    tiles.push(tile("tax.html?month=" + t.tax.month + "#files", "ยื่น " + d.form + " เดือน " + t.tax.month, d.days === 0 ? "วันนี้" : "อีก " + d.days + " วัน",
+      "ภายใน " + window.fmtDate(d.due) + (t.tax.efiling ? " (ยื่นทางอินเทอร์เน็ต)" : "") + (d.key === "PND" && wht ? " · " + wht : ""), d.days <= 3 ? "danger" : "amber"));
+  }
+  $("tasks").innerHTML = tiles.join("");
+  const c = t.close, h = $("closeHint");
+  if (c.closed || !c.open.length) { h.hidden = true; return; }
+  h.hidden = false;
+  h.className = "hint" + (c.blocking ? " danger" : "");
+  h.innerHTML = `<b>ปิดงวด ${esc(c.month)} ยังไม่ได้</b> · ` + c.open.map(i => {
+    const txt = esc(i.label) + " " + i.n;
+    return i.link ? `<a href="${esc(i.link)}">${txt}</a>` : txt;
+  }).join(" · ") + ` · <a href="close.html?month=${esc(c.month)}">ไปหน้าปิดงวด</a>`;
+}
 function paintBooks(ar, bank, wo, budget) {
   const year = (ar.asof || "").slice(0, 4);
   const month = Number((ar.asof || "").slice(5, 7)) || 0;
@@ -47,9 +73,9 @@ function paintBooks(ar, bank, wo, budget) {
   $("books").innerHTML = bankTile + woTile + budTile;
 }
 try {
-  const [todayRes, bRes, bank, wo, budget, income] = await Promise.all([
+  const [todayRes, bRes, bank, wo, budget, income, tasks] = await Promise.all([
     fetch("/api/account/today"), fetch("/api/account/board"),
-    opt("/api/account/bank"), opt("/api/account/writeoff"), opt("/api/account/budget"), opt("/api/account/income"),
+    opt("/api/account/bank"), opt("/api/account/writeoff"), opt("/api/account/budget"), opt("/api/account/income"), opt("/api/account/assist/today"),
   ]);
   const today = await todayRes.json();
   const b = await bRes.json();
@@ -63,6 +89,7 @@ try {
     tile("bank.html", "เดินบัญชียังไม่จับคู่", String(today.bankN), "จับกับ RV รายจ่าย หรือเจ้าหนี้", today.bankN ? "warning" : "success"),
     tile("collect.html", "หนังสือ 50 ทวิ ยังไม่ได้รับ", String(today.whtN), "บันทึกตอนรับเงิน ถ้ามีหัก ณ ที่จ่าย", today.whtN ? "warning" : "neutral"),
   ].join("");
+  paintTasks(tasks);
   paintBooks({ asof: today.asof }, bank, wo, budget);
   b.jobs.forEach(x => { x.band = x.gpPct == null ? "" : x.gpPct < 0 ? "LOSS" : x.gpPct < 30 ? "LOW" : "OK"; });
   const BAND = { OK: ["GP 30% ขึ้นไป", "success"], LOW: ["GP ต่ำกว่า 30%", "warning"], LOSS: ["ขาดทุน", "danger"] };

@@ -33,6 +33,16 @@
     </div>
     <h3>เงินสดย่อย</h3>
     <div class="form"><div><label>วงเงินสดย่อย (บาท)</label><input id="petty" type="number" min="0" step="0.01"></div></div>
+    <h3>รูปใบเสร็จ / ใบกำกับ</h3>
+    <div class="form">
+      <div class="w2"><label>ต้องแนบรูปเมื่อยอดตั้งแต่ (บาท · 0 = ไม่บังคับ)</label><input id="attOver" type="number" min="0" step="0.01"></div>
+      <p class="note w4">เมื่อตั้งมากกว่า 0 รายจ่ายที่ยอดถึงเกณฑ์ต้องมีรูปก่อนผู้จัดการอนุมัติหรือออกเลข EI / EE และใบสำคัญเงินสดย่อยต้องมีรูปก่อนเบิกชดเชย · ถ่ายรูปจากมือถือได้ที่ปุ่ม «รูป» ในหน้ารายจ่ายและเงินสดย่อย</p>
+    </div>
+    <h3>กำหนดยื่นภาษี</h3>
+    <div class="form">
+      <div class="w4 chk"><label><input type="checkbox" id="eFiling"> ยื่นทางอินเทอร์เน็ต (ภ.ง.ด.3 / 53 ภายในวันที่ 15 · ภ.พ.30 ภายในวันที่ 23) ไม่เลือก = ยื่นกระดาษ (วันที่ 7 และ 15)</label></div>
+      <p class="note w4">ใช้แจ้งเตือนแผนกบัญชีตั้งแต่วันที่ 1 จนถึงวันครบกำหนด และแสดงที่แดชบอร์ดบัญชี</p>
+    </div>
     <div class="form"><div class="acts"><span class="err" id="err"></span><button class="btn primary" id="bSave">บันทึก</button></div></div>
   </div>
 </main>

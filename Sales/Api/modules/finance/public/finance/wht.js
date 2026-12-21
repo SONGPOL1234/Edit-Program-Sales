@@ -31,6 +31,7 @@ function calc() {
   $("nCalc").textContent = `ภาษีที่หัก ${money(Math.round(base * pct) / 100)} บาท · ${form}`;
 }
 ["nBase", "nPct", "nTax"].forEach(k => $(k).addEventListener("input", calc));
+PartyPick.bind($("nPayee"), { tax: $("nTax"), addr: $("nAddr"), onPick: () => calc() });
 function openNew(p) {
   if (!on()) { alert("หนังสือรับรองหัก ณ ที่จ่ายยังออกในโปรแกรมเดิม : ผู้จัดการตั้งให้ระบบนี้ออกได้ที่หน้า ผู้ออกเอกสาร"); return; }
   $("nDate").value = p.date || new Date().toISOString().slice(0, 10);
@@ -38,7 +39,7 @@ function openNew(p) {
   $("nIncome").value = p.income || "ค่าบริการ"; $("nMode").value = "1";
   $("nBase").value = p.base || ""; $("nPct").value = p.pct || 3;
   $("nSrc").value = p.srcKind || ""; $("nRef").value = p.srcRef || ""; $("nNote").value = "";
-  calc(); dNew.open();
+  calc(); PartyPick.refresh($("nPayee")); dNew.open();
 }
 $("nSave").onclick = async () => {
   try {

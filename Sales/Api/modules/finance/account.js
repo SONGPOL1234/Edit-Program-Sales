@@ -921,21 +921,38 @@ router.post('/cash-void', wrap(async (req, res) => {
 router.post('/expense-approve', wrap(async (req, res) => {
   const id = reqNum(req.body && req.body.id, 'รายจ่าย', 1);
   if (id == null) bad('กรุณาระบุรายจ่าย');
+  await require('./assist').needAttach(null, 'EXP', [id], 'รายจ่าย');
   await (await pool()).request().input('ExpenseId', sql.Int, id).input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Ac_ApproveExpense');
   res.json({ ok: true });
 }));
 
+/* นำเข้า statement : { csv } (วันที่,ยอด,รายการ,เลขอ้างอิง) หรือ { rows: [{ date, amount, detail, ref }] } ที่หน้าเว็บจับคอลัมน์จากไฟล์ธนาคารแล้ว
+   + fileName profile (บันทึกใน Ac_BankImport)  autoMatch = จับคู่อัตโนมัติ (sp_Ac_AutoMatchBank) ปีที่นำเข้าต่อทันที */
 router.post('/bank-import', wrap(async (req, res) => {
-  const csv = String((req.body && req.body.csv) || '');
-  const lines = csv.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const b = req.body || {};
   const rows = [];
-  for (const line of lines) {
-    const c = line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(c[0])) continue;
-    const amount = Number(c[1]);
-    if (!Number.isFinite(amount) || amount === 0 || !c[2]) continue;
-    rows.push({ d: c[0], amount: Math.round(amount * 100) / 100, detail: c[2].slice(0, 200), ref: (c[3] || '').slice(0, 60) || null });
+  if (Array.isArray(b.rows)) {
+    if (b.rows.length > 5000) bad('นำเข้าได้ครั้งละไม่เกิน 5,000 แถว');
+    b.rows.forEach((x, i) => {
+      const d = String((x && x.date) || '');
+      const t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T00:00:00Z') : null;
+      if (!t || Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d) bad(`แถว ${i + 1} : วันที่ไม่ถูกต้อง`);
+      const amount = Number(x.amount);
+      if (!Number.isFinite(amount) || amount === 0) bad(`แถว ${i + 1} : ยอดไม่ถูกต้อง`);
+      const detail = String(x.detail || '').trim();
+      if (!detail) bad(`แถว ${i + 1} : ไม่มีรายการ`);
+      rows.push({ d, amount: Math.round(amount * 100) / 100, detail: detail.slice(0, 200), ref: String(x.ref || '').trim().slice(0, 60) || null });
+    });
+  } else {
+    const lines = String(b.csv || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    for (const line of lines) {
+      const c = line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(c[0])) continue;
+      const amount = Number(c[1]);
+      if (!Number.isFinite(amount) || amount === 0 || !c[2]) continue;
+      rows.push({ d: c[0], amount: Math.round(amount * 100) / 100, detail: c[2].slice(0, 200), ref: (c[3] || '').slice(0, 60) || null });
+    }
   }
   if (!rows.length) bad('ไม่พบแถวที่ใช้ได้ รูปแบบคือ วันที่,ยอด,รายการ,เลขอ้างอิง');
   /* กันนำเข้าซ้ำ : แถวที่เหมือนกัน (วันที่ ยอด รายการ เลขอ้างอิง) นำเข้าเฉพาะส่วนที่เกินจำนวนที่มีอยู่แล้ว
@@ -967,7 +984,20 @@ router.post('/bank-import', wrap(async (req, res) => {
       }
     }
   });
-  res.json({ ok: true, n, skipped });
+  const dates = rows.map(x => x.d).sort();
+  let matched = null;
+  if (b.autoMatch && n) {
+    matched = 0;
+    for (const y of [...new Set(dates.map(x => Number(x.slice(0, 4))))]) {
+      const r = await (await pool()).request().input('Year', sql.SmallInt, y).input('DateWindowDays', sql.Int, 3).input('PreviewOnly', sql.Bit, 0).execute('dbo.sp_Ac_AutoMatchBank');
+      matched += num((r.recordset[0] || {}).Matched);
+    }
+  }
+  await (await pool()).request().input('F', sql.NVarChar(200), str(b.fileName, 200)).input('P', sql.NVarChar(60), str(b.profile, 60))
+    .input('D0', sql.Date, dates[0]).input('D1', sql.Date, dates[dates.length - 1]).input('R', sql.Int, rows.length).input('A', sql.Int, n).input('S', sql.Int, skipped)
+    .input('M', sql.Int, matched).input('U', sql.NVarChar(100), userOf(req))
+    .query(`IF OBJECT_ID('dbo.Ac_BankImport') IS NOT NULL INSERT dbo.Ac_BankImport (FileName, ProfileName, FromDate, ToDate, Rows, Added, Skipped, Matched, ByName) VALUES (@F, @P, @D0, @D1, @R, @A, @S, @M, @U)`);
+  res.json({ ok: true, n, skipped, matched, from: dates[0], to: dates[dates.length - 1] });
 }));
 
 router.post('/bank-match', wrap(async (req, res) => {
@@ -1114,6 +1144,8 @@ router.use(require('./docs'));
 router.use(require('./etax'));
 /* เครื่องมือบัญชีรอบห้า : ปิดงวด ภาษี รอบจ่าย ใบแจ้งยอด พร้อมเพย์ สมุดรายวัน สินทรัพย์ เงินสดย่อย e-Tax อีเมล (Account_Tools.sql) */
 router.use(require('./tools'));
+/* ใช้ง่ายขึ้น : ชื่อคู่ค้า สรุปงานวันนี้ ส่งใบแจ้งยอดหลายราย รูปแบบ statement ธนาคาร ไฟล์แนบ (Account_Usability.sql) */
+router.use(require('./assist'));
 /* Predictive Insights เบา ๆ : พยากรณ์รายได้ / รับเงินเดือนถัดไป + DSO + หนี้เกินกำหนด */
 router.use('/insights', require('./insights'));
 

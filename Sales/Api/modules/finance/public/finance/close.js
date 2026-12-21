@@ -65,5 +65,13 @@ $("bReopen").onclick = async () => {
   catch (e) { dlg.err(e.message); }
 };
 $("year").onchange = () => load().catch(e => alert(e.message));
-try { if (window.authReady) await authReady; await load(); } catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
+try {
+  if (window.authReady) await authReady;
+  /* close.html?month=YYYY-MM : เปิดรายการตรวจของเดือนนั้นทันที (ลิงก์จากแดชบอร์ด) */
+  const qm = new URLSearchParams(location.search).get("month");
+  if (/^\d{4}-\d{2}$/.test(qm || "")) { if (![...$("year").options].some(o => o.value === qm.slice(0, 4))) $("year").insertAdjacentHTML("beforeend", `<option>${esc(qm.slice(0, 4))}</option>`); $("year").value = qm.slice(0, 4); }
+  await load();
+  const m = qm && data.months.find(x => x.month === qm);
+  if (m) await open(m);
+} catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
 })();

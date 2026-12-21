@@ -13,6 +13,7 @@ const ST = { OVER90: ["เกิน 90 วัน", "danger"], OVER: ["เกิ�
 const AG = [["cur", "ยังไม่ถึงกำหนด", "info"], ["d30", "1–30 วัน", "amber"], ["d60", "31–60 วัน", "warning"], ["d90", "61–90 วัน", "danger"], ["d90p", "เกิน 90 วัน", "danger"]];
 const dlg = ListView.dialog("dlg");
 let cur = null;
+const pick = new Set();
 const lv = ListView($("list"), {
   search: { ph: "รหัส ชื่อลูกค้า อีเมล", keys: ["cid", "name", "email"] },
   chips: { k: "st", tones: ST },
@@ -22,13 +23,31 @@ const lv = ListView($("list"), {
     { l: "เกินกำหนด", tone: "danger", f: x => x.over > 0, v: sum("over"), money: true, s: rs => rs.length + " ราย" },
     { l: "รับอัตโนมัติ", tone: "teal", f: x => x.optIn, v: rs => rs.length, s: () => "ราย" },
   ],
-  cols: [{ k: "cid", t: "ลูกค้า", type: "cust", name: "name" }, { k: "n", t: "ใบค้าง", type: "num" }, { k: "amount", t: "ยอดค้าง", type: "money" },
+  cols: [{ t: "", sort: false, csv: false, html: x => x.email ? `<input type="checkbox" data-pick="${esc(x.cid)}"${pick.has(x.cid) ? " checked" : ""} aria-label="เลือก">` : "" },
+    { k: "cid", t: "ลูกค้า", type: "cust", name: "name" }, { k: "n", t: "ใบค้าง", type: "num" }, { k: "amount", t: "ยอดค้าง", type: "money" },
     { k: "over", t: "เกินกำหนด", type: "money" }, { k: "maxDays", t: "เกินสูงสุด (วัน)", type: "num" }, { k: "st", t: "สถานะ", type: "badge", tones: ST },
     { k: "email", t: "อีเมล" }, { t: "อัตโนมัติ", html: x => x.optIn ? `<span class="badge t-teal">รับ</span>` : "" },
     { k: "lastSent", t: "ส่งล่าสุด", html: x => esc(x.lastSent ? String(x.lastSent).slice(0, 10) : "") }],
   title: "ลูกค้าที่มียอดค้าง", unit: "ราย", sum: "amount", csvName: "Statement_List", sort: { k: "amount", desc: true }, empty: "ไม่มียอดค้าง",
+  actions: [{ t: "เลือกทั้งหมดที่แสดง", on: () => { lv.shown().filter(x => x.email).forEach(x => pick.add(x.cid)); lv.refresh(); showPick(); } },
+    { t: "ส่งที่เลือก", cls: "primary", id: "bBulk", on: () => sendBulk() }],
   onRow: x => open(x.cid),
 });
+function showPick() { const b = $("bBulk"); if (b) b.textContent = pick.size ? `ส่งที่เลือก (${pick.size})` : "ส่งที่เลือก"; }
+$("list").addEventListener("change", e => {
+  const c = e.target.dataset && e.target.dataset.pick; if (!c) return;
+  if (e.target.checked) pick.add(c); else pick.delete(c);
+  showPick();
+});
+async function sendBulk() {
+  if (!pick.size) { alert("ติ๊กเลือกลูกค้าก่อน (เฉพาะรายที่มีอีเมล)"); return; }
+  if (!confirm(`ส่งใบแจ้งยอดทางอีเมลถึงลูกค้า ${pick.size} ราย ?\nอีเมลใช้ที่ลูกค้าขอรับไว้ หรือในทะเบียนลูกค้า`)) return;
+  try {
+    const r = await api("/api/account/statement/send-bulk", { cids: [...pick] });
+    pick.clear(); showPick(); await load();
+    alert(`เข้าคิวส่ง ${r.sent.length} ราย` + (r.skipped.length ? `\nข้าม ${r.skipped.length} ราย :\n` + r.skipped.slice(0, 15).map(x => x.cid + " " + x.why).join("\n") : ""));
+  } catch (e) { alert(e.message); }
+}
 async function load() {
   const rows = (await api("/api/account/statement/list")).rows;
   rows.forEach(x => { x.st = x.maxDays > 90 ? "OVER90" : x.over > 0 ? "OVER" : "OK"; });

@@ -11,7 +11,8 @@ async function api(path, body) {
 const s = k => rs => rs.reduce((a, x) => a + (+x[k] || 0), 0);
 const TYPE = { A: ["สินทรัพย์", "info"], L: ["หนี้สิน", "warning"], Q: ["ทุน", "violet"], R: ["รายได้", "success"], E: ["ค่าใช้จ่าย", "danger"] };
 ListView.tabs("tabs");
-const m0 = new Date(); $("month").value = m0.toISOString().slice(0, 7);
+const m0 = new Date(), qm = new URLSearchParams(location.search).get("month");
+$("month").value = /^\d{4}-\d{2}$/.test(qm || "") ? qm : m0.toISOString().slice(0, 7);
 let gl = null;
 const jLv = ListView($("jList"), {
   search: { ph: "เลขเอกสาร คู่ค้า รหัสบัญชี", keys: ["no", "party", "acct", "acctName"] },

@@ -99,11 +99,12 @@ async function api(path, body) {
 }
 const s = k => rs => rs.reduce((a, x) => a + (+x[k] || 0), 0);
 if (window.authReady) await authReady;
+const QS = new URLSearchParams(location.search), QM = /^\d{4}-\d{2}$/.test(QS.get("month") || "") ? QS.get("month") : null;
 const ISSUE = { DUP: ["ซ้ำ", "danger"], OLD: ["เกิน 6 เดือน", "danger"], NO_TAXID: ["ไม่มีเลขผู้เสียภาษี", "warning"], BAD_TAXID: ["เลขผู้เสียภาษีผิด", "warning"],
   NO_INVNO: ["ไม่มีเลขใบกำกับ", "amber"], RATE: ["อัตราไม่ใช่ 7%", "amber"] };
 const issueLv = ListView($("issueList"), {
   search: { ph: "ผู้ขาย เลขเอกสาร เลขใบกำกับ", keys: ["party", "no", "ref", "taxId"] },
-  selects: [{ k: "month", label: "เดือน", all: "ทุกเดือน" }, { k: "src", label: "ที่มา", all: "ทุกแหล่ง" }],
+  selects: [{ k: "month", label: "เดือน", all: "ทุกเดือน", value: QM || undefined }, { k: "src", label: "ที่มา", all: "ทุกแหล่ง" }],
   chips: { k: "issue", label: "ปัญหา", tones: ISSUE },
   kpis: [
     { l: "ใช้สิทธิ์ไม่ได้", tone: "danger", f: x => x.blocking, v: s("vat"), money: true, s: rs => rs.length + " ใบ" },
@@ -120,7 +121,7 @@ const loadIssues = async () => issueLv.set((await api("/api/account/tax/issues")
 
 /* รายงานรายใบและไฟล์ยื่น */
 const m0 = new Date(); m0.setDate(1); m0.setMonth(m0.getMonth() - 1);
-$("fMonth").value = m0.toISOString().slice(0, 7);
+$("fMonth").value = QM || m0.toISOString().slice(0, 7);
 const lineLv = ListView($("lineList"), {
   search: { ph: "ชื่อ เลขที่ เลขผู้เสียภาษี", keys: ["party", "no", "ref", "taxId"] },
   chips: { k: "side", label: "ด้าน", tones: { OUT: ["ภาษีขาย", "warning"], IN: ["ภาษีซื้อ", "teal"] } },
@@ -178,6 +179,10 @@ const partyBody = () => ({ name: $("pName").value, taxId: $("pTax").value, branc
 $("pSave").onclick = async () => { try { await api("/api/account/tax/parties", partyBody()); dParty.close(); await Promise.all([loadParties(), loadIssues()]); } catch (e) { dParty.err(e.message); } };
 $("pDel").onclick = async () => { if (!confirm("ลบข้อมูลผู้ขายนี้?")) return; try { await api("/api/account/tax/parties", { name: $("pName").value, remove: true }); dParty.close(); await loadParties(); } catch (e) { dParty.err(e.message); } };
 
-try { await Promise.all([loadIssues(), loadLines(), loadParties()]); }
+try {
+  await Promise.all([loadIssues(), loadLines(), loadParties()]);
+  /* tax.html?party=ชื่อ#parties : เปิดฟอร์มเพิ่มผู้ขายจากช่องเลือกผู้ขายของหน้าอื่น */
+  if (QS.get("party")) openParty(partyLv.all().find(x => x.name === QS.get("party") && x.st === "OK") || { name: QS.get("party") });
+}
 catch (e) { $("asof").textContent = "โหลดไม่ได้: " + e.message; }
 })();

@@ -20,7 +20,7 @@
   </div></div>
   <div class="kpis" id="tiles"></div>
   <div id="list"></div>
-  <p class="note">เงินเข้าของระบบมาจากรายรับทุกธุรกิจ นำเข้า CSV เป็น วันที่,ยอด,รายการ,เลขอ้างอิง แล้วจับคู่ทีละแถวกับ RV รายจ่าย เจ้าหนี้ หรือรับเงิน แถวที่นำเข้าไปแล้วจะไม่ซ้ำ (เทียบวันที่ ยอด รายการ เลขอ้างอิง) เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้</p>
+  <p class="note">เงินเข้าของระบบมาจากรายรับทุกธุรกิจ นำเข้าไฟล์ CSV จากธนาคาร (จับคอลัมน์ครั้งแรกแล้วบันทึกเป็นรูปแบบของธนาคารนั้น) แล้วจับคู่อัตโนมัติหรือทีละแถวกับ RV รายจ่าย เจ้าหนี้ หรือรับเงิน แถวที่นำเข้าไปแล้วจะไม่ซ้ำ (เทียบวันที่ ยอด รายการ เลขอ้างอิง) เดือนที่ปิดแล้วบันทึกย้อนหลังไม่ได้</p>
   <div class="mback" id="dlg"><div class="mbox" style="max-width:640px">
     <div class="mhead"><h3 id="bTitle">บันทึกรายการเดินบัญชี</h3><button class="btn x" data-close>✕</button></div>
     <div class="mcont"><div class="form">
@@ -33,12 +33,34 @@
     </div></div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bSave">บันทึกรายการ</button></div>
   </div></div>
-  <div class="mback" id="dlgCsv"><div class="mbox">
-    <div class="mhead"><h3>นำเข้า CSV</h3><button class="btn x" data-close>✕</button></div>
-    <div class="mcont"><label>หนึ่งแถวต่อรายการ : วันที่,ยอด,รายการ,เลขอ้างอิง</label><textarea id="csv" rows="8"></textarea></div>
+  <div class="mback" id="dlgCsv"><div class="mbox" style="max-width:960px">
+    <div class="mhead"><h3>นำเข้า statement ธนาคาร</h3><button class="btn x" data-close>✕</button></div>
+    <div class="mcont">
+      <div class="form">
+        <div class="w2"><label>ไฟล์ CSV จากธนาคาร (Excel ให้ Save As เป็น CSV ก่อน)</label><input type="file" id="iFile" accept=".csv,.txt,text/csv,text/plain"></div>
+        <div><label>รูปแบบที่บันทึกไว้</label><select id="iProf"></select></div>
+        <div><label>คั่นด้วย</label><select id="iSep"><option value=",">จุลภาค ,</option><option value=";">อัฒภาค ;</option><option value="&#9;">แท็บ</option><option value="|">ขีดตั้ง |</option></select></div>
+        <div><label>ข้ามแถวบน (หัวตาราง)</label><input id="iSkip" type="number" min="0" max="50" step="1" value="1"></div>
+        <div><label>รูปแบบวันที่</label><select id="iFmt"><option value="DMY">วัน/เดือน/ปี</option><option value="MDY">เดือน/วัน/ปี</option><option value="YMD">ปี-เดือน-วัน</option></select></div>
+        <div><label>วันที่ *</label><select id="cDate" data-col></select></div>
+        <div><label>รายการ *</label><select id="cDetail" data-col></select></div>
+        <div><label>ยอด (+ เข้า / - ออก)</label><select id="cAmount" data-col></select></div>
+        <div><label>ถอน (เงินออก)</label><select id="cDebit" data-col></select></div>
+        <div><label>ฝาก (เงินเข้า)</label><select id="cCredit" data-col></select></div>
+        <div><label>เลขอ้างอิง</label><select id="cRef" data-col></select></div>
+      </div>
+      <p class="lmeta" id="iInfo">เลือกไฟล์ แล้วจับคอลัมน์ให้ตรง ปีพุทธศักราชแปลงให้อัตโนมัติ · ใช้คอลัมน์ยอดคอลัมน์เดียว หรือแยกถอน / ฝาก</p>
+      <div class="gridwrap" style="max-height:40vh"><table class="grid"><thead id="iHead"></thead><tbody id="iBody"></tbody></table></div>
+      <div class="form">
+        <div class="w2"><label>บันทึกรูปแบบนี้ชื่อ (เช่น ชื่อธนาคาร)</label><input id="iName" maxlength="60" placeholder="ว่าง = ไม่บันทึก"></div>
+        <div class="w2 chk"><label><input type="checkbox" id="iAuto" checked> จับคู่อัตโนมัติหลังนำเข้า (ยอดเท่ากัน วันที่ห่างไม่เกิน 3 วัน)</label></div>
+      </div>
+      <details><summary class="lmeta">หรือวางข้อความเอง (วันที่ YYYY-MM-DD,ยอด,รายการ,เลขอ้างอิง)</summary><textarea id="csv" rows="5"></textarea></details>
+    </div>
     <div class="mfoot"><span class="err" data-err></span><span class="sp"></span><button class="btn" data-close>ปิด</button><button class="btn primary" id="bCsv">นำเข้า</button></div>
   </div></div>
 </main>
+<script src="bankfile.js"></script>
 <script src="bank.js"></script>
 </body>
 </html>

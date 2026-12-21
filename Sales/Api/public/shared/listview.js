@@ -15,8 +15,10 @@
             { k: "date", t: "วันที่", type: "date" }, { t: "อื่น", html: r => "…", csv: r => "…", sortBy: r => … }],
      title: "ทั้งหมด", unit: "รายการ", sum: "amount", csv: "ชื่อไฟล์", actions: [{ t: "+ เพิ่ม", cls: "primary", on: () => … }],
      sort: { k: "date", desc: true }, limit: 500, empty: "ไม่มีรายการ", onRow: r => …, rowClass: r => "",
-     detail: r => "<table>…</table>", maxHeight: "calc(100vh - 220px)"
+     detail: r => "<table>…</table>", maxHeight: "calc(100vh - 220px)",
+     url: true                                                           รับตัวกรองจากที่อยู่หน้า (ค่าเริ่มต้น : เฉพาะรายการแรกของหน้า  false = ไม่รับ)
    });
+   ตัวกรองจากที่อยู่หน้า : ?q=คำค้น&from=YYYY-MM-DD&to=YYYY-MM-DD&chip=CODE1,CODE2&quick=ข้อความบนปุ่มกรองด่วน (ใช้เฉพาะตัวกรองที่หน้านั้นมี)
    lv.set(rows)   lv.shown() (แถวที่ผ่านตัวกรอง)   lv.refresh()   lv.select(pred) */
 (function () {
 "use strict";
@@ -32,6 +34,13 @@ function ListView(root, o) {
   const cols = o.cols || [];
   const tones = (o.chips && o.chips.tones) || {};
   const val = (r, k) => typeof k === "function" ? k(r) : r[k];
+  const P = o.url === false ? null : (o.url || seq === 1) && location.search ? new URLSearchParams(location.search) : null;
+  if (P) {
+    if (o.search && P.get("q")) st.text = P.get("q").trim().toLowerCase();
+    if (o.dates) { if (/^\d{4}-\d{2}-\d{2}$/.test(P.get("from") || "")) st.from = P.get("from"); if (/^\d{4}-\d{2}-\d{2}$/.test(P.get("to") || "")) st.to = P.get("to"); }
+    if (o.chips && P.get("chip")) st.chipWant = new Set(P.get("chip").split(",").map(x => x.trim()).filter(Boolean));
+    if (P.get("quick")) st.quick = (o.quick || []).findIndex(x => x.t === P.get("quick"));
+  }
 
   /* ---------- โครงหน้า ---------- */
   const hasFilter = o.head || o.search || (o.selects || []).length || o.dates || o.chips || (o.quick || []).length;
@@ -52,6 +61,12 @@ function ListView(root, o) {
     + `<div class="gridwrap"${o.maxHeight ? ` style="max-height:${esc(o.maxHeight)}"` : ""}><table class="grid"><thead><tr>${cols.map((c, i) =>
         `<th data-col="${i}" class="${c.type === "money" || c.type === "num" || c.r ? "r" : ""}"${c.title ? ` title="${esc(c.title)}"` : ""}>${esc(c.t || "")}</th>`).join("")}</tr></thead><tbody data-lv="body"></tbody></table></div>`
     + `<div class="more" data-lv="more" style="display:none"><button class="btn">แสดงเพิ่ม</button></div>`;
+
+  if (P) {
+    if (st.text && q('[data-lv="q"]')) q('[data-lv="q"]').value = P.get("q").trim();
+    if (st.from) q('[data-lv="from"]').value = st.from;
+    if (st.to) q('[data-lv="to"]').value = st.to;
+  }
 
   /* ---------- ค่าที่แสดงในแต่ละคอลัมน์ ---------- */
   function cell(c, r) {
@@ -125,8 +140,8 @@ function ListView(root, o) {
       const have = [...new Set(st.rows.map(r => String(val(r, o.chips.k) ?? "")))];
       const order = Object.keys(tones);
       const codes = order.filter(k => have.includes(k)).concat(have.filter(k => !order.includes(k) && k !== ""));
-      if (!st.chips) st.chips = new Set(codes.filter(k => !(o.chips.off || []).includes(k)));
-      else codes.forEach(k => { if (!st.chipAll.has(k) && !(o.chips.off || []).includes(k)) st.chips.add(k); });
+      if (!st.chips) st.chips = st.chipWant ? new Set(st.chipWant) : new Set(codes.filter(k => !(o.chips.off || []).includes(k)));
+      else if (!st.chipWant) codes.forEach(k => { if (!st.chipAll.has(k) && !(o.chips.off || []).includes(k)) st.chips.add(k); });
       st.chipAll = new Set(codes);
       q(".lv-chips").style.display = codes.length ? "" : "none";
       q('[data-lv="chips"]').innerHTML = codes.map(k => `<label><input type="checkbox" value="${esc(k)}"${st.chips.has(k) ? " checked" : ""}> <span class="badge t-${tones[k] ? tones[k][1] : "neutral"}">${esc(tones[k] ? tones[k][0] : k)}</span></label>`).join("")
@@ -188,7 +203,7 @@ function ListView(root, o) {
     const ac = t.closest("[data-act]");
     if (ac) { o.actions[+ac.dataset.act].on(ac); return; }
     if (t.closest('[data-lv="clear"]')) {
-      st.text = ""; st.sel = {}; st.from = st.to = ""; st.quick = st.kpi = -1; st.chips = null; st.page = 1;
+      st.text = ""; st.sel = {}; st.from = st.to = ""; st.quick = st.kpi = -1; st.chips = null; st.chipWant = null; st.page = 1;
       root.querySelectorAll(".lv-f input, .lv-f select").forEach(x => { if (x.type !== "checkbox") x.value = ""; });
       fillOptions(); draw(); return;
     }
