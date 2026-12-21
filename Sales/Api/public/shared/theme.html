@@ -172,6 +172,14 @@
   </section>
 
   <section class="panel">
+    <h2>รายการ : ตัวกรองที่บันทึก และเลือกหลายแถว</h2>
+    <div class="lv-quick"><button class="btn">เกิน 30 วัน</button><button class="btn ghost">ล้างตัวกรอง</button><span class="lv-views"><select><option>ตัวกรองที่บันทึก (2)</option></select><button class="btn ghost">☆ บันทึกตัวกรอง</button><button class="btn ghost x">✕</button></span></div>
+    <div class="gridwrap" style="margin-top:10px"><div class="selbar"><b>เลือก 2 รายการ</b><span class="sp"></span><button class="btn sm primary">ส่งอีเมล</button><button class="btn sm ghost">ยกเลิกที่เลือก</button></div>
+      <table class="grid"><thead><tr><th class="lv-pick"><input type="checkbox"></th><th>เลขที่</th></tr></thead><tbody><tr><td class="lv-pick"><input type="checkbox" checked></td><td>QN-001</td></tr></tbody></table></div>
+    <p class="note">ListView สร้างให้เอง · <code>.lv-views</code> ตัวกรองที่บันทึก (<code>views</code>) · <code>th/td.lv-pick</code> ช่องติ๊ก + <code>.selbar</code> ปุ่มทำพร้อมกัน (<code>select</code>) · หน้าต่างฟอร์ม Ctrl+S = ปุ่มบันทึก (<code>data-save</code> หรือปุ่มหลักที่เขียนว่าบันทึก) และถามกู้คืนค่าที่แก้ค้างด้วย <code>.hint.info</code></p>
+  </section>
+
+  <section class="panel">
     <h2>ค้นหาทั้งระบบ (Ctrl+K)</h2>
     <p class="note">ทุกหน้าโหลด <code>search.js</code> ผ่าน <code>nav.js</code> · คลาส <code>.gs-back .gs-box .gs-q .gs-list .gs-row .gs-foot</code> · เปรียบเทียบ Revision ใช้ <code>.rev-diff</code> กับ <code>ins/del/.chg</code></p>
     <div class="row2">

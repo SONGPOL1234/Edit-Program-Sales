@@ -237,6 +237,11 @@ main > .utabs{margin:-4px 0 14px}
 .lv-cap{font-size:var(--fs-xs);color:var(--muted);font-weight:500;margin-right:2px}
 .lv-quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .lv-quick:empty{display:none}
+.lv-views{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.lv-views select{width:auto;max-width:220px}
+.lv-views[hidden]{display:none}
+th.lv-pick,td.lv-pick{width:30px;text-align:center}
+.selbar[hidden]{display:none}
 .lv-q input{border-color:var(--brand2)}
 table.grid td.wrap{white-space:normal;min-width:200px;max-width:380px}
 .more{text-align:center;margin:0 0 12px}
@@ -498,5 +503,11 @@ a.card:hover{box-shadow:var(--sh-2);transform:translateY(-1px);color:inherit}
   div.grid,.form{grid-template-columns:1fr 1fr}
   .form .w3,.form .w4{grid-column:span 2}
   .split{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .kpi{padding:8px 10px}
+  .lv-views{margin-left:0;width:100%}
+  .lv-views select{flex:1;max-width:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

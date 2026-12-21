@@ -23,6 +23,7 @@ const outbox = require('./routes/outbox');
 const reports = require('./routes/reports');
 const logapi = require('./routes/logs');
 const notify = require('./routes/notify');
+const me = require('./routes/me');
 const { deprecate } = require('./routes/deprecate');
 
 const PORT = +process.env.PORT || 3000;
@@ -112,6 +113,7 @@ app.use('/api/account', finance.api);
 app.use('/api/finance', finance.paths);
 app.use('/api/collect', finance.collect);
 app.use('/api/notify', notify.router);
+app.use('/api/me', me.router);
 app.use('/api/audit', auth.need(...auth.MANAGERS), audit.router);
 app.use('/api/outbox', auth.need(...auth.MANAGERS), outbox.router);
 app.use('/api/reports', auth.need(...auth.MANAGERS), reports.router);
