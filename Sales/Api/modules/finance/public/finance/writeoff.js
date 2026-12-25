@@ -18,7 +18,7 @@ const lv = ListView($("list"), {
   chips: { k: "status", tones: ST, off: ["X"] },
   kpis: [
     { l: "รออนุมัติ", tone: "warning", f: x => x.status === "P", v: sum, money: true },
-    { l: "อนุมัติแล้ว", tone: "danger", f: x => x.status === "A", v: sum, money: true, s: () => "นับใน KPI account" },
+    { l: "อนุมัติแล้ว", tone: "danger", f: x => x.status === "A", v: sum, money: true, s: () => "ตัดออกจากลูกหนี้แล้ว" },
     { l: "ใบที่เสนอได้", tone: "brand", v: () => sum(open), money: true, s: () => open.length + " ใบที่ยังไม่รับชำระ" },
   ],
   cols: [{ k: "invoice", t: "ใบแจ้งหนี้", type: "key" }, { k: "cid", t: "ลูกค้า", type: "cust", name: "name", wrap: true },
@@ -53,7 +53,7 @@ $("list").addEventListener("click", async e => {
   if (!b) return;
   const approve = b.dataset.act === "ok";
   let reason = "";
-  if (approve) { if (!confirm("อนุมัติคำขอนี้? ยอดจะถูกนับใน KPI account")) return; }
+  if (approve) { if (!confirm("อนุมัติคำขอนี้? ยอดจะถูกตัดออกจากลูกหนี้")) return; }
   else { reason = prompt("ยกเลิก / ถอนคำขอนี้\nเหตุผล (จำเป็น)", ""); if (reason === null) return; }
   try {
     await api(approve ? "/api/account/writeoff-approve" : "/api/account/writeoff-cancel", { id: +b.dataset.id, reason: reason.trim() });

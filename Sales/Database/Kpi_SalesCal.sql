@@ -8,7 +8,7 @@
      - Kpi_OnSiteJob                            เช็กลิสต์เตรียมงาน On-site 5 ข้อต่องาน
      - Kpi_RoadMap                              หัวข้ออบรม Road Map QA ต่อคนต่อปี
      - Kpi_HrMonth / Kpi_HrYear / Kpi_HrFactor  Part D/E หยุดงานและวินัย (เต็ม 30) ตัวคูณตัดคะแนนแก้ได้
-     - Kpi_QaMonth                              ตัวเลขรายเดือนจากรายงาน QA : Cert ทั้งหมด / ผิด Complaint และ Questionnaire
+     - Kpi_QaMonth / Kpi_QaYear                 รายงาน QA : % Cert. Error และ % Complaint รายเดือน / ทั้งปี (Average %) และ Questionnaire
      - Kpi_SalesCalHist                         ค่าเดิมก่อนแก้ / ยกเลิก
    ผลรายเดือน : sp_Kpi_SalesCalData (ใช้ร่วม) -> sp_Kpi_SalesCal (รายงาน /ops/) และ sp_Kpi_SalesCalActual
    (ต่อเข้า sp_Kpi_Actual ให้สกอร์การ์ดเห็นรหัส SC_*  น้ำหนักเริ่มต้น 0 ไม่เปลี่ยนเกรดเดิม)
@@ -76,7 +76,7 @@ GO
 IF OBJECT_ID('dbo.Kpi_SalesCalHist') IS NULL
 CREATE TABLE dbo.Kpi_SalesCalHist (
     HistId    INT IDENTITY CONSTRAINT PK_Kpi_SalesCalHist PRIMARY KEY,
-    Tbl       VARCHAR(10)   NOT NULL CONSTRAINT CK_Kpi_SalesCalHist_T CHECK (Tbl IN ('ONSITE', 'ROADMAP', 'CERT', 'COMPLAINT', 'HR', 'HRRULE', 'QA')),
+    Tbl       VARCHAR(10)   NOT NULL CONSTRAINT CK_Kpi_SalesCalHist_T CHECK (Tbl IN ('ONSITE', 'ROADMAP', 'CERT', 'COMPLAINT', 'HR', 'HRRULE', 'QA', 'QAYEAR')),
     RowId     INT           NOT NULL,
     Action    VARCHAR(10)   NOT NULL CONSTRAINT CK_Kpi_SalesCalHist_A CHECK (Action IN ('EDIT', 'VOID', 'MARK')),
     OldJson   NVARCHAR(MAX) NULL,
@@ -180,6 +180,44 @@ CREATE TABLE dbo.Kpi_QaMonth (
     CONSTRAINT CK_Kpi_QaMonth_V CHECK (CertAll >= 0 AND CertErr >= 0 AND Complaint >= 0 AND SvPeople >= 0 AND SvSum >= 0 AND SvAnswers >= 0)
 );
 GO
+/* ข้อ 2.1 2.2 (แบบประเมินฉบับ 25 ธ.ค. 2026) : QA ส่งมาเป็น % ของแต่ละเดือน และ % ทั้งปี (Average %)  ตัดเกรดจาก % ทั้งปี
+   หน่วยเป็น % เช่น 0.12 = 0.12%   จำนวนฉบับ (CertAll CertErr Complaint) เป็นช่องของแบบเดิม ไม่รับค่าใหม่และไม่ใช้คิดเกรดแล้ว */
+IF COL_LENGTH('dbo.Kpi_QaMonth', 'CertErrPct') IS NULL
+    ALTER TABLE dbo.Kpi_QaMonth ADD
+        CertErrPct   DECIMAL(9,4) NULL CONSTRAINT CK_Kpi_QaMonth_PE CHECK (CertErrPct BETWEEN 0 AND 100),
+        ComplaintPct DECIMAL(9,4) NULL CONSTRAINT CK_Kpi_QaMonth_PC CHECK (ComplaintPct BETWEEN 0 AND 100);
+GO
+IF OBJECT_ID('dbo.Kpi_QaYear') IS NULL
+BEGIN
+    CREATE TABLE dbo.Kpi_QaYear (
+        QaYearId     INT IDENTITY CONSTRAINT PK_Kpi_QaYear PRIMARY KEY,
+        KpiYear      SMALLINT      NOT NULL,
+        SaleName     NVARCHAR(100) NOT NULL,
+        CertErrPct   DECIMAL(9,4)  NULL CONSTRAINT CK_Kpi_QaYear_PE CHECK (CertErrPct BETWEEN 0 AND 100),
+        ComplaintPct DECIMAL(9,4)  NULL CONSTRAINT CK_Kpi_QaYear_PC CHECK (ComplaintPct BETWEEN 0 AND 100),
+        UpdatedBy    NVARCHAR(100) NULL,
+        UpdatedAt    DATETIME2(0)  NOT NULL CONSTRAINT DF_Kpi_QaYear_At DEFAULT SYSDATETIME(),
+        CONSTRAINT UX_Kpi_QaYear UNIQUE (KpiYear, SaleName)
+    );
+    /* ครั้งแรก : จำนวนฉบับที่กรอกไว้ตามแบบเดิมแปลงเป็น % ให้ (เฉพาะเดือนที่กรอกครบคู่) */
+    UPDATE dbo.Kpi_QaMonth SET CertErrPct   = CASE WHEN CertErr   <= CertAll THEN ROUND(100.0 * CertErr   / NULLIF(CertAll, 0), 4) END,
+                               ComplaintPct = CASE WHEN Complaint <= CertAll THEN ROUND(100.0 * Complaint / NULLIF(CertAll, 0), 4) END
+    WHERE CertAll > 0;
+    INSERT dbo.Kpi_QaYear (KpiYear, SaleName, CertErrPct, ComplaintPct, UpdatedBy)
+    SELECT x.KpiYear, x.SaleName, x.E, x.C, N'แปลงจากจำนวนฉบับ'
+    FROM (SELECT KpiYear, SaleName,
+                 E = ROUND(100.0 * SUM(CASE WHEN CertErrPct   IS NOT NULL THEN CertErr   END) / NULLIF(SUM(CASE WHEN CertErrPct   IS NOT NULL THEN CertAll END), 0), 4),
+                 C = ROUND(100.0 * SUM(CASE WHEN ComplaintPct IS NOT NULL THEN Complaint END) / NULLIF(SUM(CASE WHEN ComplaintPct IS NOT NULL THEN CertAll END), 0), 4)
+          FROM dbo.Kpi_QaMonth GROUP BY KpiYear, SaleName) x
+    WHERE x.E IS NOT NULL OR x.C IS NOT NULL;
+END
+GO
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_Kpi_SalesCalHist_T' AND definition NOT LIKE '%QAYEAR%')
+BEGIN
+    ALTER TABLE dbo.Kpi_SalesCalHist DROP CONSTRAINT CK_Kpi_SalesCalHist_T;
+    ALTER TABLE dbo.Kpi_SalesCalHist ADD CONSTRAINT CK_Kpi_SalesCalHist_T CHECK (Tbl IN ('ONSITE', 'ROADMAP', 'CERT', 'COMPLAINT', 'HR', 'HRRULE', 'QA', 'QAYEAR'));
+END
+GO
 
 /* ---------- 2) ผู้ดูแลลูกค้า (พอร์ต) ณ วันที่ ----------
    ลูกค้าที่โอนกลุ่ม 1 = ผู้ดูแลตามประวัติโอน  ไม่เคยโอน = Sale ในทะเบียนลูกค้า  ไม่มี = Sale บนเอกสาร */
@@ -202,7 +240,8 @@ GO
    BASE เดือนเดียวกันของปีก่อน ของลูกค้าที่คนนี้ดูแล ณ เดือนเดียวกันของปีนี้
    NEW  ลูกค้าที่ได้ PO สอบเทียบครั้งแรกของปีในเดือนนี้ และปีก่อนไม่มีงานสอบเทียบ (ใบแจ้งหนี้หรือ PO)
    BCUST ลูกค้าที่มีงานสอบเทียบปีก่อน ตามพอร์ต ณ สิ้นช่วง   LOST ในนั้นที่ปีนี้ยังไม่มีงาน และเลยรอบ 12 เดือน + @GraceDays
-   QA_CERT / QA_ERR / QA_CMP  จำนวน Cert ทั้งหมด / ผิดจากฝ่ายขาย / Complaint ตามรายงาน QA (Kpi_QaMonth)  ไม่มีแถว = ยังไม่กรอก
+   QA_ERR / QA_CMP      % Cert. Error / % Complaint รายเดือนตามรายงาน QA (Kpi_QaMonth)  ไม่มีแถว = ยังไม่กรอก
+   QA_ERR_Y / QA_CMP_Y  % ทั้งปี (Average %) ของปีที่ @To อยู่ (Kpi_QaYear) ใช้ตัดเกรด
    SV_N / SV_SUM / SV_ANS     ผู้ตอบ / ผลรวมคะแนน / จำนวนคำตอบ ของ Questionnaire (Kpi_QaMonth)
    SYS_CERT / SYS_ERR / SYS_CMP  จำนวนฉบับที่ระบบนับเอง ใช้เทียบกับรายงาน QA เท่านั้น ไม่ใช้คิดเกรด
    OS_ALL / OS_OK งาน On-site / ที่เตรียมครบ 5 ข้อ   RM_DUE / RM_DONE หัวข้อ Road Map ถึงกำหนด / อบรมแล้ว
@@ -339,9 +378,14 @@ BEGIN
     SELECT h.SaleName, m.MStart, v.Code, v.Val
     FROM dbo.Kpi_QaMonth h
     CROSS APPLY (SELECT MStart = DATEFROMPARTS(h.KpiYear, h.KpiMonth, 1)) m
-    CROSS APPLY (VALUES ('QA_CERT', CAST(h.CertAll AS DECIMAL(18,2))), ('QA_ERR', h.CertErr), ('QA_CMP', h.Complaint),
+    CROSS APPLY (VALUES ('QA_ERR', CAST(h.CertErrPct AS DECIMAL(18,4))), ('QA_CMP', h.ComplaintPct),
                         ('SV_N', h.SvPeople), ('SV_SUM', h.SvSum), ('SV_ANS', h.SvAnswers)) v (Code, Val)
     WHERE v.Val IS NOT NULL AND m.MStart BETWEEN DATEFROMPARTS(YEAR(@From), MONTH(@From), 1) AND @To;
+    INSERT #SalesCal (SaleName, MStart, Code, Val)
+    SELECT y.SaleName, NULL, v.Code, v.Val
+    FROM dbo.Kpi_QaYear y
+    CROSS APPLY (VALUES ('QA_ERR_Y', y.CertErrPct), ('QA_CMP_Y', y.ComplaintPct)) v (Code, Val)
+    WHERE y.KpiYear = YEAR(@To) AND v.Val IS NOT NULL;
 
     /* OS_ALL / OS_OK */
     INSERT #SalesCal (SaleName, MStart, Code, Val)
@@ -397,7 +441,7 @@ BEGIN
     DECLARE @Today DATE = CAST(GETDATE() AS DATE);
     IF @From > @Today THROW 51802, N'ปีนี้ยังไม่เริ่ม', 1;
     IF @To > @Today SET @To = @Today;
-    CREATE TABLE #SalesCal (SaleName NVARCHAR(100) NOT NULL, MStart DATE NULL, Code VARCHAR(10) NOT NULL, Val DECIMAL(18,2) NULL);
+    CREATE TABLE #SalesCal (SaleName NVARCHAR(100) NOT NULL, MStart DATE NULL, Code VARCHAR(10) NOT NULL, Val DECIMAL(18,4) NULL);
     EXEC dbo.sp_Kpi_SalesCalData @From = @From, @To = @To, @GraceDays = @GraceDays;
     SELECT SaleName, M = ISNULL(MONTH(MStart), 0), Code, Val = SUM(Val)
     FROM #SalesCal
@@ -415,13 +459,17 @@ BEGIN
     FROM dbo.Kpi_HrMonth h WHERE h.KpiYear = @Year;
     SELECT SaleName, VacationRight FROM dbo.Kpi_HrYear WHERE KpiYear = @Year;
     SELECT Code, Part, Label, Unit, Factor, SortNo FROM dbo.Kpi_HrFactor ORDER BY SortNo;
+    /* คนที่ทะเบียนระบุว่าอยู่กลุ่มอื่น ณ สิ้นช่วง : ไม่ให้คะแนนกลุ่ม 1 (คนกลุ่ม 1 ที่ลาออกแล้วยังเห็นผลของปีนั้น) */
+    SELECT p.SaleName FROM dbo.Kpi_SalesPerson p
+    CROSS APPLY dbo.fn_Kpi_SaleGroupAt(p.SaleName, @To) g WHERE g.GroupCode <> 'G1';
 END;
 GO
 
 /* ---------- 5) ต่อเข้าสกอร์การ์ด : รหัส SC_* ----------
    ลูกค้าใหม่ On-site และ Questionnaire นับสะสมตั้งแต่ต้นปีถึงสิ้นช่วง เพราะเป้าและเกณฑ์ขั้นต่ำเป็นของทั้งปี
    รายได้เทียบเฉพาะเดือนที่จบแล้ว : เดือนที่ยังไม่จบเทียบกับฐานทั้งเดือนจะต่ำเกินจริง (แบบเดียวกับแบบประเมิน)
-   Cert / Complaint / Questionnaire ที่กรอกไม่ครบคู่ในเดือนใด = ยังไม่มีผล (แบบเดียวกับแบบประเมิน) */
+   Cert. Error / Complaint ใช้ % ทั้งปี (Average %) ของ QA ฉบับล่าสุด ไม่ว่าเลือกช่วงใดของปี  ถ้าอยู่นอกช่วงของ % รายเดือน = ยังไม่มีผล
+   เก็บตัวตั้งเป็นส่วนในล้าน (0.254% = 2540 / 1000000) เพราะตัวตั้งและค่าจริงเก็บแค่ 2 ตำแหน่ง */
 CREATE OR ALTER PROCEDURE dbo.sp_Kpi_SalesCalActual @From DATE, @To DATE
 AS
 BEGIN
@@ -429,7 +477,7 @@ BEGIN
     IF OBJECT_ID('tempdb..#a') IS NULL RETURN;
     DECLARE @Y0 DATE = DATEFROMPARTS(YEAR(@To), 1, 1);
     DECLARE @D0 DATE = CASE WHEN @From < @Y0 THEN @From ELSE @Y0 END;
-    CREATE TABLE #SalesCal (SaleName NVARCHAR(100) NOT NULL, MStart DATE NULL, Code VARCHAR(10) NOT NULL, Val DECIMAL(18,2) NULL);
+    CREATE TABLE #SalesCal (SaleName NVARCHAR(100) NOT NULL, MStart DATE NULL, Code VARCHAR(10) NOT NULL, Val DECIMAL(18,4) NULL);
     EXEC dbo.sp_Kpi_SalesCalData @From = @D0, @To = @To;
     ;WITH s AS (
         SELECT SaleName,
@@ -446,22 +494,23 @@ BEGIN
                RCF   = SUM(CASE WHEN Code = 'RC_FOL' AND MStart >= DATEFROMPARTS(YEAR(@From), MONTH(@From), 1) THEN Val END)
         FROM #SalesCal WHERE SaleName <> N'(ไม่ระบุ)' GROUP BY SaleName),
     qm AS (
-        SELECT SaleName, MStart,
-               Al  = MAX(CASE WHEN Code = 'QA_CERT' THEN Val END), Er = MAX(CASE WHEN Code = 'QA_ERR' THEN Val END), Cp = MAX(CASE WHEN Code = 'QA_CMP' THEN Val END),
-               SvN = MAX(CASE WHEN Code = 'SV_N' THEN Val END), SvS = MAX(CASE WHEN Code = 'SV_SUM' THEN Val END), SvA = MAX(CASE WHEN Code = 'SV_ANS' THEN Val END)
-        FROM #SalesCal WHERE Code IN ('QA_CERT', 'QA_ERR', 'QA_CMP', 'SV_N', 'SV_SUM', 'SV_ANS') GROUP BY SaleName, MStart),
+        SELECT SaleName, MStart, SvN = MAX(CASE WHEN Code = 'SV_N' THEN Val END), SvS = MAX(CASE WHEN Code = 'SV_SUM' THEN Val END), SvA = MAX(CASE WHEN Code = 'SV_ANS' THEN Val END)
+        FROM #SalesCal WHERE Code IN ('SV_N', 'SV_SUM', 'SV_ANS') GROUP BY SaleName, MStart),
     qr AS (
-        SELECT SaleName, Al = SUM(Al), Er = SUM(Er), Cp = SUM(Cp),
-               BadE = SUM(CASE WHEN (Al IS NULL AND Er IS NOT NULL) OR (Al IS NOT NULL AND Er IS NULL) THEN 1 ELSE 0 END),
-               BadC = SUM(CASE WHEN (Al IS NULL AND Cp IS NOT NULL) OR (Al IS NOT NULL AND Cp IS NULL) THEN 1 ELSE 0 END)
-        FROM qm WHERE MStart >= DATEFROMPARTS(YEAR(@From), MONTH(@From), 1) GROUP BY SaleName),
+        SELECT y.SaleName,
+               E = CASE WHEN m.E0 IS NULL OR y.CertErrPct   BETWEEN m.E0 - 0.0051 AND m.E1 + 0.0051 THEN y.CertErrPct END,
+               C = CASE WHEN m.C0 IS NULL OR y.ComplaintPct BETWEEN m.C0 - 0.0051 AND m.C1 + 0.0051 THEN y.ComplaintPct END
+        FROM dbo.Kpi_QaYear y
+        OUTER APPLY (SELECT E0 = MIN(h.CertErrPct), E1 = MAX(h.CertErrPct), C0 = MIN(h.ComplaintPct), C1 = MAX(h.ComplaintPct)
+                     FROM dbo.Kpi_QaMonth h WHERE h.KpiYear = y.KpiYear AND h.SaleName = y.SaleName) m
+        WHERE y.KpiYear = YEAR(@To)),
     qs AS (SELECT SaleName, N = SUM(SvN), S = SUM(SvS), A = SUM(SvA) FROM qm WHERE MStart >= @Y0 GROUP BY SaleName),
     k AS (
         SELECT SaleName, KpiCode = 'SC_REV', A = CASE WHEN BASE > 0 THEN 100.0 * (ISNULL(REV, 0) - BASE) / BASE END, N = ISNULL(REV, 0), D = BASE FROM s WHERE REV IS NOT NULL OR BASE IS NOT NULL
         UNION ALL SELECT SaleName, 'SC_NEW',   CASE WHEN BCUST > 0 THEN 100.0 * ISNULL(NEWC, 0) / BCUST END, ISNULL(NEWC, 0), BCUST FROM s WHERE BCUST > 0 OR NEWC > 0
         UNION ALL SELECT SaleName, 'SC_LOST',  CASE WHEN BCUST > 0 THEN 100.0 * ISNULL(LOST, 0) / BCUST END, ISNULL(LOST, 0), BCUST FROM s WHERE BCUST > 0
-        UNION ALL SELECT SaleName, 'SC_CERT',  100.0 * Er / Al, Er, Al FROM qr WHERE Al > 0 AND BadE = 0
-        UNION ALL SELECT SaleName, 'SC_CMP',   100.0 * Cp / Al, Cp, Al FROM qr WHERE Al > 0 AND BadC = 0
+        UNION ALL SELECT SaleName, 'SC_CERT',  E, E * 10000, 1000000 FROM qr WHERE E IS NOT NULL
+        UNION ALL SELECT SaleName, 'SC_CMP',   C, C * 10000, 1000000 FROM qr WHERE C IS NOT NULL
         UNION ALL SELECT SaleName, 'SC_ONSITE', OSA - ISNULL(OSK, 0), OSA - ISNULL(OSK, 0), OSA FROM s WHERE OSA > 0
         UNION ALL SELECT q.SaleName, 'SC_CSAT', 100.0 * q.S / (q.A * 5), q.S, q.A * 5 FROM qs q JOIN s ON s.SaleName = q.SaleName
                   WHERE q.A > 0 AND s.BCUST > 0 AND q.N >= CASE WHEN CEILING(s.BCUST / 5.0) > 10 THEN CEILING(s.BCUST / 5.0) ELSE 10 END
@@ -494,15 +543,15 @@ GO
 /* นิยาม KPI ตามแบบประเมิน : น้ำหนักเริ่มต้น 0 ในกลุ่ม 1 (ผู้จัดการตั้งน้ำหนักเองที่หน้าตั้งค่า KPI) */
 MERGE dbo.Kpi_Definition AS d
 USING (VALUES
-    ('SC_REV',    'FINANCE',  N'1.1 รายได้สอบเทียบโตเทียบปีก่อน', N'%', 'H', 20,   N'ใบแจ้งหนี้สอบเทียบหักใบลดหนี้ ก่อน VAT เทียบเดือนเดียวกันปีก่อนของพอร์ตที่ดูแล (รายได้ − ฐาน) ÷ ฐาน เป้าโต 20% คิดจากระบบ', 17),
-    ('SC_NEW',    'CUSTOMER', N'1.2 อัตราลูกค้าใหม่',              N'%', 'H', 20,   N'ลูกค้าที่ได้ PO สอบเทียบปีนี้ (สะสมตั้งแต่ต้นปี) และปีก่อนไม่มีงานสอบเทียบ ÷ ฐานลูกค้าปีก่อนของพอร์ต เป้า 20% คิดจากระบบ', 31),
-    ('SC_LOST',   'CUSTOMER', N'1.3 อัตราสูญเสียลูกค้าเก่า',        N'%', 'L', 5,    N'ลูกค้าที่มีงานปีก่อน ปีนี้ยังไม่มีงานและเลยรอบ 12 เดือน + 30 วัน ÷ ฐานลูกค้าปีก่อนของพอร์ต เป้าไม่เกิน 5% คิดจากระบบ', 32),
-    ('SC_CERT',   'PROCESS',  N'2.1 Cert ผิดจากฝ่ายขาย',           N'%', 'L', 0.25, N'จำนวน Cert ที่ผิดจากฝ่ายขาย ÷ จำนวน Cert ทั้งหมดของคนนี้ (ฉบับ) ตามรายงาน QA เป้าไม่เกิน 0.25% เดือนที่ยังไม่ตรวจให้เว้นว่าง', 56),
-    ('SC_CMP',    'PROCESS',  N'2.2 Complaint ฝ่ายขาย',            N'%', 'L', 0.10, N'จำนวน Complaint สาเหตุฝ่ายขาย ÷ จำนวน Cert ทั้งหมดของคนนี้ (ฉบับ) ตามรายงาน QA เป้าไม่เกิน 0.10%', 57),
-    ('SC_ONSITE', 'PROCESS',  N'2.3 งาน On-site ที่เตรียมไม่ครบ',    N'งาน', 'L', 1,  N'งาน On-site ที่ติ๊กไม่ครบ 5 ข้อ (ยืนยันวัน ปักหมุด อบรม List อื่นๆ) สะสมตั้งแต่ต้นปี เป้าไม่เกิน 1 งานต่อปี', 58),
-    ('SC_CSAT',   'CUSTOMER', N'2.4 ความพึงพอใจของลูกค้า',         N'%', 'H', 90,   N'ผลรวมคะแนน 4 หัวข้อของฝ่ายขายจาก Questionnaire ÷ (จำนวนคำตอบ × 5) สะสมตั้งแต่ต้นปี เป้า 90% มีผลเมื่อผู้ตอบถึง 20% ของฐานลูกค้าและไม่น้อยกว่า 10 ราย', 59),
-    ('SC_ROAD',   'LEARN',    N'3.1 อบรมตาม Road Map QA',          N'%', 'H', 100,  N'หัวข้อ Road Map ของคนนี้ที่อบรมแล้ว ÷ หัวข้อที่ถึงกำหนดในช่วง เป้า 100%', 73),
-    ('SC_RCFOL',  'CUSTOMER', N'4.1 ติดตาม Recall',                N'%', 'H', 100,  N'รายการ Recall ถึงกำหนดที่มีบันทึกติดต่อลูกค้าหรือกลับมาสอบเทียบแล้ว ÷ รายการถึงกำหนด เป้า 100% คิดจากระบบ', 33)
+    ('SC_REV',    'FINANCE',  N'1.1 รายได้บริการสอบเทียบที่รับรู้', N'%', 'H', 20,   N'ใบแจ้งหนี้บริการสอบเทียบในงวด หักใบลดหนี้ ก่อน VAT เทียบเดือนเดียวกันปีก่อนของลูกค้าที่คนนี้ดูแล (รายได้ − ฐาน) ÷ ฐาน เป้าโตอย่างน้อย 20% คิดจากระบบ', 17),
+    ('SC_NEW',    'CUSTOMER', N'1.2 จำนวนลูกค้าใหม่',              N'%', 'H', 20,   N'ลูกค้าที่ไม่มีงานสอบเทียบในปีฐานและปิดการขายงานสอบเทียบได้ในปีนี้ (สะสมตั้งแต่ต้นปี) ÷ ฐานลูกค้าสอบเทียบปีก่อน ลูกค้าที่รับโอนมาไม่นับ เป้า 20% คิดจากระบบ', 31),
+    ('SC_LOST',   'CUSTOMER', N'1.3 อัตราการสูญเสียลูกค้าเก่า',     N'%', 'L', 5,    N'ลูกค้าที่มีงานสอบเทียบในปีฐาน ปีนี้ยังไม่มีงานและเลยรอบ 12 เดือน + 30 วัน ÷ ฐานลูกค้าสอบเทียบปีก่อนตามพอร์ต เป้าไม่เกิน 5% คิดจากระบบ', 32),
+    ('SC_CERT',   'PROCESS',  N'2.1 ความผิดพลาดภายใน',            N'%', 'L', 0.25, N'% Cert. Error ทั้งปี (Average %) ตามรายงาน KPI: Cert. Error (INT) - Sales ของ QA = Cert. ที่ผิดจากฝ่ายขาย ÷ Cert. ทั้งหมดของคนนี้ เป้าไม่เกิน 0.25%', 56),
+    ('SC_CMP',    'PROCESS',  N'2.2 Complaint ฝ่ายขาย',            N'%', 'L', 0.10, N'% Complaint ทั้งปี (Average %) ตามรายงาน KPI: Customer Complaint - Sales ของ QA = Complaint สาเหตุฝ่ายขาย ÷ Cert. ทั้งหมดของคนนี้ เป้าไม่เกิน 0.10%', 57),
+    ('SC_ONSITE', 'PROCESS',  N'2.3 การยืนยันงาน On-site',         N'งาน', 'L', 1,  N'งาน On-site ที่เตรียมไม่ครบ 5 ข้อ (ยืนยันวัน ปักหมุด อบรม List รายการ อื่นๆ) สะสมตั้งแต่ต้นปี เป้าไม่เกิน 1 งานต่อปี', 58),
+    ('SC_CSAT',   'CUSTOMER', N'2.4 ความพึงพอใจของลูกค้า (Questionnaire)', N'%', 'H', 90, N'ผลรวมคะแนน 4 หัวข้อของฝ่ายขายจาก Questionnaire ÷ (จำนวนคำตอบ × 5) สะสมตั้งแต่ต้นปี เป้า 90% ตัดเกรดเมื่อผู้ตอบถึง 20% ของฐานลูกค้าและไม่น้อยกว่า 10 ราย', 59),
+    ('SC_ROAD',   'LEARN',    N'3.1 การอบรมขอบข่ายตาม Road Map QA', N'%', 'H', 100,  N'หัวข้อตาม Road Map ของ QA ที่คนนี้อบรมครบ ÷ หัวข้อที่ถึงกำหนดสำหรับคนนี้ เป้า 100%', 73),
+    ('SC_RCFOL',  'CUSTOMER', N'4.1 การติดตาม recall',             N'%', 'H', 100,  N'รายการถึงกำหนดสอบเทียบที่ติดตามกลับลูกค้าแล้ว (มีบันทึกติดต่อหรือกลับมาสอบเทียบ) ÷ รายการที่ถึงกำหนดในช่วงนั้น เป้า 100% คิดจากระบบ', 33)
 ) AS v (KpiCode, Category, KpiName, Unit, Direction, DefaultTarget, Formula, SortNo)
 ON d.KpiCode = v.KpiCode
 WHEN MATCHED THEN UPDATE SET Category = v.Category, KpiName = v.KpiName, Unit = v.Unit, Direction = v.Direction,
@@ -795,27 +844,36 @@ BEGIN
 END;
 GO
 
-/* ---------- 8) ตัวเลขรายเดือนจากรายงาน QA (ข้อ 2.1 2.2 2.4) ----------
-   @Json = [{ m, CertAll, CertErr, Complaint, SvPeople, SvSum, SvAnswers }]  เดือนที่ไม่ส่งมาไม่แตะ
-   ช่องที่ไม่ส่งหรือ null = ยังไม่มีข้อมูล  0 = ตรวจแล้วไม่พบ  ว่างทั้งแถว = ลบเดือนนั้น
-   แก้ค่าที่มีอยู่แล้วต้องมีเหตุผล (เติมช่องที่ยังว่างไม่ต้อง)  เดือนที่ปิดผล KPI แก้ไม่ได้ */
+/* ---------- 8) รายงาน QA (ข้อ 2.1 2.2 2.4) ----------
+   @Json     = [{ m, CertErrPct, ComplaintPct, SvPeople, SvSum, SvAnswers }]  เดือนที่ไม่ส่งมาไม่แตะ
+   @YearJson = { CertErrPct, ComplaintPct }  % ทั้งปี (Average %) ของ QA ฉบับล่าสุด   ไม่ส่ง (NULL) = ไม่แตะ
+   ช่องที่ไม่ส่งหรือ null = ยังไม่มีข้อมูล  0 = QA รายงาน 0  ว่างทั้งแถว = ลบเดือนนั้น
+   แก้ % / จำนวนรายเดือนที่มีอยู่แล้วต้องมีเหตุผล (เติมช่องที่ยังว่างไม่ต้อง)  เดือนที่ปิดผล KPI แก้ไม่ได้
+   % ทั้งปีเปลี่ยนตามรายงานฉบับล่าสุดได้โดยไม่ต้องมีเหตุผล (ค่าเดิมอยู่ในประวัติ) จนกว่าจะปิดเดือน ธ.ค. */
 CREATE OR ALTER PROCEDURE dbo.sp_Kpi_SaveQaMonth
-    @KpiYear SMALLINT, @SaleName NVARCHAR(100), @Json NVARCHAR(MAX), @User NVARCHAR(100) = NULL, @Reason NVARCHAR(300) = NULL
+    @KpiYear SMALLINT, @SaleName NVARCHAR(100), @Json NVARCHAR(MAX), @User NVARCHAR(100) = NULL, @Reason NVARCHAR(300) = NULL,
+    @YearJson NVARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
     SET @Reason = NULLIF(LTRIM(RTRIM(@Reason)), N'');
     IF @KpiYear < 2000 OR @KpiYear > 2100 THROW 51850, N'ปีไม่ถูกต้อง', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_SalesPerson WHERE SaleName = @SaleName) THROW 51823, N'ไม่พบชื่อเซลล์ในทะเบียน', 1;
-    IF ISJSON(@Json) = 0 THROW 51841, N'ข้อมูลไม่ถูกต้อง', 1;
-    DECLARE @n TABLE (KpiMonth TINYINT PRIMARY KEY, CertAll INT, CertErr INT, Complaint INT, SvPeople INT, SvSum DECIMAL(9,2), SvAnswers INT);
-    INSERT @n SELECT m, CertAll, CertErr, Complaint, SvPeople, SvSum, SvAnswers
-    FROM OPENJSON(@Json) WITH (m TINYINT, CertAll INT, CertErr INT, Complaint INT, SvPeople INT, SvSum DECIMAL(9,2), SvAnswers INT);
+    IF ISJSON(@Json) = 0 OR ISJSON(@YearJson) = 0 THROW 51841, N'ข้อมูลไม่ถูกต้อง', 1;
+    DECLARE @n TABLE (KpiMonth TINYINT PRIMARY KEY, CertErrPct DECIMAL(9,4), ComplaintPct DECIMAL(9,4), SvPeople INT, SvSum DECIMAL(9,2), SvAnswers INT);
+    INSERT @n SELECT m, CertErrPct, ComplaintPct, SvPeople, SvSum, SvAnswers
+    FROM OPENJSON(@Json) WITH (m TINYINT, CertErrPct DECIMAL(9,4), ComplaintPct DECIMAL(9,4), SvPeople INT, SvSum DECIMAL(9,2), SvAnswers INT);
+    DECLARE @ye DECIMAL(9,4), @yc DECIMAL(9,4);
+    SELECT @ye = CertErrPct, @yc = ComplaintPct FROM OPENJSON(@YearJson) WITH (CertErrPct DECIMAL(9,4), ComplaintPct DECIMAL(9,4));
     IF EXISTS (SELECT 1 FROM @n WHERE KpiMonth NOT BETWEEN 1 AND 12) THROW 51843, N'เดือนไม่ถูกต้อง', 1;
-    IF EXISTS (SELECT 1 FROM @n WHERE CertAll < 0 OR CertErr < 0 OR Complaint < 0 OR SvPeople < 0 OR SvSum < 0 OR SvAnswers < 0)
-        THROW 51844, N'จำนวนต้องไม่ติดลบ', 1;
-    IF EXISTS (SELECT 1 FROM @n WHERE COALESCE(CertAll, CertErr, Complaint, SvPeople, SvSum, SvAnswers) IS NOT NULL
+    IF EXISTS (SELECT 1 FROM @n WHERE SvPeople < 0 OR SvSum < 0 OR SvAnswers < 0) THROW 51844, N'จำนวนต้องไม่ติดลบ', 1;
+    /* 0.0012 มักมาจากพิมพ์สัดส่วนแทน % : รับเฉพาะ 0 หรือ 0.01 ขึ้นไป */
+    IF EXISTS (SELECT 1 FROM (SELECT v = CertErrPct FROM @n UNION ALL SELECT ComplaintPct FROM @n UNION ALL SELECT @ye UNION ALL SELECT @yc) x
+               WHERE x.v < 0 OR x.v > 100 OR (x.v > 0 AND x.v < 0.01))
+        THROW 51855, N'เลขเปอร์เซ็นต์ไม่ถูก พิมพ์ตามรายงาน QA เช่น 0.12 หมายถึง 0.12%%', 1;
+    IF EXISTS (SELECT 1 FROM @n WHERE COALESCE(CertErrPct, ComplaintPct, SvPeople, SvSum, SvAnswers) IS NOT NULL
                AND DATEFROMPARTS(@KpiYear, KpiMonth, 1) > CAST(GETDATE() AS DATE))
+       OR (COALESCE(@ye, @yc) IS NOT NULL AND @KpiYear > YEAR(GETDATE()))
         THROW 51851, N'กรอกเดือนที่ยังไม่ถึงไม่ได้', 1;
     IF EXISTS (SELECT 1 FROM @n WHERE CASE WHEN SvPeople IS NULL THEN 0 ELSE 1 END + CASE WHEN SvSum IS NULL THEN 0 ELSE 1 END
                                       + CASE WHEN SvAnswers IS NULL THEN 0 ELSE 1 END IN (1, 2))
@@ -826,29 +884,49 @@ BEGIN
     DECLARE @chg TABLE (KpiMonth TINYINT PRIMARY KEY, QaId INT NULL, Overwrite BIT NOT NULL);
     INSERT @chg
     SELECT n.KpiMonth, h.QaId,
-           CASE WHEN (h.CertAll IS NOT NULL AND (n.CertAll IS NULL OR n.CertAll <> h.CertAll)) OR (h.CertErr IS NOT NULL AND (n.CertErr IS NULL OR n.CertErr <> h.CertErr))
-                  OR (h.Complaint IS NOT NULL AND (n.Complaint IS NULL OR n.Complaint <> h.Complaint)) OR (h.SvPeople IS NOT NULL AND (n.SvPeople IS NULL OR n.SvPeople <> h.SvPeople))
+           CASE WHEN (h.CertErrPct IS NOT NULL AND (n.CertErrPct IS NULL OR n.CertErrPct <> h.CertErrPct))
+                  OR (h.ComplaintPct IS NOT NULL AND (n.ComplaintPct IS NULL OR n.ComplaintPct <> h.ComplaintPct))
+                  OR (h.SvPeople IS NOT NULL AND (n.SvPeople IS NULL OR n.SvPeople <> h.SvPeople))
                   OR (h.SvSum IS NOT NULL AND (n.SvSum IS NULL OR n.SvSum <> h.SvSum)) OR (h.SvAnswers IS NOT NULL AND (n.SvAnswers IS NULL OR n.SvAnswers <> h.SvAnswers))
                 THEN 1 ELSE 0 END
     FROM @n n
     LEFT JOIN dbo.Kpi_QaMonth h WITH (UPDLOCK, HOLDLOCK) ON h.KpiYear = @KpiYear AND h.KpiMonth = n.KpiMonth AND h.SaleName = @SaleName
-    WHERE NOT EXISTS (SELECT n.CertAll, n.CertErr, n.Complaint, n.SvPeople, n.SvSum, n.SvAnswers
-                      INTERSECT SELECT h.CertAll, h.CertErr, h.Complaint, h.SvPeople, h.SvSum, h.SvAnswers);
+    WHERE NOT EXISTS (SELECT n.CertErrPct, n.ComplaintPct, n.SvPeople, n.SvSum, n.SvAnswers
+                      INTERSECT SELECT h.CertErrPct, h.ComplaintPct, h.SvPeople, h.SvSum, h.SvAnswers);
     IF EXISTS (SELECT 1 FROM @chg WHERE dbo.fn_Kpi_MonthClosed(DATEFROMPARTS(@KpiYear, KpiMonth, 1)) = 1)
         THROW 51814, N'เดือนนี้ปิดผล KPI แล้ว บันทึกย้อนหลังไม่ได้', 1;
     IF @Reason IS NULL AND EXISTS (SELECT 1 FROM @chg WHERE Overwrite = 1) THROW 51846, N'แก้ตัวเลขเดือนที่บันทึกไว้แล้วต้องระบุเหตุผล', 1;
     INSERT dbo.Kpi_SalesCalHist (Tbl, RowId, Action, OldJson, Reason, ChangedBy)
     SELECT 'QA', c.QaId, 'EDIT', (SELECT * FROM dbo.Kpi_QaMonth WHERE QaId = c.QaId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES), @Reason, @User
     FROM @chg c WHERE c.QaId IS NOT NULL;
-    UPDATE h SET CertAll = n.CertAll, CertErr = n.CertErr, Complaint = n.Complaint, SvPeople = n.SvPeople, SvSum = n.SvSum, SvAnswers = n.SvAnswers,
+    UPDATE h SET CertErrPct = n.CertErrPct, ComplaintPct = n.ComplaintPct, SvPeople = n.SvPeople, SvSum = n.SvSum, SvAnswers = n.SvAnswers,
            UpdatedBy = @User, UpdatedAt = SYSDATETIME()
     FROM dbo.Kpi_QaMonth h JOIN @chg c ON c.QaId = h.QaId JOIN @n n ON n.KpiMonth = c.KpiMonth;
     DELETE h FROM dbo.Kpi_QaMonth h JOIN @chg c ON c.QaId = h.QaId
-    WHERE COALESCE(h.CertAll, h.CertErr, h.Complaint, h.SvPeople, h.SvSum, h.SvAnswers) IS NULL;
-    INSERT dbo.Kpi_QaMonth (KpiYear, KpiMonth, SaleName, CertAll, CertErr, Complaint, SvPeople, SvSum, SvAnswers, UpdatedBy)
-    SELECT @KpiYear, n.KpiMonth, @SaleName, n.CertAll, n.CertErr, n.Complaint, n.SvPeople, n.SvSum, n.SvAnswers, @User
+    WHERE COALESCE(h.CertErrPct, h.ComplaintPct, h.SvPeople, h.SvSum, h.SvAnswers) IS NULL;
+    INSERT dbo.Kpi_QaMonth (KpiYear, KpiMonth, SaleName, CertErrPct, ComplaintPct, SvPeople, SvSum, SvAnswers, UpdatedBy)
+    SELECT @KpiYear, n.KpiMonth, @SaleName, n.CertErrPct, n.ComplaintPct, n.SvPeople, n.SvSum, n.SvAnswers, @User
     FROM @n n JOIN @chg c ON c.KpiMonth = n.KpiMonth WHERE c.QaId IS NULL;
+
+    DECLARE @yearChanged BIT = 0;
+    IF @YearJson IS NOT NULL
+    BEGIN
+        DECLARE @id INT, @oe DECIMAL(9,4), @oc DECIMAL(9,4);
+        SELECT @id = QaYearId, @oe = CertErrPct, @oc = ComplaintPct
+        FROM dbo.Kpi_QaYear WITH (UPDLOCK, HOLDLOCK) WHERE KpiYear = @KpiYear AND SaleName = @SaleName;
+        IF NOT EXISTS (SELECT @ye, @yc INTERSECT SELECT @oe, @oc)
+        BEGIN
+            IF dbo.fn_Kpi_MonthClosed(DATEFROMPARTS(@KpiYear, 12, 1)) = 1 THROW 51856, N'ปิดผล KPI เดือน ธ.ค. แล้ว แก้เปอร์เซ็นต์ทั้งปีไม่ได้', 1;
+            SET @yearChanged = 1;
+            IF @id IS NOT NULL
+                INSERT dbo.Kpi_SalesCalHist (Tbl, RowId, Action, OldJson, Reason, ChangedBy)
+                SELECT 'QAYEAR', @id, 'EDIT', (SELECT * FROM dbo.Kpi_QaYear WHERE QaYearId = @id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES), @Reason, @User;
+            IF COALESCE(@ye, @yc) IS NULL DELETE dbo.Kpi_QaYear WHERE QaYearId = @id;
+            ELSE IF @id IS NULL INSERT dbo.Kpi_QaYear (KpiYear, SaleName, CertErrPct, ComplaintPct, UpdatedBy) VALUES (@KpiYear, @SaleName, @ye, @yc, @User);
+            ELSE UPDATE dbo.Kpi_QaYear SET CertErrPct = @ye, ComplaintPct = @yc, UpdatedBy = @User, UpdatedAt = SYSDATETIME() WHERE QaYearId = @id;
+        END
+    END
     COMMIT;
-    SELECT Changed = (SELECT COUNT(*) FROM @chg);
+    SELECT Changed = (SELECT COUNT(*) FROM @chg), YearChanged = @yearChanged;
 END;
 GO

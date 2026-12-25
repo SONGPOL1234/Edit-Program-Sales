@@ -128,7 +128,8 @@ app.get('/ops/dashboard.html', deprecate('/kpi/dashboard.html'), (req, res) => {
   const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
   res.redirect(302, '/kpi/dashboard.html' + q);
 });
-app.get('/ops/events.html', deprecate('/kpi/events.html'), (req, res) => res.redirect(302, '/kpi/events.html'));
+/* หน้าบันทึกเหตุการณ์ KPI เลิกใช้แล้ว (KPI เหลือเฉพาะ Sales กลุ่ม 1) */
+app.get(['/ops/events.html', '/kpi/events.html'], (req, res) => res.redirect(302, '/kpi/menu.html'));
 /* หน้าของ crm ที่เคยอยู่ใต้ /kpi/ ย้ายไปอยู่กับ crm  ที่อยู่เดิมส่งต่อไปหน้าใหม่ */
 const moved = to => [deprecate(to), (req, res) => {
   const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';

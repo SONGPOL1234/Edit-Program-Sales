@@ -395,17 +395,15 @@ function openQn(no, fee) {
   location.href = (fee === 0 || fee === "0" ? "../quotation-calibration/#qn=" : "../quotation/#qn=") + encodeURIComponent(no);
 }
 
-const VIEW = { dash: "แดชบอร์ดขาย", kpi: "KPI sales", acc: "KPI account" };
+const VIEW = { dash: "แดชบอร์ดขาย", kpi: "KPI sales" };
 function showView(v) {
   if (!VIEW[v]) v = "dash";
   $("vDash").hidden = v !== "dash";
   $("vKpi").hidden = v !== "kpi";
-  $("vAcc").hidden = v !== "acc";
   ["btnQn", "btnPdf", "btnCsv"].forEach(id => { $(id).style.display = v === "dash" ? "" : "none"; });
   document.querySelector("header h1").textContent = VIEW[v];
   document.title = VIEW[v];
   if (v === "kpi" && window.loadScorecard) window.loadScorecard();
-  else if (v === "acc" && window.loadAccountKpi) window.loadAccountKpi();
   else if (v === "dash" && lastQ) drawChart(lastQ);
 }
 showView(new URLSearchParams(location.search).get("v"));

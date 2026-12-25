@@ -563,13 +563,13 @@ router.get('/scorecard', wrap(async (req, res) => {
   try {
     const db = await pool();
     const sc = scopeOf(req);
-    const data = await loadScore(db, { from, to, sale: sc.seeAll ? null : (req.user && req.user.saleName) || '' });
+    const data = await loadScore(db, { from, to, sale: sc.seeAll ? null : (req.user && req.user.saleName) || '', form: req.query.form === '1' });
     const def = await db.request().query(`SELECT KpiCode, Formula FROM dbo.Kpi_Definition WHERE IsActive = 1`);
     const own = x => sc.seeAll || saleKey(x.sale) === sc.me;
     res.json({
       allowed: true, from, to, seeAll: sc.seeAll,
       closed: data.closed, closedBy: data.closedBy, closedAt: data.closedAt, closedMonths: data.closedMonths,
-      prior: data.prior, pipeline: data.pipeline,
+      prior: data.prior, pipeline: data.pipeline, official: data.official, preview: data.preview, criteria: data.criteria,
       defs: def.recordset.map(x => ({ code: t(x.KpiCode), formula: t(x.Formula) })),
       lines: data.lines.filter(own),
       people: data.people.filter(own),

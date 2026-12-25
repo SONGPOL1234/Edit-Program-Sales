@@ -105,6 +105,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_Kpi_SaveGroupWeightsYear
 AS
 BEGIN
     SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @GroupCode <> 'G1' THROW 50625, N'KPI มีเฉพาะ Sales กลุ่ม 1', 1;
     DECLARE @FromYear SMALLINT = (SELECT MAX(FromYear) FROM dbo.Kpi_GroupKpiYear WHERE GroupCode = @GroupCode AND FromYear <= @Year);
     IF @FromYear IS NULL
     BEGIN

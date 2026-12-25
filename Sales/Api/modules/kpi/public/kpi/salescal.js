@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const esc = ListView.esc;
 const today = new Date().toISOString().slice(0, 10);
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-const CHK = [["date", "ยืนยันวัน"], ["pin", "ปักหมุด"], ["train", "อบรม"], ["list", "List"], ["other", "อื่นๆ"]];
+const CHK = [["date", "ยืนยันวัน"], ["pin", "ปักหมุด"], ["train", "อบรม"], ["list", "List รายการ"], ["other", "อื่นๆ"]];
 async function api(path, body) {
   const r = await fetch("/api/crm/" + path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json();
@@ -25,8 +25,8 @@ const os = ListView($("osList"), {
   dates: { k: "date", label: "วันที่ออกงาน" },
   kpis: [
     { l: "งาน On-site", tone: "brand" },
-    { l: "เตรียมครบ", tone: "success", f: x => x.ok },
-    { l: "ยังไม่ครบ", tone: "danger", f: x => !x.ok },
+    { l: "เตรียมครบทุกข้อ", tone: "success", f: x => x.ok },
+    { l: "เตรียมไม่ครบ", tone: "danger", f: x => !x.ok },
   ],
   cols: [{ k: "date", t: "วันที่", type: "date" }, { k: "cid", t: "ลูกค้า", type: "cust" }, { k: "cust", t: "ชื่อ" }, { k: "qn", t: "QN", type: "key" },
     { k: "sale", t: "เซลล์" },
@@ -34,7 +34,7 @@ const os = ListView($("osList"), {
       csv: x => CHK.filter(([k]) => x.chk[k]).map(([, l]) => l).join(" "), sortBy: x => CHK.filter(([k]) => x.chk[k]).length },
     { k: "note", t: "หมายเหตุ", wrap: true },
     { k: "id", t: "", csv: false, sort: false, html: x => x.canEdit ? `<button class="btn sm" data-oedit="${x.id}">แก้</button> <button class="btn sm" data-ovoid="${x.id}">ยกเลิก</button>` : "" }],
-  title: "งาน On-site", unit: "งาน", csvName: "OnSite_Jobs", empty: "ยังไม่มีงาน On-site ปีนี้", sort: { k: "date", desc: true },
+  title: "การยืนยันงาน On-site", unit: "งาน", csvName: "OnSite_Jobs", empty: "ยังไม่มีงาน On-site ปีนี้", sort: { k: "date", desc: true },
   actions: [{ t: "+ งาน On-site", cls: "primary", on: () => openOs(null) }],
 });
 function openOs(x) {
@@ -72,7 +72,7 @@ const rm = ListView($("rmList"), {
   selects: [{ k: "sale", label: "เซลล์", all: "ทุกคน" }, { k: "monthText", label: "เดือน", all: "ทุกเดือน" }],
   kpis: [
     { l: "หัวข้อทั้งหมด", tone: "brand" },
-    { l: "อบรมแล้ว", tone: "success", f: x => !!x.done },
+    { l: "อบรมครบ", tone: "success", f: x => !!x.done },
     { l: "ถึงกำหนดแล้วยังไม่อบรม", tone: "danger", f: x => !x.done && x.dueStart <= today },
   ],
   cols: [{ k: "sale", t: "เซลล์" }, { k: "monthText", t: "ถึงกำหนด", sortBy: x => x.month }, { k: "topic", t: "หัวข้อ", wrap: true },
@@ -140,14 +140,13 @@ $("bCe").onclick = async () => {
   catch (e) { dC.err(e.message); }
 };
 
-/* ---------- ตัวเลขรายเดือนจากรายงาน QA (2.1 2.2 2.4) : ช่องว่าง = ยังไม่มีข้อมูล ไม่ใช่ 0 ---------- */
+/* ---------- รายงาน QA (2.1 2.2 เป็น % ตามรายงาน) และ Questionnaire (2.4) : ช่องว่าง = ยังไม่มีข้อมูล ไม่ใช่ 0 ---------- */
 const QROWS = [
-  { t: "2.1", c: "CertErr", label: "Cert ที่ผิดจากฝ่ายขาย ตามรายงาน QA", unit: "ฉบับ", sys: true },
-  { t: "2.1", c: "CertAll", label: "Cert ทั้งหมดของคนนี้ ตามรายงาน QA", unit: "ฉบับ", sys: true },
-  { t: "2.2", c: "Complaint", label: "Complaint สาเหตุฝ่ายขาย ตามรายงาน QA", unit: "ฉบับ", sys: true },
-  { t: "2.4", c: "SvPeople", label: "ลูกค้าที่ตอบแบบสอบถาม", unit: "ราย" },
+  { t: "2.1", c: "CertErrPct", label: "% Cert. Error รายเดือน ตามรายงาน QA", whole: "% Cert. Error ทั้งปี จากช่อง Average % ของ QA (ฉบับล่าสุด)", unit: "%", step: "0.01", pct: true, sys: "CertErr" },
+  { t: "2.2", c: "ComplaintPct", label: "% Complaint รายเดือน ตามรายงาน QA", whole: "% Complaint ทั้งปี จากช่อง Average % ของ QA (ฉบับล่าสุด)", unit: "%", step: "0.01", pct: true, sys: "Complaint" },
+  { t: "2.4", c: "SvPeople", label: "จำนวนลูกค้าที่ตอบแบบสอบถาม", unit: "ราย" },
   { t: "2.4", c: "SvSum", label: "ผลรวมคะแนนทั้ง 4 หัวข้อ", unit: "คะแนน", step: "0.01" },
-  { t: "2.4", c: "SvAnswers", label: "จำนวนคำตอบ (ไม่นับช่องว่าง)", unit: "คำตอบ" },
+  { t: "2.4", c: "SvAnswers", label: "จำนวนคำตอบของ 4 หัวข้อ (ไม่นับช่องว่าง)", unit: "คำตอบ" },
 ];
 let QAD = null, qaSeq = 0;
 const nf = v => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -155,32 +154,55 @@ function qaRead() {
   const v = {};
   for (const r of QROWS) v[r.c] = Array(12).fill(null);
   $("qaGrid").querySelectorAll("input[data-c]").forEach(i => { v[i.dataset.c][+i.dataset.m - 1] = i.value.trim() === "" ? null : +i.value; });
+  v.whole = {};
+  $("qaGrid").querySelectorAll("input[data-w]").forEach(i => { v.whole[i.dataset.w] = i.value.trim() === "" ? null : +i.value; });
   return v;
 }
+const badPct = x => x != null && (x < 0 || x > 100 || (x > 0 && x < 0.01));
 function qaCalc() {
   if (!QAD) return;
   const v = qaRead(), sum = c => v[c].reduce((a, x) => a + (x || 0), 0), any = c => v[c].some(x => x != null);
-  for (const r of QROWS) $("qaGrid").querySelector(`tr[data-r="${r.c}"] [data-tot]`).textContent = any(r.c) ? nf(sum(r.c)) : "";
-  const per = (c, name) => {
-    if (!any(c) && !any("CertAll")) return name + " ยังไม่มีข้อมูล";
-    const gap = MON.filter((_, i) => (v[c][i] == null) !== (v.CertAll[i] == null));
-    if (gap.length) return `${name} ข้อมูลไม่ครบ (${gap.join(" ")})`;
-    return name + " " + (sum("CertAll") > 0 ? (sum(c) / sum("CertAll") * 100).toFixed(2) + "%" : "ยังไม่มี Cert");
+  const topic = t => D.topics.find(x => x.t === t), grade = (t, x) => " ระดับ " + KpiForm.GRADE[KpiForm.level(topic(t), x)];
+  for (const r of QROWS) {
+    const xs = v[r.c].filter(x => x != null);
+    $("qaGrid").querySelector(`tr[data-r="${r.c}"] [data-tot]`).textContent = !xs.length ? "" : r.pct ? "เฉลี่ย " + (sum(r.c) / xs.length).toFixed(2) : nf(sum(r.c));
+  }
+  /* เงื่อนไขเดียวกับคอลัมน์เตือนของแบบประเมิน */
+  const per = r => {
+    const xs = v[r.c].filter(x => x != null), y = v.whole[r.c];
+    if (!xs.length && y == null) return r.t + " ยังไม่มีข้อมูล";
+    if ([...xs, y].some(badPct)) return r.t + " เลข % ไม่ถูก พิมพ์แบบ 0.12";
+    if (y == null) return r.t + " ยังไม่ได้กรอก % ทั้งปีของ QA";
+    if (xs.length && (y < Math.min(...xs) - 0.0051 || y > Math.max(...xs) + 0.0051)) return r.t + " % ทั้งปีไม่สอดคล้องกับรายเดือน ยังไม่ตัดเกรด";
+    return `${r.t} ทั้งปี ${y}%${grade(r.t, y / 100)}${xs.length ? "" : " (ยังไม่ได้กรอก % รายเดือน)"}`;
   };
-  const n = sum("SvPeople"), min = QAD.minPeople;
-  const sv = !any("SvPeople") || !(sum("SvAnswers") > 0) ? "2.4 ยังไม่มีข้อมูล"
-    : `2.4 ${(sum("SvSum") / (sum("SvAnswers") * 5) * 100).toFixed(1)}% ผู้ตอบ ${n} ราย ` + (min == null ? "(ยังไม่มีฐานลูกค้าปีก่อน)" : n < min ? `ไม่ถึงขั้นต่ำ ${min} ราย ไม่ตัดเกรด` : `ถึงขั้นต่ำ ${min} ราย`);
-  $("qaSum").textContent = [per("CertErr", "2.1"), per("Complaint", "2.2"), sv].join(" · ");
+  const n = sum("SvPeople"), min = QAD.minPeople, rate = sum("SvAnswers") > 0 ? sum("SvSum") / (sum("SvAnswers") * 5) : null;
+  const sv = !any("SvPeople") || rate == null ? "2.4 ยังไม่มีข้อมูล"
+    : `2.4 ${(rate * 100).toFixed(1)}%` + (min == null ? ` ผู้ตอบ ${n} ราย ยังไม่มีฐานลูกค้าปีก่อน` : n < min ? ` ผู้ตอบ ${n} จากขั้นต่ำ ${min} ราย ไม่ตัดเกรด` : `${grade("2.4", rate)} ผู้ตอบ ${n} จากขั้นต่ำ ${min} ราย`);
+  MON.forEach((_, i) => {
+    const a = v.SvAnswers[i], s = v.SvSum[i];
+    $("qaGrid").querySelector(`[data-sv="${i}"]`).textContent = a > 0 && s != null ? (s / (a * 5) * 100).toFixed(0) + "%" : "";
+  });
+  $("qaGrid").querySelector("[data-svtot]").textContent = rate == null ? "" : (rate * 100).toFixed(1) + "%";
+  $("qaSum").textContent = [...QROWS.filter(r => r.pct).map(per), sv].join(" · ");
 }
 function qaPaint() {
   const ro = !QAD.canEdit;
   $("qaGrid").innerHTML = `<thead><tr><th>ข้อ</th><th>รายการ</th><th>หน่วย</th>${MON.map((m, i) => `<th class="r">${m}${QAD.months[i].closed ? " 🔒" : ""}</th>`).join("")}<th class="r">รวมปี</th></tr></thead>
     <tbody>${QROWS.map(r => {
-      const sys = QAD.months.map(x => x.sys[r.c] || 0), tot = sys.reduce((a, x) => a + x, 0);
-      return `<tr data-r="${r.c}"><td>${r.t}</td><td>${esc(r.label)}</td><td>${r.unit}</td>
-      ${QAD.months.map((x, i) => `<td class="r"><input type="number" min="0" step="${r.step || 1}" aria-label="${esc(r.label)} ${MON[i]}" data-c="${r.c}" data-m="${x.m}" value="${x[r.c] == null ? "" : x[r.c]}"${ro || x.closed || x.future ? " disabled" : ""}></td>`).join("")}
-      <td class="r" data-tot></td></tr>` + (r.sys ? `<tr class="calc"><td></td><td>ระบบนับได้</td><td>${r.unit}</td>${sys.map((x, i) => `<td class="r">${QAD.months[i].future ? "" : x}</td>`).join("")}<td class="r">${tot}</td></tr>` : "");
-    }).join("")}</tbody>`;
+      const main = `<tr data-r="${r.c}"><td>${r.t}</td><td>${esc(r.label)}</td><td>${r.unit}</td>
+      ${QAD.months.map((x, i) => `<td class="r"><input type="number" min="0"${r.pct ? ' max="100"' : ""} step="${r.step || 1}" aria-label="${esc(r.label)} ${MON[i]}" data-c="${r.c}" data-m="${x.m}" value="${x[r.c] == null ? "" : x[r.c]}"${ro || x.closed || x.future ? " disabled" : ""}></td>`).join("")}
+      <td class="r" data-tot></td></tr>`;
+      if (!r.pct) return main;
+      /* ระบบนับได้ : จำนวนฉบับที่ผิด ÷ เลขใบรับรองในระบบ */
+      const rate = (e, c) => c > 0 ? (e / c * 100).toFixed(2) : e ? e + " ฉบับ" : "–";
+      const E = QAD.months.map(x => x.sys[r.sys] || 0), C = QAD.months.map(x => x.sys.CertAll || 0), add = xs => xs.reduce((a, x) => a + x, 0);
+      return main + `<tr><td></td><td><b>${esc(r.whole)}</b></td><td>%</td><td colspan="12" class="lmeta">ใช้ตัดเกรด${QAD.whole.by ? ` · บันทึกโดย ${esc(QAD.whole.by)} ${esc(QAD.whole.at)}` : ""}</td>
+        <td class="r"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(r.whole)}" data-w="${r.c}" value="${QAD.whole[r.c] == null ? "" : QAD.whole[r.c]}"${ro || QAD.whole.closed || QAD.whole.future ? " disabled" : ""}></td></tr>
+        <tr class="calc"><td></td><td>ระบบนับได้ (ฉบับที่ผิด ÷ Cert. ในระบบ)</td><td>%</td>${E.map((e, i) => `<td class="r" title="${e} / ${C[i]} ฉบับ">${QAD.months[i].future ? "" : rate(e, C[i])}</td>`).join("")}<td class="r" title="${add(E)} / ${add(C)} ฉบับ">${rate(add(E), add(C))}</td></tr>`;
+    }).join("")}
+    <tr class="calc"><td></td><td>จำนวนผู้ตอบขั้นต่ำ (20% ของฐานลูกค้าปีก่อน ${QAD.base == null ? "ยังไม่มีฐาน" : QAD.base + " ราย"} และไม่น้อยกว่า 10)</td><td>ราย</td><td colspan="12"></td><td class="r">${QAD.minPeople == null ? "" : QAD.minPeople}</td></tr>
+    <tr class="calc"><td></td><td>% ความพึงพอใจ (ผลรวมคะแนน ÷ (คำตอบ × 5))</td><td>%</td>${MON.map((_, i) => `<td class="r" data-sv="${i}"></td>`).join("")}<td class="r" data-svtot></td></tr></tbody>`;
   $("bQa").hidden = $("qaWhy").hidden = ro;
   qaCalc();
 }
@@ -201,8 +223,8 @@ $("bQa").onclick = async () => {
   const v = qaRead();
   const months = QAD.months.filter(x => !x.closed && !x.future).map(x => { const o = { m: x.m }; for (const r of QROWS) o[r.c] = v[r.c][x.m - 1]; return o; });
   try {
-    const r = await api("qa", { year: QAD.year, sale: QAD.sale, months, reason: $("qaWhy").value.trim() });
-    await loadQa(); $("qaErr").textContent = r.changed ? "บันทึกแล้ว " + r.changed + " เดือน" : "ไม่มีตัวเลขเปลี่ยน";
+    const r = await api("qa", { year: QAD.year, sale: QAD.sale, months, whole: v.whole, reason: $("qaWhy").value.trim() });
+    await loadQa(); $("qaErr").textContent = [r.changed ? r.changed + " เดือน" : "", r.wholeChanged ? "% ทั้งปี" : ""].filter(Boolean).join(" และ ").replace(/^(?=.)/, "บันทึกแล้ว ") || "ไม่มีตัวเลขเปลี่ยน";
   } catch (e) { $("qaErr").textContent = e.message; }
 };
 
@@ -277,6 +299,8 @@ document.querySelector('#tabs [data-t="hr"]').addEventListener("click", () => { 
 async function load() {
   D = await api("salescal?" + new URLSearchParams({ year: $("year").value }));
   $("asof").textContent = `ปี ${D.year} · On-site ${D.onsite.length} · Road Map ${D.roadmap.length} · Cert ยกเลิก ${D.certs.length}`;
+  $("formHead").innerHTML = KpiForm.formHead(D);
+  document.querySelectorAll("[data-crit]").forEach(el => { const pick = el.dataset.crit.split(" "); el.innerHTML = KpiForm.criteria(D, pick) + KpiForm.duties(D, pick); });
   os.set(D.onsite);
   rm.set(D.roadmap.map(x => ({ ...x, monthText: String(x.month).padStart(2, "0") + " " + MON[x.month - 1], dueStart: `${x.year}-${String(x.month).padStart(2, "0")}-01` })));
   for (const id of ["hrSale", "qaSale"]) {

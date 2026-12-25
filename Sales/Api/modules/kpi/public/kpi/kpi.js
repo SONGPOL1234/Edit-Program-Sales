@@ -8,14 +8,18 @@ const BAND = { FINANCE: 40, CUSTOMER: 25, PROCESS: 20, LEARN: 15 };
 const PERSPECTIVE = ["FINANCE", "CUSTOMER", "PROCESS", "LEARN"];
 const MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const GRADE = { A: "success", B: "info", C: "warning", D: "danger" };
-const LEVEL = { 5: ["A", "success"], 4: ["B", "info"], 3: ["C", "warning"], 2: ["D", "danger"], 1: ["E", "danger"] };
+const LEVEL = Object.fromEntries([5, 4, 3, 2, 1].map(l => [l, [KpiForm.GRADE[l], KpiForm.TONE[KpiForm.GRADE[l]]]]));
+/* กลุ่มหัวข้อของแบบประเมิน = เลขตัวแรกของข้อ */
+const FGROUP = ["1", "2", "3", "4"];
 const GROUP = {
   G1: "Sales กลุ่ม 1 · Calibration Fee",
   G2: "Sales กลุ่ม 2 · Product Sale, Repair Fee, Training Fee",
   AD: "Admin · กลุ่ม 1",
   A2: "Admin · กลุ่ม 2",
 };
-let pack = null, group = "G1";
+/* ระบบคิด KPI เฉพาะกลุ่มนี้  ชื่อกลุ่มอื่นใช้ตอนย้ายคนเท่านั้น */
+const group = "G1";
+let pack = null;
 
 function isoMonthEnd(y, m) {
   const d = new Date(y, m, 0);
@@ -44,13 +48,17 @@ function gradeHtml(g) {
   if (!g) return `<span class="badge t-neutral">–</span>`;
   return `<span class="badge t-${GRADE[g] || "neutral"}">${g}</span>`;
 }
-/* กลุ่มที่ใช้แบบประเมิน (กลุ่ม 1 ตั้งแต่ปี 2027) : คะแนนมาจากระดับ A-E ไม่มีคะแนนแผนก */
+/* แบบประเมิน (คะแนนจริงตั้งแต่ปี 2027 ปีก่อนหน้าเปิดดูล่วงหน้าได้) : คะแนนมาจากระดับ A-E บนฐาน 70 ไม่มีคะแนนแผนก */
 function isForm() {
   return (pack.lines || []).some(x => x.group === group && x.form);
 }
-function bandOf(cat, lines) {
-  return isForm() ? +lines.filter(x => x.cat === cat).reduce((s, x) => s + (x.weight || 0), 0).toFixed(2) : BAND[cat];
+const r2 = v => Math.round(v * 100) / 100;
+/* แบบประเมิน : ได้ / เต็ม ของหัวข้อที่มีผล (ระดับ × น้ำหนัก) */
+function points(lines) {
+  const used = lines.filter(x => x.level != null);
+  return { got: r2(used.reduce((s, x) => s + x.level * x.w14, 0)), full: r2(used.reduce((s, x) => s + 5 * x.w14, 0)), have: used.length, of: lines.length, w: r2(lines.reduce((s, x) => s + x.w14, 0)) };
 }
+const topicOf = x => ((pack.criteria && pack.criteria.topics) || []).find(d => d.t === x.topic);
 function ratioOf(line) {
   if (line && line.form) return line.score == null || !(line.weight > 0) ? null : line.score / line.weight;
   if (!line || line.actual == null || line.target == null || line.target === 0) return null;
@@ -148,27 +156,45 @@ function lineHtml(x) {
   const r = ratioOf(x);
   const w = r == null ? 0 : Math.min(100, r * 100);
   const tone = x.form && x.level ? LEVEL[x.level][1] : r == null ? "neutral" : r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
-  const goal = x.form ? (x.dir === "L" ? "≤ " : "≥ ") : "";
-  const real = x.form ? ` · ${x.actual == null ? "ยังไม่มีผล" : "ได้ " + fmtVal(x) + (x.level ? " ระดับ " + LEVEL[x.level][0] : "")}` : "";
+  if (x.form) {
+    const d = topicOf(x), full = r2(x.w14 * 5), pt = x.level == null ? null : r2(x.w14 * x.level);
+    return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">เป้า ${esc(d ? d.target : "")} · ${x.actual == null ? "ยังไม่มีผล" : "ได้ " + esc(fmtVal(x))} ${x.level ? KpiForm.badge(LEVEL[x.level][0]) : ""}</small></span>
+    <div class="stack" style="width:100%"><i style="width:${x.level ? x.level * 20 : 0}%;--c:var(--${tone})"></i></div>
+    <span class="n">${pt == null ? "–" : pt} / ${full}</span></div>`;
+  }
   const got = x.score != null ? x.score : earned(x);
   const prior = (pack.prior || []).find(p => p.code === x.code && p.sale === scopeName());
   const priorTxt = prior && prior.actual != null ? ` · ปีก่อน ${prior.actual}` : "";
-  return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : goal + x.target} ${esc(x.unit)}${esc(real)}${priorTxt}</small></span>
+  return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : x.target} ${esc(x.unit)}${priorTxt}</small></span>
     <div class="stack" style="width:100%"><i style="width:${w}%;--c:var(--${tone})"></i></div>
     <span class="n">${got == null ? "–" : got.toFixed(1)} / ${x.weight || 0}</span></div>`;
 }
 function showDetail(lines, summary) {
-  const blocks = PERSPECTIVE.map(cat => {
+  const blocks = isForm() ? FGROUP.map(g => {
+    const xs = lines.filter(x => (x.topic || "")[0] === g), p = points(xs);
+    return xs.length ? `<p class="note"><b>${g} ${esc((topicOf(xs[0]) || {}).group || "")}</b> · ${p.have ? `ได้ ${p.got} จาก ${p.full}` : "ยังไม่มีผล"}</p>` + xs.map(lineHtml).join("") : "";
+  }).join("") : PERSPECTIVE.map(cat => {
     const xs = lines.filter(x => x.cat === cat);
     if (!xs.length) return "";
     const tot = totalOf(xs);
     const score = tot.score == null ? "–" : tot.score.toFixed(1);
-    return `<p class="note"><b>${CAT[cat]}</b> · ${score} จากน้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)} · กรอบ ${bandOf(cat, lines)}</p>` + xs.map(lineHtml).join("");
+    return `<p class="note"><b>${CAT[cat]}</b> · ${score} จากน้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)} · กรอบ ${BAND[cat]}</p>` + xs.map(lineHtml).join("");
   }).join("");
   $("kDetail").innerHTML = blocks || `<p class="note">ยังไม่มีหัวข้อ</p>`;
   if (summary) $("kDetail").insertAdjacentHTML("beforeend", `<p class="note">${summary}</p>`);
 }
 
+function formTiles(person, lines, rows, ks) {
+  const p = person && points(lines);
+  return [
+    person ? tile("KPI ของคนนี้ (เต็ม 70)", person.kpi70 == null ? "–" : person.kpi70, `หัวข้อที่มีผล ${p.have} / ${p.of}${p.have < p.of ? " · ยังไม่ครบ เป็นคะแนนชั่วคราว" : ""}`, "brand")
+      : tile("เซลล์กลุ่ม 1", rows.length, "คิดเป็นรายบุคคล ไม่รวมเป็นคะแนนแผนก · เลือกชื่อเพื่อดูผล", "brand"),
+    ...FGROUP.map(g => {
+      const xs = (person ? lines : ks).filter(x => (x.topic || "")[0] === g), q = points(xs);
+      return tile(`${g} ${esc((xs[0] && topicOf(xs[0]) || {}).group || "")}`, person ? (q.have ? q.got : "–") : q.w, person ? (q.have ? `จาก ${q.full} · มีผล ${q.have} / ${q.of} หัวข้อ` : `ยังไม่มีผล · ${q.of} หัวข้อ`) : `น้ำหนัก · ${xs.length} หัวข้อ · เต็ม ${r2(q.w * 5)}`, "info");
+    }),
+  ];
+}
 function render() {
   const rows = people();
   const team = rows.filter(p => !sampleSale(p.sale));
@@ -183,60 +209,61 @@ function render() {
   const focusLines = person ? linesOf(person.sale) : deptLines;
   const focus = person ? { score: person.score, weight: person.weight, grade: person.grade } : dept;
   $("kScoreTitle").textContent = person ? "สกอร์การ์ดของ " + person.sale : "สกอร์การ์ดแผนก · " + gName;
-  $("kTiles").innerHTML = [
-    form && !person ? tile("ผลของแผนก", "–", "แบบประเมินไม่รวมคะแนนหลายคนเป็นคะแนนแผนก · เลือกชื่อเพื่อดูผล", "brand")
-      : tile(person ? "ผลของคนนี้" : "ผลของแผนก", focus.score == null ? "–" : Number(focus.score).toFixed(0), `เกรด ${focus.grade || "–"} · ${gName} · น้ำหนัก ${Math.round(focus.weight || 0)}${form && focus.score != null ? ` · เท่ากับ ${(focus.score * 0.7).toFixed(1)} จาก 70 ในแบบประเมิน` : ""}`, focus.grade ? GRADE[focus.grade] : "brand"),
+  const tiles = form ? formTiles(person, focusLines, rows, ks) : [
+    tile(person ? "ผลของคนนี้" : "ผลของแผนก", focus.score == null ? "–" : Number(focus.score).toFixed(0), `เกรด ${focus.grade || "–"} · ${gName} · น้ำหนัก ${Math.round(focus.weight || 0)}`, focus.grade ? GRADE[focus.grade] : "brand"),
     ...PERSPECTIVE.map(cat => {
       const tot = totalOf(focusLines.filter(x => x.cat === cat));
-      return tile(CAT[cat], tot.score == null ? "–" : tot.score.toFixed(0), `กรอบ ${bandOf(cat, form && !person ? ks : focusLines)} · น้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)}`, "info");
+      return tile(CAT[cat], tot.score == null ? "–" : tot.score.toFixed(0), `กรอบ ${BAND[cat]} · น้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)}`, "info");
     }),
-  ].join("");
-  const deptPct = dept.score == null ? "" : " " + dept.score.toFixed(0);
-  $("kPeople").innerHTML = [`<button type="button" class="btn${person ? "" : " on"}" data-who="">${form ? "ทุกคน" : "แผนก"}${deptPct}${dept.grade ? " " + dept.grade : ""}</button>`]
-    .concat(rows.map(p => `<button type="button" class="btn${person && person.sale === p.sale ? " on" : ""}" data-who="${esc(p.sale)}">${esc(p.sale)}${p.score == null ? "" : " " + p.score.toFixed(0)}${p.grade ? " " + p.grade : ""}</button>`)).join("");
+  ];
+  $("kTiles").innerHTML = tiles.join("");
 
   const tb = $("tSc");
-  tb.tHead.innerHTML = `<tr><th>Sale</th>${ks.map(k => `<th class="r">${esc(k.name)}<small style="display:block;font-weight:400;color:var(--muted)">น้ำหนัก ${k.weight}</small></th>`).join("")}<th class="r">คะแนน</th><th>เกรด</th></tr>`;
+  tb.classList.toggle("fit", form);
+  tb.tHead.innerHTML = `<tr><th>Sale</th>${ks.map(k => `<th class="r">${esc(k.name)}<small style="display:block;font-weight:400;color:var(--muted)">${form ? `น้ำหนัก ${k.w14} · เป้า ${esc((topicOf(k) || {}).target || "")}` : "น้ำหนัก " + k.weight}</small></th>`).join("")}${form ? `<th class="r">KPI 70</th><th>หัวข้อที่มีผล</th>` : `<th class="r">คะแนน</th><th>เกรด</th>`}</tr>`;
   const cellRow = p => {
     const map = new Map(linesOf(p.sale).map(x => [x.code, x]));
-    return `<tr data-s="${esc(p.sale)}" class="${person && p.sale === person.sale ? "sel" : ""}"><td>${esc(p.sale)}</td>${ks.map(k => `<td class="r">${mark(map.get(k.code))}</td>`).join("")}<td class="r"><b>${p.score == null ? "–" : p.score.toFixed(0)}</b></td><td>${gradeHtml(p.grade)}</td></tr>`;
+    return `<tr data-s="${esc(p.sale)}" class="${person && p.sale === person.sale ? "sel" : ""}"><td>${esc(p.sale)}</td>${ks.map(k => `<td class="r">${mark(map.get(k.code))}</td>`).join("")}${form ? `<td class="r"><b>${p.kpi70 == null ? "–" : p.kpi70}</b></td><td>${p.have} / ${ks.length}</td>` : `<td class="r"><b>${p.score == null ? "–" : p.score.toFixed(0)}</b></td><td>${gradeHtml(p.grade)}</td>`}</tr>`;
   };
   tb.tBodies[0].innerHTML = rows.map(cellRow).join("") || `<tr><td colspan="${ks.length + 3}" class="note">ไม่มีคนในกลุ่มนี้</td></tr>`;
   if (rows.length && !form) {
     const footMap = new Map(deptLines.map(x => [x.code, x]));
     tb.tFoot.innerHTML = `<tr><td>แผนก</td>${ks.map(k => `<td class="r">${mark(footMap.get(k.code))}</td>`).join("")}<td class="r"><b>${dept.score == null ? "–" : dept.score.toFixed(0)}</b></td><td>${gradeHtml(dept.grade)}</td></tr>`;
   } else tb.tFoot.innerHTML = "";
-  const srcNote = group === "AD" || group === "A2" ? " · หัวข้อที่ระบบยังไม่มีตัวเลขไม่นำมาคิดคะแนน" : (team.length && team.length < rows.length ? " · แถวแผนกไม่รวมชื่อทดสอบ" : "");
+  const srcNote = team.length && team.length < rows.length ? " · แถวแผนกไม่รวมชื่อทดสอบ" : "";
   $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · Balanced Scorecard การเงิน 40 · ลูกค้า 25 · กระบวนการ 20 · เรียนรู้ 15 · แถวแผนกคือตัวเลขรวมของ ${gName}${srcNote} · เกรดเมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
 
-  if (form) $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · 9 หัวข้อตามแบบประเมิน KPI SALES 2027 · ระดับ A ถึง E ได้ 100 80 60 40 20% ของน้ำหนัก · หัวข้อที่ไม่มีข้อมูลไม่นับเป็น 0 · 1.1 นับเฉพาะเดือนที่จบแล้ว · 1.2 1.3 2.3 และ 2.4 สะสมตั้งแต่ต้นปี · เกณฑ์เป็นของทั้งปี เลือกตั้งแต่ ม.ค. เพื่อดูผลสะสม · เกรดรวมให้เมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
+  if (form) $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · 9 หัวข้อตามแบบประเมิน KPI SALES 2027 · A=5 B=4 C=3 D=2 E=1 · KPI 70 = ผลรวม (ระดับ × น้ำหนัก) ÷ คะแนนเต็มของหัวข้อที่มีผล × 70 · หัวข้อที่ยังไม่มีผลไม่นับเป็นศูนย์ ต้องครบ 9 ข้อ (หรือ 8 ถ้าผู้ตอบ Questionnaire ไม่ถึงเกณฑ์) ก่อนใช้สรุปปลายปี · 1.1 นับเฉพาะเดือนที่จบแล้ว · 2.1 2.2 ใช้ % ทั้งปีของ QA · 1.2 1.3 2.3 2.4 สะสมตั้งแต่ต้นปี · หยุดงานและวินัยอีก 30 คะแนนดูที่แบบประเมินรายคน`;
+  if (pack.preview) $("scSub").insertAdjacentHTML("afterbegin", `<span class="badge t-info">ดูล่วงหน้า</span> ปี ${esc(pack.from.slice(0, 4))} คิดคะแนนจริงด้วยชุดเดิม แบบประเมิน 9 หัวข้อเริ่มใช้จริง ม.ค. 2027 · `);
+  $("kClose").hidden = $("kReopen").hidden = !!pack.preview;
+  $("dNote").textContent = (form ? "แถบ = ระดับที่ได้ · คะแนน = ระดับ × น้ำหนัก / เต็ม" : "แถบ = ค่าจริงเทียบเป้า · คะแนน = ได้ / น้ำหนัก") + " · คลิกแถบเพื่อดูรายการที่ถูกนับ";
   $("kLegend").hidden = form;
-  $("kRankNote").textContent = form ? "เส้น = 100 คะแนน (ได้ A ทุกหัวข้อที่มีผล)" : "เส้น = 100 คะแนน คะแนนต่อ KPI สูงสุด 120% ของน้ำหนัก";
+  $("kRankNote").textContent = form ? "เต็ม 70 = ได้ A ทุกหัวข้อที่มีผล" : "เส้น = 100 คะแนน คะแนนต่อ KPI สูงสุด 120% ของน้ำหนัก";
 
-  const ranked = rows.slice().sort((a, b) => (b.score || -1) - (a.score || -1));
+  const val = p => form ? p.kpi70 : p.score;
+  const ranked = rows.slice().sort((a, b) => (val(b) == null ? -1 : val(b)) - (val(a) == null ? -1 : val(a)));
   $("kRank").innerHTML = ranked.map(p => `<div class="hb" data-s="${esc(p.sale)}" style="cursor:pointer"><span title="${esc(p.sale)}">${esc(p.sale)}</span>
-    <div class="prog"><div class="track" style="width:100%"><i class="fill" style="width:${Math.min(100, ((p.score || 0) / 120) * 100)}%;--c:var(--brand)"></i><i class="mark" style="left:83.3%" title="100 คะแนน"></i></div></div>
-    <span class="n"><b>${p.score == null ? "–" : p.score.toFixed(0)}</b> ${gradeHtml(p.grade)}</span></div>`).join("") || `<p class="note">ไม่มีข้อมูล</p>`;
+    <div class="prog"><div class="track" style="width:100%"><i class="fill" style="width:${Math.min(100, ((val(p) || 0) / (form ? 70 : 120)) * 100)}%;--c:var(--brand)"></i>${form ? "" : `<i class="mark" style="left:83.3%" title="100 คะแนน"></i>`}</div></div>
+    <span class="n"><b>${val(p) == null ? "–" : form ? p.kpi70 : p.score.toFixed(0)}</b> ${form ? "/ 70" : gradeHtml(p.grade)}</span></div>`).join("") || `<p class="note">ไม่มีข้อมูล</p>`;
 
   $("dTitle").textContent = person ? "รายละเอียด KPI · " + person.sale : "รายละเอียด KPI · แผนก";
-  const detail = (person ? linesOf(person.sale) : deptLines).filter(x => x.weight > 0 || x.actual != null);
+  const detail = (person ? linesOf(person.sale) : deptLines).filter(x => x.weight > 0 || x.actual != null || String(x.code).startsWith("SC_"));
   const usedW = detail.filter(x => (x.score != null ? x.score : earned(x)) != null).reduce((s, x) => s + (x.weight || 0), 0);
   if (form && !person) $("kDetail").innerHTML = `<p class="note">เลือกชื่อเพื่อดูผลทีละหัวข้อ</p>`;
+  else if (form) { const p = points(detail); showDetail(detail, `Summary ${p.got} ÷ ${p.full} × 70 = ${person.kpi70 == null ? "–" : person.kpi70} · หัวข้อที่มีผล ${p.have} / ${p.of}`); }
   else showDetail(detail, `คะแนนรวม ${focus.score == null ? "–" : Number(focus.score).toFixed(1)} จากน้ำหนักที่มีข้อมูล ${Math.round(usedW)}`);
 
+  $("defWrap").hidden = form;
+  $("kCrit").innerHTML = form && pack.criteria ? KpiForm.formHead(pack.criteria) + KpiForm.criteria(pack.criteria) + `<h2>หน้าที่ตาม Job Description และ KPI ที่เกี่ยวข้อง</h2>` + KpiForm.duties(pack.criteria) : "";
   const formula = new Map((pack.defs || []).map(d => [d.code, d.formula]));
   const shown = new Map();
-  (pack.lines || []).filter(x => x.weight > 0).forEach(x => {
-    const o = shown.get(x.code) || Object.assign({}, x, { w1: "", w2: "", wA: "", wA2: "" });
-    if (x.group === "G1") o.w1 = x.weight;
-    if (x.group === "G2") o.w2 = x.weight;
-    if (x.group === "AD") o.wA = x.weight;
-    if (x.group === "A2") o.wA2 = x.weight;
+  (pack.lines || []).filter(x => x.weight > 0 || String(x.code).startsWith("SC_")).forEach(x => {
+    const o = shown.get(x.code) || Object.assign({}, x);
     shown.set(x.code, o);
   });
   const defs = [...shown.values()].sort((a, b) => a.sort - b.sort);
-  $("tDef").tBodies[0].innerHTML = defs.map(d => `<tr><td><span class="badge t-neutral">${esc(CAT[d.cat] || d.cat)}</span> ${esc(d.name)}</td><td class="wrap">${esc(formula.get(d.code) || "")}</td><td class="r">${d.target == null ? "" : d.target + " " + d.unit}</td><td class="r">${d.w1}</td><td class="r">${d.w2}</td><td class="r">${d.wA}</td><td class="r">${d.wA2}</td></tr>`).join("")
-    || `<tr><td colspan="7" class="note">ไม่มีนิยาม</td></tr>`;
+  $("tDef").tBodies[0].innerHTML = defs.map(d => `<tr><td><span class="badge t-neutral">${esc(CAT[d.cat] || d.cat)}</span> ${esc(d.name)}</td><td class="wrap">${esc(formula.get(d.code) || "")}</td><td class="r">${d.target == null ? "" : d.target + " " + d.unit}</td><td class="r">${d.weight}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="note">ไม่มีนิยาม</td></tr>`;
   showPipe().catch(() => {});
 }
 
@@ -261,7 +288,7 @@ async function moveSale() {
   const pre = await fetch("/api/kpi/sale-group?" + new URLSearchParams({ sale, group: groupCode, from }));
   const impact = await pre.json().catch(() => ({}));
   const changed = (impact.impact && impact.impact.weights || []).slice(0, 6).map(w => `${w.code} ${w.old == null ? "–" : w.old} → ${w.next == null ? "–" : w.next}`).join("\n");
-  const reason = prompt(`ย้าย ${sale} ไป ${label} ตั้งแต่วันที่ ${window.fmtDate(from)}\nเป้าและน้ำหนักของกลุ่มใหม่มีผลตั้งแต่วันนี้\n${changed}\n\nเหตุผล`);
+  const reason = prompt(`ย้าย ${sale} ไป ${label} ตั้งแต่วันที่ ${window.fmtDate(from)}${groupCode === group ? "\nเป้าและน้ำหนักของกลุ่มนี้มีผลตั้งแต่วันนั้น\n" + changed : "\nกลุ่มนี้ไม่มี KPI หลังย้ายแล้วคนนี้จะไม่มีคะแนน"}\n\nเหตุผล`);
   if (!reason || !reason.trim()) return;
   $("kErr").textContent = "";
   const r = await fetch("/api/kpi/sale-group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sale, group: groupCode, from, reason: reason.trim() }) });
@@ -273,11 +300,13 @@ async function moveSale() {
 async function load() {
   $("kErr").textContent = "";
   const { from, to } = range();
-  const r = await fetch("/api/crm/scorecard?" + new URLSearchParams({ from, to }));
+  const r = await fetch("/api/crm/scorecard?" + new URLSearchParams({ from, to, form: $("kView").value === "form" ? "1" : "" }));
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.status);
   if (j.allowed === false) throw new Error(j.error || "ไม่มีสิทธิ์ดู KPI ของเซลล์");
   pack = j;
+  /* ปีที่คิดจริงด้วยแบบประเมินแล้วไม่มีชุดเดิมให้เลือก */
+  $("kViewBox").hidden = !!j.official;
   const locked = (j.closedMonths || []).map(m => m.month + "/" + m.year).join(", ");
   $("scSub").innerHTML = j.closed
     ? `<span class="badge t-neutral">ปิดแล้ว</span> ผลนี้มาจากวันที่ปิด${j.closedBy ? " โดย " + esc(j.closedBy) : ""} ไม่เปลี่ยนตามการแก้ใบย้อนหลัง`
@@ -296,14 +325,9 @@ function init() {
   const months = MONTH.map((name, i) => `<option value="${i + 1}">${name}</option>`).join("");
   $("kM1").innerHTML = months;
   $("kM2").innerHTML = months;
-  $("kM1").value = String(now.getMonth() + 1);
+  $("kM1").value = "1";   /* แบบประเมินเป็นผลสะสมทั้งปี */
   $("kM2").value = String(now.getMonth() + 1);
   const q = new URLSearchParams(location.search);
-  const g = q.get("g");
-  if (g && GROUP[g]) {
-    group = g;
-    $("gTabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.g === g));
-  }
   const from = q.get("from"), to = q.get("to");
   if (/^\d{4}-\d{2}-\d{2}$/.test(from || "")) {
     const y = from.slice(0, 4);
@@ -315,20 +339,9 @@ function init() {
   $("mvFrom").value = today();
   loadMoves().catch(() => {});
   $("mvSave").onclick = () => moveSale().catch(err => { $("kErr").textContent = err.message; });
-  $("gTabs").onclick = e => {
-    const b = e.target.closest("[data-g]"); if (!b) return;
-    group = b.dataset.g;
-    $("gTabs").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
-    $("kSale").value = "";
-    load().catch(err => { $("kErr").textContent = err.message; });
-  };
   ["kYear", "kM1", "kM2"].forEach(id => $(id).onchange = () => load().catch(err => { $("kErr").textContent = err.message; }));
+  $("kView").onchange = () => { $("kM1").value = $("kView").value === "form" ? "1" : $("kM2").value; load().catch(err => { $("kErr").textContent = err.message; }); };
   $("kSale").onchange = () => { if (pack) render(); };
-  $("kPeople").onclick = e => {
-    const b = e.target.closest("[data-who]"); if (!b || !pack) return;
-    $("kSale").value = b.dataset.who;
-    render();
-  };
   $("tSc").tBodies[0].onclick = e => { const tr = e.target.closest("tr[data-s]"); if (!tr) return; $("kSale").value = tr.dataset.s; render(); };
   $("kRank").onclick = e => { const row = e.target.closest("[data-s]"); if (!row) return; $("kSale").value = row.dataset.s; render(); };
   $("kDetail").onclick = e => {

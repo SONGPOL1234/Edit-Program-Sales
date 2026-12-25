@@ -12,7 +12,6 @@ const N = 10;
 const wipeOnly = process.argv.includes('--wipe');
 const BASE = process.env.BASE_URL + '/api/';
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-const today = iso(new Date());
 const dayAgo = n => iso(new Date(Date.now() - n * 864e5));
 const dayAhead = n => iso(new Date(Date.now() + n * 864e5));
 
@@ -41,7 +40,6 @@ async function wipe(p) {
   console.log('ลบข้อมูล ' + TAG + ' …');
   await p.request().input('T', sql.NVarChar(100), TAG + '%').query(`
     SET NOCOUNT ON;
-    DELETE dbo.Kpi_ProcessLog WHERE Note LIKE @T;
     DELETE dbo.Ac_CollectLog WHERE Note LIKE @T OR CreatedBy LIKE @T;
     DELETE h FROM dbo.Ac_EditHist h WHERE h.Tbl = 'EXPENSE' AND h.RowId IN (
       SELECT CONVERT(NVARCHAR(40), ExpenseId) FROM dbo.Ac_Expense WHERE Title LIKE @T);
@@ -105,9 +103,6 @@ async function seed(p) {
     SELECT TOP 20 InvoiceNo, CustomerID, Amount FROM dbo.v_Ac_OpenInvoice ORDER BY Due`)).recordset;
   const quality = await get('crm/quality', 'SALES_MGR');
   const cat = (quality.categories && quality.categories[0] && quality.categories[0].code) || 'OTHER';
-  const kpiPack = await get('kpi/process-log?year=' + today.slice(0, 4), 'SALES_MGR');
-  const kpiPeople = kpiPack.people || [];
-  const kpiTopics = kpiPack.topics || [];
 
   const summary = {};
 
@@ -272,33 +267,8 @@ async function seed(p) {
   }
   summary.expense = N;
 
-  console.log('10) เหตุการณ์ KPI 10');
-  const codes = ['AD_MEET', 'AD_INFO', 'AD_GEAR', 'RTN_RATE'];
-  let plogs = 0;
-  for (let i = 1; i <= N; i++) {
-    const code = codes[(i - 1) % codes.length];
-    const topic = kpiTopics.find(t => t.code === code) || { groups: ['AD', 'A2', 'G2'] };
-    const poolPeople = kpiPeople.filter(p => (topic.groups || []).includes(p.group));
-    const sale = (poolPeople[(i - 1) % Math.max(poolPeople.length, 1)] || {}).name;
-    if (!sale) { console.log('   ข้าม KPI', code, 'ไม่มีคนในกลุ่ม'); continue; }
-    try {
-      await post('kpi/process-log', {
-        code,
-        date: dayAgo(i),
-        sale,
-        passed: i % 3 !== 0,
-        note: `${TAG} KPI #${i}`,
-        ref: `${TAG}-${i}`,
-      }, 'SALES_MGR', `${TAG} MGR`);
-      plogs++;
-    } catch (e) {
-      console.log('   ข้าม KPI', code, sale, e.message);
-    }
-  }
-  summary.processLog = plogs;
-
   console.log('\nสรุป seed โมดูลอื่น', summary);
-  console.log('ดูได้ที่: /pipeline/ · /customers/ · /training/ · /repair/ · /finance/ · /kpi/events.html · /my-work/');
+  console.log('ดูได้ที่: /pipeline/ · /customers/ · /training/ · /repair/ · /finance/ · /my-work/');
 }
 
 (async () => {

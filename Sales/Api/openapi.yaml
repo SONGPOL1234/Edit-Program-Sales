@@ -1037,10 +1037,10 @@ paths:
       responses:
         "200":
           description: ok
-  /api/kpi/account-kpi:
+  /api/kpi/ar-summary:
     get:
       tags: [kpi]
-      summary: KPI ฝ่ายบัญชี
+      summary: สรุปลูกหนี้และเก็บเงินทันกำหนด
       responses:
         "200":
           description: ok
@@ -1564,26 +1564,6 @@ paths:
     get:
       tags: [kpi]
       summary: "kpi pipeline-funnel"
-      responses:
-        "200": { $ref: "#/components/responses/Ok" }
-        "400": { $ref: "#/components/responses/Error" }
-  /api/kpi/process-log:
-    get:
-      tags: [kpi]
-      summary: "kpi process-log"
-      responses:
-        "200": { $ref: "#/components/responses/Ok" }
-        "400": { $ref: "#/components/responses/Error" }
-    post:
-      tags: [kpi]
-      summary: "kpi process-log"
-      responses:
-        "200": { $ref: "#/components/responses/Ok" }
-        "400": { $ref: "#/components/responses/Error" }
-  /api/kpi/process-log/remove:
-    post:
-      tags: [kpi]
-      summary: "kpi process-log remove"
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }

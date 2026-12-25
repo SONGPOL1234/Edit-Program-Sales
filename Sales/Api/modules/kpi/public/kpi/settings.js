@@ -18,9 +18,8 @@ const CAT = { FINANCE: "การเงิน", CUSTOMER: "ลูกค้า", 
 const BAND = { FINANCE: 40, CUSTOMER: 25, PROCESS: 20, LEARN: 15 };
 const PERSPECTIVE = ["FINANCE", "CUSTOMER", "PROCESS", "LEARN"];
 function paintWeights() {
-  const g = $("group").value;
   const meta = new Map((pack.defs || []).map(d => [d.code, d]));
-  const rows = (pack.weights || []).filter(w => w.group === g).map(w => Object.assign({}, w, meta.get(w.code) || {}));
+  const rows = (pack.weights || []).map(w => Object.assign({}, w, meta.get(w.code) || {}));
   rows.sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name || a.code).localeCompare(String(b.name || b.code), "th"));
   /* ชุดที่เริ่มใช้ตามปี : เกณฑ์และเป้ามาจากแบบประเมิน แก้ได้เฉพาะน้ำหนัก */
   const since = rows.length && rows[0].fromYear;
@@ -74,13 +73,12 @@ async function load() {
   $("odd").textContent = (health.anomalies || []).map(a => `${a.sale} กิจกรรมปลายเดือน ${a.late} รายการ สูงกว่าช่วงต้นเดือน`).join(" · ");
   $("checks").tBodies[0].innerHTML = (health.checks || []).map(c => `<tr><td>${esc(c.level)}</td><td class="wrap">${esc(c.item)}</td><td class="r">${c.n}</td><td class="wrap">${esc(c.fix)}</td></tr>`).join("") || `<tr><td colspan="4" class="note">ไม่พบรายการที่ต้องแก้</td></tr>`;
 }
-$("group").onchange = paintWeights;
 $("weights").addEventListener("input", sumWeights);
 $("wSave").onclick = async () => {
   const lines = [...$("weights").tBodies[0].rows].filter(tr => tr.dataset.code).map(tr => ({
     code: tr.dataset.code, weight: tr.querySelector("[data-w]").value, target: tr.querySelector("[data-t]").value,
   }));
-  try { await api("/api/kpi/setup/weights", { year: pack.year, group: $("group").value, lines }); await load(); }
+  try { await api("/api/kpi/setup/weights", { year: pack.year, group: "G1", lines }); await load(); }
   catch (e) { $("err").textContent = e.message; }
 };
 $("tSave").onclick = async () => {

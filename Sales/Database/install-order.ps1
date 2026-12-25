@@ -66,5 +66,6 @@ $SalesInstallOrder = @(
     @{ N = 63; File = 'Database\Account_Tools.sql' },
     @{ N = 67; File = 'Database\Account_Usability.sql' },
     @{ N = 68; File = 'Database\Usability_Common.sql' },
-    @{ N = 71; File = 'Database\Kpi_SalesCal_2027.sql' }
+    @{ N = 71; File = 'Database\Kpi_SalesCal_2027.sql' },
+    @{ N = 72; File = 'Database\Kpi_G1Only.sql' }
 )

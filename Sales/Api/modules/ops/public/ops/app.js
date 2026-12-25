@@ -16,9 +16,6 @@ const OPEN = {
 };
 const GROUPS = [
   ["G1", "Sales กลุ่ม 1", "Calibration Fee"],
-  ["G2", "Sales กลุ่ม 2", "สินค้า ซ่อม อบรม"],
-  ["AD", "Admin กลุ่ม 1", "Calibration Fee"],
-  ["A2", "Admin กลุ่ม 2", "สินค้า ซ่อม อบรม"],
 ];
 const GRADE = { A: "success", B: "info", C: "warning", D: "danger" };
 const FEES = [[0, "Calibration Fee", "G1"], [3, "Product Sale", ""], [1, "Repair Fee", ""], [2, "Training Fee", ""], [4, "Rental", "R"]];
@@ -217,17 +214,6 @@ function deptOf(group, pack) {
   const score = weight ? 100 * used.reduce((s, x) => s + earned(x), 0) / weight : null;
   return { score, weight, grade: gradeOf(score, weight) };
 }
-function gapCount(group, pack) {
-  if (!pack || pack.allowed === false) return null;
-  const people = (pack.people || []).filter(p => p.group === group && !sampleSale(p.sale));
-  const linesOf = sale => (pack.lines || []).filter(x => x.group === group && x.sale === sale);
-  const codes = [...new Set((pack.lines || []).filter(x => x.group === group && x.weight > 0).map(x => x.code))];
-  return codes.filter(code => {
-    const line = rollup(code, people, linesOf);
-    return !line || line.actual == null;
-  }).length;
-}
-
 /* ---------- ชิ้นส่วนการ์ด ---------- */
 /* เทียบช่วงก่อน : mode "pct" = เปลี่ยนกี่ %  "pt" = ต่างกันกี่จุด (อัตรา คะแนน)  มีคำ ดีขึ้น / แย่ลง กำกับเสมอ */
 function delta(now, prev, goodUp, mode) {
@@ -271,9 +257,7 @@ function renderMoney() {
   const open = acc.open || { n: 0, amount: 0 };
   const over = acc.overdue || { n: 0, amount: 0, maxDays: 0 };
   const collect = acc.collect || {};
-  const score = acc.score || {};
   const prevCollect = accPrev && accPrev.collect;
-  const prevScore = accPrev && accPrev.score;
   const linked = arMatches();
   $("moneyNote").textContent = linked ? "ลูกหนี้เทียบยอด ณ " + LV.date(arPrior.date) : "ลูกหนี้เป็นยอด ณ วันนี้";
   const pct = collect.pct;
@@ -283,12 +267,9 @@ function renderMoney() {
       sub: join([open.n + " ใบ", linked ? delta(open.amount, arPrior.open.amount, false) : ""]) }),
     tile({ href: "../finance/collect.html", label: "เกินกำหนด", scope: "ณ วันนี้", value: money(over.amount), tone: over.n ? "danger" : "success", cls: over.n ? "hot" : "",
       sub: join([over.n + " ใบ", over.maxDays ? "นานสุด " + over.maxDays + " วัน" : "", linked ? delta(over.amount, arPrior.overdue.amount, false) : ""]) }),
-    tile({ href: "../kpi/dashboard.html?v=acc", label: "เก็บเงินทันกำหนด", scope: "ทั้งปี", value: pct == null ? "–" : pct + "%", tone: pct >= 90 ? "success" : "warning",
+    tile({ href: "../finance/collect.html", label: "เก็บเงินทันกำหนด", scope: "ทั้งปี", value: pct == null ? "–" : pct + "%", tone: pct >= 90 ? "success" : "warning",
       extra: pct == null ? "" : `<div class="meter wide"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i><b style="left:90%"></b></div>`,
       sub: join(["เป้า 90%", gap, delta(pct, prevCollect && prevCollect.pct, true, "pt")]) }),
-    tile({ href: "../kpi/dashboard.html?v=acc", label: "KPI account", scope: "ทั้งปี", tone: GRADE[score.grade] || "brand",
-      value: esc(score.grade || "–") + (score.pct == null ? "" : ` <small>คะแนน ${esc(score.pct)}</small>`),
-      sub: score.pct == null ? "ยังไม่ให้เกรด" : join([delta(score.pct, prevScore && prevScore.pct, true, "pt"), prevScore && prevScore.pct != null ? "เทียบปีก่อน" : ""]) }),
   ].join("");
 }
 
@@ -327,20 +308,17 @@ function renderGroups() {
     /* แบบประเมินห้ามรวมคะแนนหลายคนเป็นคะแนนแผนก */
     if ((pack.lines || []).some(x => x.group === code && x.form)) {
       const team = (pack.people || []).filter(p => p.group === code), graded = team.filter(p => p.grade).length;
-      return tile({ href: "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q, label: name + " · " + fees, tone: "info",
+      return tile({ href: "../kpi/dashboard.html?v=kpi&" + q, label: name + " · " + fees, tone: "info",
         value: "ดูรายคน", sub: join(["ได้เกรดแล้ว " + graded + " จาก " + team.length + " คน", "แบบประเมินไม่รวมเป็นคะแนนแผนก"]) });
     }
     const d = deptOf(code, pack);
     const prev = scorePrev && scorePrev.allowed !== false ? deptOf(code, scorePrev) : null;
-    const miss = code === "AD" || code === "A2" ? gapCount(code, pack) : 0;
     const label = name + " · " + fees;
-    if (d.score == null || miss) {
-      return tile({ href: miss ? "../kpi/events.html" : "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q, label, tone: "neutral", cls: "na",
-        value: d.score == null ? "ยังให้คะแนนไม่ได้" : "ข้อมูลยังไม่ครบ",
-        sub: miss ? join(["ขาดข้อมูล " + miss + " หัวข้อ", d.score == null ? "" : "คะแนนชั่วคราว " + Math.round(d.score), "กดเพื่อบันทึกเหตุการณ์"]) : "ยังไม่มีข้อมูลในช่วงนี้" });
+    if (d.score == null) {
+      return tile({ href: "../kpi/dashboard.html?v=kpi&" + q, label, tone: "neutral", cls: "na", value: "ยังให้คะแนนไม่ได้", sub: "ยังไม่มีข้อมูลในช่วงนี้" });
     }
     const grade = d.grade ? ` <span class="badge t-${GRADE[d.grade]}">${d.grade}</span>` : "";
-    return tile({ href: "../kpi/dashboard.html?v=kpi&g=" + code + "&" + q, label, tone: GRADE[d.grade] || "neutral",
+    return tile({ href: "../kpi/dashboard.html?v=kpi&" + q, label, tone: GRADE[d.grade] || "neutral",
       value: Math.round(d.score) + grade,
       sub: join([delta(d.score, prev && prev.score, true, "pt"), d.weight < 50 ? "น้ำหนักที่มีข้อมูลยังไม่ถึง 50" : ""]) });
   }).join("");
@@ -513,8 +491,8 @@ async function load() {
   const year = new Date().getFullYear();
   const [ops, acc, prevAcc, h, dash] = await Promise.all([
     api("/api/ops"),
-    src("ลูกหนี้", api("/api/kpi/account-kpi")),
-    api("/api/kpi/account-kpi?year=" + (year - 1)).catch(() => null),
+    src("ลูกหนี้", api("/api/kpi/ar-summary")),
+    api("/api/kpi/ar-summary?year=" + (year - 1)).catch(() => null),
     api("/api/ops/history").catch(() => ({ rows: [] })),
     src("ยอดขาย", api("/api/kpi/sales-dashboard")),
     loadWork(),
@@ -642,11 +620,8 @@ async function openClose() {
     ["ซิงก์ล่าสุด", nightly ? join([ST[nightly.status] ? ST[nightly.status][0] : nightly.status, nightly.detail]) : "ไม่มีผลตรวจ"],
     ["สถานะปิดเดือน", close ? close.detail : "ไม่มีผลตรวจ"],
   ];
-  info(base.concat([["หัวข้อที่ยังขาด", "กำลังตรวจ…"]]));
+  info(base.concat([["KPI ที่ปิด", "Sales กลุ่ม 1 · Calibration Fee"]]));
   dlg.open();
-  const pack = await scoreFor(lm.from, lm.to);
-  const gaps = [["AD", "Admin กลุ่ม 1"], ["A2", "Admin กลุ่ม 2"]].map(([g, t]) => [t, gapCount(g, pack)]).filter(x => x[1]);
-  info(base.concat([["หัวข้อที่ยังขาด", pack.allowed === false ? "ตรวจไม่ได้" : gaps.length ? gaps.map(([t, n]) => t + " ขาด " + n + " หัวข้อ").join(", ") : "ครบทุกกลุ่ม"]]));
 }
 async function closeMonth() {
   if (closing) return;
@@ -663,14 +638,13 @@ async function closeMonth() {
 }
 
 /* ---------- KPI เซลล์สอบเทียบ (แบบประเมิน KPI SALES 2027.xlsx) ---------- */
-const GTONE = { A: "success", B: "teal", C: "amber", D: "warning", E: "danger" };
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const TCODES = ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "2.4", "3.1", "4.1"];
 let SCK = null, sckLoaded = false, sckSel = null;
 const pct = (v, d) => v == null ? "" : (v * 100).toFixed(d == null ? 2 : d) + "%";
-const gBadge = g => g ? `<span class="badge t-${GTONE[g]}">${g}</span>` : `<span class="lmeta">—</span>`;
+const gBadge = KpiForm.badge;
 const isBaht = u => u === "บาท";
-const fmtV = (v, unit) => v == null ? "" : isBaht(unit) ? money0(v) : (+v).toLocaleString("en-US");
+const fmtV = (v, unit) => v == null ? "" : isBaht(unit) ? money0(v) : unit === "%" ? (+v).toFixed(2) : (+v).toLocaleString("en-US");
 const sckList = ListView($("sckList"), {
   search: { ph: "ชื่อเซลล์", keys: ["name"] },
   kpis: [
@@ -682,11 +656,12 @@ const sckList = ListView($("sckList"), {
   ],
   cols: [
     { k: "name", t: "ชื่อพนักงาน", type: "key" }, { k: "position", t: "ตำแหน่ง" },
-    { k: "kpi70", t: "KPI (เต็ม 70)", type: "num" },
-    { k: "de30", t: "หยุดงาน+วินัย (30)", type: "num" },
-    { k: "total", t: "รวม (100)", type: "num" },
+    { k: "kpi70", t: "KPI 70", type: "num" },
+    { k: "de30", t: "หยุดงาน+วินัย 30", type: "num" },
+    { k: "total", t: "รวม 100", type: "num" },
     { k: "haveTxt", t: "หัวข้อที่มีผล", sortBy: x => x.have },
     ...TCODES.map((c, i) => ({ t: c, html: x => x.topics[i].ungraded ? '<span class="lmeta">ไม่ตัดเกรด</span>' : gBadge(x.topics[i].grade), csv: x => x.topics[i].grade || (x.topics[i].ungraded ? "ไม่ตัดเกรด" : ""), sortBy: x => x.topics[i].level || 0 })),
+    { k: "warnTxt", t: "เตือน", wrap: true },
   ],
   title: "เซลล์กลุ่มสอบเทียบ", unit: "คน", csvName: "SalesCal_KPI", empty: "ไม่มีข้อมูลปีนี้", sort: { k: "total", desc: true },
   onRow: x => showSck(x),
@@ -697,22 +672,28 @@ function sckMonthRows(p) {
   /* แถวที่กรอกจากรายงาน QA : ช่องว่างคือยังไม่มีข้อมูล ไม่แสดงเป็น 0 */
   const cell = (v, r, m) => m >= lastM + 1 || (v == null && r.manual) ? "" : fmtV(v == null ? 0 : v, r.unit);
   const tot = c => p.m[c].reduce((a, v) => a + (+v || 0), 0);
-  const rows = SCK.rows.map(r => ({ t: r.t, label: r.label, unit: r.unit, vals: p.m[r.code].map((v, i) => cell(v, r, i + 1)), total: r.manual && p.m[r.code].every(v => v == null) ? "" : fmtV(tot(r.code), r.unit) }));
+  const rows = SCK.rows.map(r => ({ t: r.t, label: r.label, unit: r.unit, vals: p.m[r.code].map((v, i) => cell(v, r, i + 1)), how: r.how,
+    total: r.manual && p.m[r.code].every(v => v == null) ? "" : fmtV(r.avg ? tot(r.code) / p.m[r.code].filter(v => v != null).length : tot(r.code), r.unit) }));
   const T = Object.fromEntries(p.topics.map(x => [x.t, x]));
   /* แถวคำนวณ (สีจาง) : อัตราต่อเดือนแบบเดียวกับชีต */
-  const rate = (a, b, f) => p.m[a].map((v, i) => i + 1 > lastM ? "" : (+p.m[b][i] || 0) > 0 && !(v == null && a.startsWith("QA_")) ? f(+v || 0, +p.m[b][i]) : "");
+  const rate = (a, b, f) => p.m[a].map((v, i) => i + 1 > lastM ? "" : (+p.m[b][i] || 0) > 0 ? f(+v || 0, +p.m[b][i]) : "");
   const calc = [
-    { t: "1.1", label: "อัตราเติบโตเทียบเดือนเดียวกัน", unit: "%", vals: rate("REV", "BASE", (a, b) => pct((a - b) / b, 1)), total: T["1.1"].rate == null ? "" : pct(T["1.1"].rate, 1) + (done < lastM ? " *" : "") },
-    { t: "1.2", label: "ฐานจำนวนลูกค้าปีก่อนตามพอร์ต (ณ สิ้นช่วง)", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.BCUST || 0) },
-    { t: "1.3", label: "ลูกค้าเก่าที่สูญเสีย (ณ สิ้นช่วง)", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.LOST || 0) },
-    { t: "2.1", label: "% Cert Error", unit: "%", vals: rate("QA_ERR", "QA_CERT", (a, b) => pct(a / b)), total: pct(T["2.1"].rate) },
-    { t: "2.2", label: "% Complaint ต่อ Cert", unit: "%", vals: rate("QA_CMP", "QA_CERT", (a, b) => pct(a / b)), total: pct(T["2.2"].rate) },
-    { t: "2.3", label: "งานที่เตรียมไม่ครบ", unit: "งาน", vals: p.m.OS_ALL.map((v, i) => i + 1 > lastM ? "" : String((+v || 0) - (+p.m.OS_OK[i] || 0))), total: T["2.3"].result == null ? "" : String(T["2.3"].result) },
-    { t: "2.4", label: "จำนวนผู้ตอบขั้นต่ำ", unit: "ราย", vals: Array(12).fill(""), total: fmtV(T["2.4"].base) },
-    { t: "2.4", label: "% ความพึงพอใจ", unit: "%", vals: rate("SV_SUM", "SV_ANS", (a, b) => pct(a / (b * 5), 1)), total: pct(T["2.4"].rate, 1) },
-    { t: "3.1", label: "อัตราหัวข้อ Road Map", unit: "%", vals: rate("RM_DONE", "RM_DUE", (a, b) => pct(a / b, 0)), total: pct(T["3.1"].rate, 0) },
-    { t: "4.1", label: "อัตราการติดตาม Recall", unit: "%", vals: rate("RC_FOL", "RC_DUE", (a, b) => pct(a / b, 0)), total: pct(T["4.1"].rate, 0) },
+    { t: "1.1", label: "ฐานเฉพาะเดือนที่มีผล (เดือนที่จบแล้ว)", unit: "บาท", how: "ใช้เทียบ = Base Line ในแบบประเมิน", vals: p.m.BASE.map((v, i) => i + 1 > done ? "" : fmtV(+v || 0, "บาท")), total: fmtV(T["1.1"].base, "บาท") },
+    { t: "1.1", label: "อัตราเติบโตเทียบเดือนเดียวกัน", unit: "%", how: "(รายได้ − ฐาน) ÷ ฐาน", vals: rate("REV", "BASE", (a, b) => pct((a - b) / b, 1)), total: T["1.1"].rate == null ? "" : pct(T["1.1"].rate, 1) + (done < lastM ? " *" : "") },
+    { t: "1.2", label: "ฐานจำนวนลูกค้าสอบเทียบปีก่อนตามพอร์ต (ใช้กับ 1.2 และ 1.3)", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.BCUST || 0) },
+    { t: "1.3", label: "จำนวนลูกค้าสอบเทียบเก่าที่สูญเสีย", unit: "ราย", vals: Array(12).fill(""), total: fmtV(p.y.LOST || 0) },
+    { t: "1.2", label: "อัตราลูกค้าใหม่", unit: "%", how: "ลูกค้าใหม่ ÷ ฐานลูกค้า", vals: Array(12).fill(""), total: pct(T["1.2"].rate, 1) },
+    { t: "1.3", label: "อัตราการสูญเสียลูกค้าเก่า", unit: "%", how: "สูญเสีย ÷ ฐานลูกค้า", vals: Array(12).fill(""), total: pct(T["1.3"].rate, 1) },
+    { t: "2.1", label: "% Cert. Error ทั้งปี ที่ใช้ตัดเกรด", unit: "%", how: "Average % ของ QA ฉบับล่าสุด", vals: Array(12).fill(""), total: pct(T["2.1"].rate) },
+    { t: "2.2", label: "% Complaint ทั้งปี ที่ใช้ตัดเกรด", unit: "%", how: "Average % ของ QA ฉบับล่าสุด", vals: Array(12).fill(""), total: pct(T["2.2"].rate) },
+    { t: "2.3", label: "งานที่เตรียมไม่ครบ", unit: "งาน", how: "งานทั้งหมด − งานครบ", vals: p.m.OS_ALL.map((v, i) => i + 1 > lastM ? "" : String((+v || 0) - (+p.m.OS_OK[i] || 0))), total: T["2.3"].result == null ? "" : String(T["2.3"].result) },
+    { t: "2.4", label: "จำนวนผู้ตอบขั้นต่ำ", unit: "ราย", how: "20% ของฐานลูกค้า และไม่น้อยกว่า 10", vals: Array(12).fill(""), total: fmtV(T["2.4"].base) },
+    { t: "2.4", label: "% ความพึงพอใจ", unit: "%", how: "ผลรวมคะแนน ÷ (คำตอบ × 5)", vals: rate("SV_SUM", "SV_ANS", (a, b) => pct(a / (b * 5), 1)), total: pct(T["2.4"].rate, 1) },
+    { t: "3.1", label: "อัตราหัวข้อ", unit: "%", how: "อบรมครบ ÷ ถึงกำหนด", vals: rate("RM_DONE", "RM_DUE", (a, b) => pct(a / b, 0)), total: pct(T["3.1"].rate, 0) },
+    { t: "4.1", label: "อัตราการติดตาม recall", unit: "%", how: "ติดตามแล้ว ÷ ถึงกำหนด", vals: rate("RC_FOL", "RC_DUE", (a, b) => pct(a / b, 0)), total: pct(T["4.1"].rate, 0) },
   ].map(x => ({ ...x, calc: true }));
+  /* เกณฑ์เกรด A ขึ้นที่แถวที่ใช้ตัดเกรดของแต่ละข้อ (แถวคำนวณแถวสุดท้าย) */
+  for (const k of SCK.topics) { const last = calc.filter(x => x.t === k.t).pop(); if (last) last.goal = k.bands[0]; }
   const out = rows.concat(calc).sort((a, b) => a.t.localeCompare(b.t));
   /* Part D/E รายเดือน (แถว 39-51 ของชีต) */
   if (p.hr) {
@@ -729,21 +710,28 @@ function sckMonthRows(p) {
 function showSck(p) {
   sckSel = p.name;
   const rows = sckMonthRows(p);
-  const UNIT = { "1.1": " บาท", "1.2": " ราย", "1.3": " ราย", "2.1": " ฉบับ", "2.2": " ฉบับ", "2.3": " งาน", "2.4": " ราย", "3.1": " หัวข้อ", "4.1": " รายการ" };
+  const UNIT = { "1.1": " บาท", "1.2": " ราย", "1.3": " ราย", "2.3": " งาน", "2.4": " ราย", "3.1": " หัวข้อ", "4.1": " รายการ" };
   const fmtN = (v, x) => v == null ? "" : (x.t === "1.1" ? money0(v) : v.toLocaleString("en-US")) + UNIT[x.t];
   const fmtRes = x => fmtN(x.result, x);
   const fmtBase = x => (x.t === "2.4" && x.base != null ? "ขั้นต่ำ " : "") + fmtN(x.base, x);
-  const jdNo = t => SCK.jd.filter(j => j.kpi.includes(t)).map(j => j.no).join(", ");
+  const pctOf = x => x.kind === "count" ? "" : pct(x.rate, x.t === "2.1" || x.t === "2.2" ? 2 : 1);
+  /* ช่อง A-E : ระบายช่องที่ได้ */
+  const band = (x, l) => { const on = x.level === 5 - l; return `<td>${on ? `<span class="badge t-${KpiForm.TONE[x.grade]}">${x.grade} · ${esc(x.bands[l])}</span>` : `<span class="lmeta">${esc(x.bands[l])}</span>`}</td>`; };
+  let grp = "";
+  const head = x => { if (x.group === grp) return ""; grp = x.group; return `<tr><td colspan="15"><b>${x.t[0]} ${esc(x.group)}</b></td></tr>`; };
   $("sckDetail").innerHTML = `<section class="panel">
-    <div class="sck-h"><h2>${esc(p.name)}</h2><span>${esc(p.position || "")}</span>
-      <span>KPI <b>${p.kpi70 == null ? "—" : p.kpi70}</b> / 70</span><span>หยุดงาน+วินัย <b>${p.de ? p.de.score30 : "—"}</b> / 30</span><span>รวม <b>${p.total == null ? "—" : p.total}</b> / 100</span><span>หัวข้อที่มีผล ${p.have} / ${p.of}${p.have < p.of ? " (ยังไม่ครบ)" : ""}</span></div>
-    <div class="gridwrap"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>หัวข้อ</th><th class="r">น้ำหนัก</th><th class="r">ฐาน</th><th class="r">ผล</th><th class="r">%</th><th>เป้า</th><th>ระดับ</th><th class="r">คะแนน</th><th>หน้าที่ตาม JD (ข้อ)</th></tr></thead>
-    <tbody>${p.topics.map(x => `<tr><td>${x.t}</td><td>${esc(x.name)}${x.note ? `<br><span class="lmeta">${esc(x.note)}</span>` : ""}</td><td class="r">${x.weight}</td><td class="r">${fmtBase(x)}</td><td class="r">${fmtRes(x)}</td>
-      <td class="r">${x.kind === "count" ? "" : pct(x.rate, x.t === "2.1" || x.t === "2.2" ? 2 : 1)}</td><td>${esc(x.target)}</td><td>${gBadge(x.grade)}</td><td class="r">${x.score == null ? "" : x.score}</td><td>${jdNo(x.t)}</td></tr>`).join("")}</tbody></table></div>
-    <details><summary>หน้าที่ตาม Job Description ที่ผูกกับ KPI</summary><div class="gridwrap"><table class="sub"><thead><tr><th>ข้อ</th><th>หน้าที่</th><th>KPI</th></tr></thead><tbody>${SCK.jd.map(j => `<tr><td>${j.no}</td><td>${esc(j.text)}</td><td>${j.kpi.join(", ")}</td></tr>`).join("")}</tbody></table></div></details>
-    <div class="gridwrap"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>รายการ</th><th>หน่วย</th>${MON.map(m => `<th class="r">${m}</th>`).join("")}<th class="r">รวมปี</th></tr></thead>
-    <tbody>${rows.map(r => `<tr${r.calc ? ' class="calc"' : ""}><td>${r.t}</td><td>${esc(r.label)}</td><td>${esc(r.unit)}</td>${r.vals.map(v => `<td class="r">${v}</td>`).join("")}<td class="r"><b>${r.total}</b></td></tr>`).join("")}</tbody></table></div>
-    ${p.de ? `<div class="gridwrap"><table class="sub sck-t"><thead><tr><th>Part</th><th>รายการ</th><th class="r">ทั้งปี</th><th>หน่วย</th><th class="r">ตัด ×</th><th class="r">ตัดคะแนน</th></tr></thead><tbody>${p.de.lines.map(x => `<tr><td>${x.part}</td><td>${esc(x.label)}</td><td class="r">${x.qty}</td><td>${esc(x.unit)}</td><td class="r">${x.factor}</td><td class="r">${x.cut}</td></tr>`).join("")}
+    <div class="sck-h"><h2>${esc(p.name)}</h2><span>${esc(p.position || SCK.form.jobTitle || "")}</span><span class="lmeta">${esc(SCK.form.form)} · Authority: ${esc(SCK.form.authority || "")} · Effective: ${esc(SCK.form.effective || "")} · ${esc(SCK.form.department)} · ${esc(SCK.form.section)} · ผู้บังคับบัญชา ${esc(SCK.form.reportTo)} · ปี ${SCK.year}</span>
+      <span>KPI <b>${p.kpi70 == null ? "—" : p.kpi70}</b> / 70</span><span>หยุดงาน+วินัย <b>${p.de ? p.de.score30 : "—"}</b> / 30</span><span>รวม <b>${p.total == null ? "—" : p.total}</b> / 100</span><span>หัวข้อที่มีผล ${p.have} / ${p.of}${p.have < p.of ? " (ยังไม่ครบ เป็นคะแนนชั่วคราว)" : " (ครบ)"}</span></div>
+    ${p.warn.length ? `<p class="note"><span class="badge t-warning">เตือน</span> ${esc(p.warn.join(" · "))}</p>` : ""}
+    <div class="gridwrap full"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>หัวข้อ</th><th class="r">Base Line (${SCK.year - 1})</th><th>Target (${SCK.year})</th><th class="r">Result</th><th class="r">%</th><th class="r">Weight</th><th>A = 5</th><th>B = 4</th><th>C = 3</th><th>D = 2</th><th>E = 1</th><th class="r">Total</th><th class="r">Score</th><th>JD (ข้อ)</th></tr></thead>
+    <tbody>${p.topics.map(x => `${head(x)}<tr><td>${x.t}</td><td>${esc(x.name)}${x.note ? `<br><span class="lmeta">${esc(x.note)}</span>` : ""}</td><td class="r">${fmtBase(x)}</td><td>${esc(x.target)}</td><td class="r">${fmtRes(x) || pctOf(x)}</td><td class="r">${pctOf(x)}</td>
+      <td class="r">${x.weight}</td>${[0, 1, 2, 3, 4].map(l => band(x, l)).join("")}<td class="r">${x.full}</td><td class="r"><b>${x.score == null ? "" : x.score}</b></td><td>${KpiForm.jdNo(SCK.jd, x.t)}</td></tr>`).join("")}
+      <tr class="calc"><td></td><td><b>Summary</b> (Total นับเฉพาะหัวข้อที่มีผล)</td><td colspan="4"></td><td class="r">${+p.topics.reduce((a, x) => a + x.weight, 0).toFixed(2)}</td><td colspan="5">คะแนน KPI = ${p.got} ÷ ${p.full} × 70</td><td class="r">${p.full}</td><td class="r"><b>${p.got}</b></td><td></td></tr></tbody></table></div>
+    <details><summary>วิธีวัดและเกณฑ์ 9 หัวข้อ</summary>${KpiForm.criteria(SCK)}</details>
+    <details><summary>Job Description : ภาพรวม หน้าที่ 20 ข้อ และขอบเขตอำนาจ</summary>${KpiForm.duties(SCK)}</details>
+    <div class="gridwrap full"><table class="sub sck-t"><thead><tr><th>ข้อ</th><th>รายการ</th><th>หน่วย</th>${MON.map(m => `<th class="r">${m}</th>`).join("")}<th class="r">รวมปี</th><th>เกณฑ์เกรด A</th></tr></thead>
+    <tbody>${rows.map(r => `<tr${r.calc ? ' class="calc"' : ""}><td>${r.t}</td><td>${esc(r.label)}${r.how ? `<br><span class="lmeta">${esc(r.how)}</span>` : ""}</td><td>${esc(r.unit)}</td>${r.vals.map(v => `<td class="r">${v}</td>`).join("")}<td class="r"><b>${r.total}</b></td><td>${esc(r.goal || "")}</td></tr>`).join("")}</tbody></table></div>
+    ${p.de ? `<div class="gridwrap full"><table class="sub sck-t"><thead><tr><th>Part</th><th>รายการ</th><th class="r">ทั้งปี</th><th>หน่วย</th><th class="r">ตัด ×</th><th class="r">ตัดคะแนน</th></tr></thead><tbody>${p.de.lines.map(x => `<tr><td>${x.part}</td><td>${esc(x.label)}</td><td class="r">${x.qty}</td><td>${esc(x.unit)}</td><td class="r">${x.factor}</td><td class="r">${x.cut}</td></tr>`).join("")}
       <tr><td>D</td><td>ลาพักร้อน มีสิทธิ์ ${p.de.vacRight} วัน ใช้ไป ${p.de.vacation} วัน</td><td class="r">คงเหลือ ${p.de.vacLeft}</td><td>วัน</td><td class="r">ไม่ตัด</td><td></td></tr>
       <tr class="calc"><td></td><td>รวมตัด D ${p.de.dCut} + E ${p.de.eCut} = <b>${p.de.cut}</b> · ระดับ ${p.de.level} / 10</td><td></td><td></td><td></td><td class="r"><b>${p.de.score30} / 30</b></td></tr></tbody></table></div>` : `<p class="note">ยังไม่ได้กรอก Part D/E (หยุดงาน วินัย) ของปีนี้ : กรอกที่ <a href="../kpi/salescal.html#hr">หน้าข้อมูล KPI</a></p>`}
     ${SCK.doneMonths < 12 ? `<p class="note">* ข้อ 1.1 รวมปีเทียบเฉพาะเดือนที่จบแล้ว (${SCK.doneMonths} เดือน) เดือนปัจจุบันยังไม่ครบเดือน</p>` : ""}
@@ -755,8 +743,9 @@ async function loadSck() {
   const d = await api("/api/ops/salescal?" + new URLSearchParams({ year: y }));
   SCK = d; sckLoaded = true;
   $("sckAsof").textContent = "ข้อมูลถึง " + LV.date(d.asOf);
-  const list = d.sales.filter(x => x.name !== "(ไม่ระบุ)").map(x => ({ ...x, haveTxt: x.have + " / " + x.of, de30: x.de ? x.de.score30 : null }));
+  const list = d.sales.map(x => ({ ...x, haveTxt: x.have + " / " + x.of, de30: x.de ? x.de.score30 : null, warnTxt: x.warn.join(" · ") }));
   sckList.set(list);
+  $("sckOut").textContent = d.outside.length ? "ไม่รวมงานสอบเทียบที่ไม่ได้อยู่กับเซลล์กลุ่ม 1 (รายได้ก่อน VAT) : " + d.outside.map(x => (x.name === "(ไม่ระบุ)" ? "ไม่ทราบผู้ดูแล" : x.name) + " " + Math.round(x.rev).toLocaleString("en-US") + " บาท").join(" · ") + " · ถ้าเป็นงานของกลุ่ม 1 ให้แก้ผู้ดูแลลูกค้าหรือย้ายกลุ่ม" : "";
   const cur = list.find(x => x.name === sckSel);
   if (cur) showSck(cur); else $("sckDetail").innerHTML = `<p class="note">กดชื่อเพื่อดูชีตรายเดือนและแบบประเมินของคนนั้น</p>`;
 }
@@ -770,12 +759,12 @@ $("sckPrint").onclick = () => print();
 $("sckCsv").onclick = () => {
   if (!SCK) return;
   const cv = v => { v = String(v == null ? "" : v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const out = [["KPI เซลล์สอบเทียบ ปี " + SCK.year, "ข้อมูลถึง " + SCK.asOf]];
+  const out = [["KPI เซลล์สอบเทียบ ปี " + SCK.year, SCK.form.form, "ข้อมูลถึง " + SCK.asOf]];
   for (const p of sckList.shown()) {
     out.push([], ["ชื่อพนักงาน", p.name, "ตำแหน่ง", p.position || "", "KPI (เต็ม 70)", p.kpi70 == null ? "" : p.kpi70, "หัวข้อที่มีผล", p.haveTxt,
-      "หยุดงาน+วินัย (30)", p.de ? p.de.score30 : "", "รวม (100)", p.total == null ? "" : p.total]);
-    out.push(["รหัส", "รายการ", "หน่วย", ...MON, "รวมปี"]);
-    for (const r of sckMonthRows(p)) out.push([r.t, r.label, r.unit, ...r.vals.map(v => String(v).replace(/,/g, "")), String(r.total).replace(/,/g, "")]);
+      "หยุดงาน+วินัย (30)", p.de ? p.de.score30 : "", "รวม (100)", p.total == null ? "" : p.total, "เตือน", p.warn.join(" · ")]);
+    out.push(["รหัส", "รายการ", "หน่วย", "วิธีรวม", ...MON, "รวมปี", "เกณฑ์เกรด A"]);
+    for (const r of sckMonthRows(p)) out.push([r.t, r.label, r.unit, r.how || "", ...r.vals.map(v => String(v).replace(/,/g, "")), String(r.total).replace(/,/g, ""), r.goal || ""]);
     out.push(["ข้อ", "หัวข้อ", "น้ำหนัก", "ฐาน", "ผล", "%", "เป้า", "ระดับ", "คะแนน"]);
     for (const x of p.topics) out.push([x.t, x.name, x.weight, x.base, x.result, x.rate == null ? "" : Math.round(x.rate * 10000) / 100 + "%", x.target, x.grade || (x.ungraded ? "ไม่ตัดเกรด" : ""), x.score == null ? "" : x.score]);
     if (p.de) {

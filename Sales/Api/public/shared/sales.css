@@ -248,6 +248,10 @@ table.grid td.wrap{white-space:normal;min-width:200px;max-width:380px}
 
 /* ---------- 9. Tables ---------------------------------------------------- */
 .gridwrap,.panel.sheet{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:auto;max-height:calc(100vh - 220px);margin-bottom:12px;box-shadow:var(--sh-1)}
+/* ตารางอ้างอิงที่ต้องเห็นครบทุกแถว : ไม่จำกัดความสูง */
+.gridwrap.full{max-height:none}
+/* หัวตารางยาวหลายคอลัมน์ : ตัดบรรทัดให้พอดีจอ */
+table.grid.fit th{white-space:normal;vertical-align:bottom}
 table{width:100%;border-collapse:collapse;background:var(--panel)}
 th{position:sticky;top:0;background:var(--gray-50);font-weight:600;font-size:var(--fs-xs);color:var(--text-2);text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
 td{padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
@@ -261,6 +265,7 @@ th.sorted.desc::after{content:" ▼"}
 .r{text-align:right;font-variant-numeric:tabular-nums}
 table.sub{width:100%;border:1px solid var(--line)}
 table.sub th,table.sub td{padding:5px 8px;font-size:var(--fs-sm);border-bottom:1px solid var(--line-soft);text-align:left}
+table.sub td.nw{white-space:nowrap}
 table.sub th{background:var(--gray-50);color:var(--text-2)}
 .subwrap{max-height:420px;overflow:auto;border-radius:var(--r)}
 .hist{width:100%;margin-top:12px;border:1px solid var(--line)}

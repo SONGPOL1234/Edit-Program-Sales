@@ -7,16 +7,22 @@
 <script src="../shared/auth.js"></script>
 <script src="../shared/nav.js"></script>
 <script src="../shared/listview.js"></script>
+<script src="../shared/kpiform.js"></script>
 <style>
 .chk{display:flex;flex-wrap:wrap;gap:6px 18px}
 .chk label{display:flex;align-items:center;gap:6px;font-weight:500}
 .mback [hidden]{display:none}
-.hrg input{width:56px;text-align:right}
+.hrg input{width:60px;text-align:right}
+.hrg th.r,.hrg td.r{padding-left:4px;padding-right:4px}
+table.sub td.wrap{min-width:320px;white-space:normal}
 .hrg th.r,.hrg td.r{text-align:right;white-space:nowrap}
 .hrg tr.sum td{font-weight:600}
 .hrbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
 .hrg tr.calc td{color:var(--muted)}
-.hrbar input#hrWhy,.hrbar input#qaWhy{min-width:280px}
+.hrbar label{display:inline-flex;align-items:center;gap:6px;margin:0}
+.hrbar select,.hrbar input{width:auto}
+.hrbar .sp{flex:1}
+.hrbar input#hrWhy,.hrbar input#qaWhy{min-width:320px}
 </style>
 </head>
 <body>
@@ -27,8 +33,10 @@
   <span class="asof" id="asof">กำลังโหลด…</span>
 </header>
 <main>
-  <div class="utabs" id="tabs"><button data-t="qa">รายงาน QA (2.1 2.2 2.4)</button><button data-t="os">งาน On-site (2.3)</button><button data-t="rm">Road Map QA (3.1)</button><button data-t="ce">Cert ที่ยกเลิก</button><button data-t="hr">หยุดงาน / วินัย (Part D/E)</button></div>
+  <div id="formHead"></div>
+  <div class="utabs" id="tabs"><button data-t="qa">รายงาน QA และ Questionnaire (2.1 2.2 2.4)</button><button data-t="os">ยืนยันงาน On-site (2.3)</button><button data-t="rm">Road Map QA (3.1)</button><button data-t="ce">Cert ที่ยกเลิก (ประกอบ 2.1)</button><button data-t="hr">หยุดงาน / วินัย (Part D/E)</button></div>
   <section id="qa">
+    <details class="panel" open><summary>เกณฑ์ตามแบบประเมิน KPI SALES 2027</summary><div data-crit="2.1 2.2 2.4"></div></details>
     <div class="panel">
       <div class="hrbar"><label>เซลล์ <select id="qaSale"></select></label>
         <span class="sp"></span>
@@ -38,11 +46,12 @@
       <div class="gridwrap"><table class="sub hrg" id="qaGrid"></table></div>
       <p class="err" id="qaErr"></p>
     </div>
-    <p class="note"><b>ใส่ 0 เฉพาะเดือนที่ตรวจแล้วไม่พบ ถ้ายังไม่ได้ตรวจให้เว้นว่าง</b> · ข้อ 2.1 และ 2.2 นับเป็นฉบับตามรายงานของ QA และยังไม่มีผลจนกว่าทุกเดือนที่เริ่มกรอกจะครบคู่ · แถว «ระบบนับได้» มีไว้เทียบกับรายงาน QA ไม่ใช้คิดเกรด · ข้อ 2.4 ใช้เฉพาะลูกค้าของคนนั้น 4 หัวข้อของฝ่ายขาย (แจ้งเตือนก่อนครบกำหนด / ใบเสนอราคาถูกต้อง / ตอบกลับเร็ว / การประสานงาน) นับ 1 บริษัทเป็น 1 ราย ถ้าตอบหลายคนให้เฉลี่ยก่อน · ผู้ตอบสะสมทั้งปีต้องไม่น้อยกว่า 20% ของฐานลูกค้าปีก่อนและไม่น้อยกว่า 10 ราย ถ้าไม่ถึงไม่ตัดเกรดข้อนี้ · เดือนที่ปิดผล KPI แก้ไม่ได้</p>
+    <p class="note"><b>ข้อ 2.1 และ 2.2 พิมพ์ % ตามรายงาน QA โดยไม่ใส่เครื่องหมาย % เช่น 0.12 หมายถึง 0.12%</b> · กรอกรายเดือน และกรอก % ทั้งปี (Average %) ที่ช่องรวมปีจากรายงานฉบับล่าสุด ใช้ % ทั้งปีตัดเกรด · ใส่ 0 เฉพาะเดือนที่ QA รายงาน 0 ถ้ายังไม่มีข้อมูลให้เว้นว่าง · แถว «ระบบนับได้» คิดจากใบรับรองและข้อร้องเรียนในระบบ ไว้เทียบเท่านั้น ไม่ใช้ตัดเกรด</p>
+    <p class="note">ข้อ 2.4 กรอก 3 ช่องในเดือนที่สรุปผลแบบสอบถาม เฉพาะลูกค้าของคนนั้น ไม่รวมหัวข้อของฝ่ายบัญชี · QA เป็นผู้ส่งแบบสอบถามถึงลูกค้าทุกรายในฐานและติดตามคำตอบ · นับ 1 บริษัทเป็น 1 ราย ถ้าตอบหลายคนให้เฉลี่ยก่อน · ผู้ตอบสะสมทั้งปีต้องไม่น้อยกว่า 20% ของฐานลูกค้าปีก่อนและไม่น้อยกว่า 10 ราย ถ้าไม่ถึงไม่ตัดเกรดข้อนี้ · เดือนที่ปิดผล KPI แก้ไม่ได้</p>
   </section>
-  <section id="os" hidden><div id="osList"></div><p class="note">บันทึกงาน On-site ทุกงาน ติ๊กเมื่อเตรียมเสร็จแต่ละข้อ งานที่ไม่ครบ 5 ข้อนับเป็นงานที่เตรียมไม่ครบ ไม่เกิน 1 งานต่อปียังได้คะแนนเต็ม · แก้งานที่ผ่านวันออกงานแล้วต้องใส่เหตุผล · เดือนที่ปิดผล KPI แก้ไม่ได้</p></section>
-  <section id="rm" hidden><div id="rmList"></div><p class="note">ผู้จัดการ / QA ตั้งหัวข้อตาม Road Map ของแต่ละคน และเดือนที่ถึงกำหนด แล้วใส่วันที่เมื่ออบรมครบ</p></section>
-  <section id="ce" hidden><div id="ceList"></div><p class="note">ใบรับรองที่ยกเลิกการส่งในปีนี้ (ยกเลิกได้ที่หน้าสถานะเครื่อง) ผู้จัดการระบุว่าผิดจากฝ่ายขายหรือไม่ จำนวนฉบับที่ผิดจะไปขึ้นในแถว «ระบบนับได้» ของแท็บรายงาน QA · ยอดเงินเก็บไว้ประกอบ ไม่ใช้คิดเกรด</p></section>
+  <section id="os" hidden><details class="panel" open><summary>เกณฑ์ตามแบบประเมิน KPI SALES 2027</summary><div data-crit="2.3"></div></details><div id="osList"></div><p class="note">บันทึกงาน On-site ทุกงาน ติ๊กเมื่อเตรียมเสร็จแต่ละข้อ ขาดข้อใดข้อหนึ่งใน 5 ข้อนับเป็นงานที่เตรียมไม่ครบ 1 งาน ไม่เกิน 1 งานต่อคนต่อปียังได้คะแนนเต็ม · List รายการที่เปลี่ยนเพราะหน้างานไม่นับว่าขาด · แก้งานที่ผ่านวันออกงานแล้วต้องใส่เหตุผล · เดือนที่ปิดผล KPI แก้ไม่ได้</p></section>
+  <section id="rm" hidden><details class="panel" open><summary>เกณฑ์ตามแบบประเมิน KPI SALES 2027</summary><div data-crit="3.1"></div></details><div id="rmList"></div><p class="note">ผู้จัดการ / QA ตั้งหัวข้อตาม Road Map ของแต่ละคน และเดือนที่ถึงกำหนด แล้วใส่วันที่เมื่ออบรมครบ · ผล = หัวข้อที่อบรมครบ ÷ หัวข้อที่ถึงกำหนด นับเฉพาะหัวข้อของคนนั้น</p></section>
+  <section id="ce" hidden><details class="panel" open><summary>เกณฑ์ตามแบบประเมิน KPI SALES 2027</summary><div data-crit="2.1"></div></details><div id="ceList"></div><p class="note">ใบรับรองที่ยกเลิกการส่งในปีนี้ (ยกเลิกได้ที่หน้าสถานะเครื่อง) ผู้จัดการระบุว่าผิดจากฝ่ายขายหรือไม่ ฉบับที่ผิดจากฝ่ายขายจะไปขึ้นในแถว «ระบบนับได้» ของแท็บรายงาน QA เพื่อเทียบกับ % ที่ QA ส่งมา · <b>เกรดข้อ 2.1 มาจาก % ทั้งปีของ QA เท่านั้น</b> หน้านี้และยอดเงินเป็นข้อมูลประกอบ</p></section>
 
   <section id="hr" hidden>
     <div class="panel">
@@ -70,11 +79,11 @@
       <div class="w2"><label>เลขที่ QN</label><input id="oQn"></div>
       <div class="w2" id="oSaleBox"><label>เซลล์</label><select id="oSale"></select></div>
       <div class="w4"><label>เตรียมครบแล้ว</label><div class="chk">
-        <label><input type="checkbox" id="cDate"> ยืนยันวันกับลูกค้า</label>
-        <label><input type="checkbox" id="cPin"> ปักหมุดสถานที่</label>
-        <label><input type="checkbox" id="cTrain"> อบรม / เอกสารเข้าพื้นที่</label>
-        <label><input type="checkbox" id="cList"> List รายการเครื่อง</label>
-        <label><input type="checkbox" id="cOther"> อื่น ๆ ตามที่ลูกค้าขอ</label></div></div>
+        <label><input type="checkbox" id="cDate"> (1) ยืนยันวันกับลูกค้า</label>
+        <label><input type="checkbox" id="cPin"> (2) ปักหมุดสถานที่ลูกค้า</label>
+        <label><input type="checkbox" id="cTrain"> (3) การอบรม</label>
+        <label><input type="checkbox" id="cList"> (4) List รายการ</label>
+        <label><input type="checkbox" id="cOther"> (5) อื่นๆ ที่เกี่ยวกับ On-site</label></div></div>
       <div class="w4"><label>หมายเหตุ</label><input id="oNote"></div>
       <div class="w4" id="oWhyBox" hidden><label>เหตุผลที่แก้ (จำเป็นถ้าผ่านวันออกงานแล้ว)</label><input id="oWhy"></div>
     </div></div>

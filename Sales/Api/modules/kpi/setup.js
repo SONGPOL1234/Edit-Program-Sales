@@ -17,7 +17,7 @@ router.get('/setup', wrap(async (req, res) => {
   const db = await pool();
   const q = await db.request().input('Y', sql.SmallInt, year).query(`
     SET NOCOUNT ON;
-    SELECT GroupCode = RTRIM(GroupCode), KpiCode, Weight, TargetValue, FromYear, ByLevel FROM dbo.fn_Kpi_GroupKpiAt(@Y) ORDER BY GroupCode, KpiCode;
+    SELECT GroupCode = RTRIM(GroupCode), KpiCode, Weight, TargetValue, FromYear, ByLevel FROM dbo.fn_Kpi_GroupKpiAt(@Y) WHERE GroupCode = 'G1' ORDER BY GroupCode, KpiCode;
     SELECT KpiCode, KpiName, Unit, Category, SortNo FROM dbo.Kpi_Definition WHERE IsActive = 1 ORDER BY SortNo;
     SELECT SaleName, IsActive FROM dbo.Kpi_SalesPerson ORDER BY SaleName;
     SELECT AliasName, SaleName FROM dbo.Kpi_SaleAlias ORDER BY AliasName;
@@ -50,6 +50,7 @@ router.get('/setup', wrap(async (req, res) => {
 router.post('/setup/weights', wrap(async (req, res) => {
   const who = editor(req);
   const group = str(req.body && req.body.group, 2);
+  if (group !== 'G1') bad('KPI มีเฉพาะ Sales กลุ่ม 1');
   const lines = Array.isArray(req.body && req.body.lines) ? req.body.lines : [];
   const clean = lines.map(r => ({
     code: str(r && r.code, 20),

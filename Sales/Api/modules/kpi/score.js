@@ -4,10 +4,13 @@ const express = require('express');
 const { sql, pool } = require('../../db');
 const { userOf, str, bad, wrap } = require('../../routes/util');
 const { scopeOf, saleKey } = require('../../routes/scope');
+const { TOPICS, levelOf, criteria } = require('./salescal');
 
 const router = express.Router();
 const t = v => v == null ? null : String(v).trim() || null;
 const n = v => v == null ? null : Number(v);
+/* ระบบคิด KPI เฉพาะ Sales กลุ่ม 1 (Calibration Fee)  กลุ่มอื่นยังมีในทะเบียนเซลล์แต่ไม่มีคะแนน */
+const KPI_GROUP = 'G1';
 const day = v => v == null ? null : String(v).slice(0, 10);
 
 function monthOf(from, to) {
@@ -42,16 +45,37 @@ function markForm(lines, groups) {
     if (!groups.has(x.group)) continue;
     x.form = true;
     x.level = x.score != null && x.weight > 0 ? Math.round(x.score / x.weight * 5) : null;
+    addPoint(x);
   }
   return lines;
 }
-/* ชุดตามแบบประเมิน : หัวข้อที่ยังไม่มีข้อมูลไม่นับเป็น 0 คะแนนจึงเทียบกับน้ำหนักที่มีผล  กลุ่มอื่นรวมคะแนนแบบเดิม */
+/* น้ำหนักบนแบบประเมิน (รวม 14) จากน้ำหนักในสกอร์การ์ด (รวม 100) : 37.16 -> 5.2 */
+function addPoint(x) {
+  const d = TOPICS.find(k => k.code === x.code);
+  x.topic = d ? d.t : null;
+  x.w14 = Math.round((x.weight || 0) * 14) / 100;
+}
+/* ปีก่อนที่จะเริ่มใช้ 9 หัวข้อ : ดูผลตามแบบประเมินได้ล่วงหน้า (ไม่เปลี่ยนคะแนนจริงและเดือนที่ปิดของปีนั้น) */
+async function asForm(db, lines) {
+  const q = await db.request().input('G', sql.Char(2), KPI_GROUP).query(`
+    SELECT KpiCode, Weight, TargetValue FROM dbo.Kpi_GroupKpiYear y
+    WHERE GroupCode = @G AND FromYear = (SELECT MIN(FromYear) FROM dbo.Kpi_GroupKpiYear WHERE GroupCode = @G)`);
+  const set = new Map(q.recordset.map(r => [t(r.KpiCode), r]));
+  return lines.filter(x => set.has(x.code)).map(x => {
+    const w = n(set.get(x.code).Weight), level = x.actual == null ? null : levelOf(x.code, x.num, x.den);
+    const y = { ...x, form: true, weight: w, target: n(set.get(x.code).TargetValue), level, score: level == null ? null : level / 5 * w };
+    addPoint(y);
+    return y;
+  });
+}
+/* ชุดตามแบบประเมิน : หัวข้อที่ยังไม่มีข้อมูลไม่นับเป็น 0 คะแนนจึงเทียบกับน้ำหนักที่มีผล  ชุดเดิม (ก่อนปี 2027) รวมคะแนนแบบเดิม */
 function peopleOf(lines) {
   const map = new Map();
   for (const x of lines) {
     const k = x.sale + '\t' + x.group;
-    const row = map.get(k) || { sale: x.sale, group: x.group, score: 0, weight: 0, any: false, form: !!x.form };
+    const row = map.get(k) || { sale: x.sale, group: x.group, score: 0, weight: 0, any: false, form: !!x.form, have: 0, got: 0, full: 0 };
     if (x.score != null) { row.score += x.score; row.weight += x.weight || 0; row.any = true; }
+    if (x.form && x.level != null) { row.have++; row.got += x.level * x.w14; row.full += 5 * x.w14; }
     map.set(k, row);
   }
   return [...map.values()].map(p => (p.form && p.weight > 0 ? { ...p, score: 100 * p.score / p.weight } : p)).map(p => ({
@@ -59,6 +83,8 @@ function peopleOf(lines) {
     score: p.any ? Math.round(p.score * 100) / 100 : null,
     weight: p.any ? Math.round(p.weight * 100) / 100 : null,
     grade: p.any ? gradeOf(p.score, p.weight) : null,
+    /* แบบประเมิน : คะแนนบนฐาน 70 และจำนวนหัวข้อที่มีผล */
+    ...(p.form ? { kpi70: p.full > 0 ? Math.round(p.got / p.full * 700) / 10 : null, have: p.have } : {}),
   }));
 }
 function gapsOf(lines) {
@@ -92,20 +118,21 @@ async function closedMonths(db, from, to) {
 
 async function snapshotLines(db, y, m, sale) {
   const q = await db.request()
-    .input('Y', sql.SmallInt, y).input('M', sql.TinyInt, m).input('Sale', sql.NVarChar(100), sale).query(`
+    .input('Y', sql.SmallInt, y).input('M', sql.TinyInt, m).input('Sale', sql.NVarChar(100), sale).input('G', sql.Char(2), KPI_GROUP).query(`
     SELECT s.SaleName, s.GroupCode, s.KpiCode, d.Category, d.KpiName, d.Unit, d.Direction, d.SortNo,
            s.TargetValue, s.Weight, s.ActualValue, s.Numerator, s.Denominator, s.Score
     FROM dbo.Kpi_Snapshot s
     JOIN dbo.Kpi_Definition d ON d.KpiCode = s.KpiCode
-    WHERE s.KpiYear = @Y AND s.KpiMonth = @M AND (@Sale IS NULL OR s.SaleName = @Sale)`);
+    WHERE s.KpiYear = @Y AND s.KpiMonth = @M AND s.GroupCode = @G AND (@Sale IS NULL OR s.SaleName = @Sale)`);
   return q.recordset.map(mapLine);
 }
 
 async function liveLines(db, from, to, sale) {
   const r = await db.request()
     .input('From', sql.Date, from).input('To', sql.Date, to).input('SaleName', sql.NVarChar(100), sale)
+    .input('GroupCode', sql.Char(2), KPI_GROUP)
     .execute('dbo.sp_Kpi_Scorecard');
-  return (r.recordsets[0] || []).map(mapLine);
+  return (r.recordsets[0] || []).map(mapLine).filter(x => x.group === KPI_GROUP);
 }
 
 async function pipelineOf(db, sale) {
@@ -121,13 +148,16 @@ async function pipelineOf(db, sale) {
 }
 
 /* ผลของช่วงที่เลือก เดือนเดียวที่ปิดแล้วมาจาก snapshot */
-async function loadScore(db, { from, to, sale }) {
+async function loadScore(db, { from, to, sale, form }) {
   const one = monthOf(from, to);
   const locked = await closedMonths(db, from, to);
   const closed = !!(one && locked.some(x => x.year === one.y && x.month === one.m));
   let lines = closed ? await snapshotLines(db, one.y, one.m, sale) : await liveLines(db, from, to, sale);
+  lines = lines.filter(x => x.group === KPI_GROUP);
   if (sale) lines = lines.filter(x => x.sale === sale);
-  markForm(lines, await formGroups(db, to));
+  const official = (await formGroups(db, to)).has(KPI_GROUP);
+  if (official) markForm(lines, new Set([KPI_GROUP]));
+  else if (form) lines = await asForm(db, lines);
   let prior = [];
   if (one) {
     const prev = await snapshotLines(db, one.y - 1, one.m, sale);
@@ -140,6 +170,8 @@ async function loadScore(db, { from, to, sale }) {
     closedAt: closed ? (locked[0] && locked[0].at) : null,
     closedMonths: locked,
     lines, people: peopleOf(lines), prior, pipeline: pipe,
+    /* official = ปีนี้คิดคะแนนจริงด้วย 9 หัวข้อแล้ว  preview = ดูตามแบบประเมินล่วงหน้า */
+    official, preview: !!form && !official, criteria: official || form ? criteria() : null,
   };
 }
 
@@ -253,18 +285,16 @@ router.get('/scorecard/source', wrap(async (req, res) => {
       SELECT TOP 80 Ref = f.QNNo, Who = f.CustomerID, At = CONVERT(CHAR(10), f.WonDate, 23)
       FROM f WHERE f.rn = 1 AND f.SaleName = @Sale AND f.WonDate BETWEEN @From AND @To`);
     rows = q.recordset.map(r => ({ kind: 'ลูกค้าใหม่', ref: t(r.Ref), who: t(r.Who), at: day(r.At), note: '' }));
-  } else if (code === 'WIN_RATE' || code === 'REPAIR_WIN') {
+  } else if (code === 'WIN_RATE') {
     const q = await db.request()
-      .input('Sale', sql.NVarChar(100), sale).input('From', sql.Date, from).input('To', sql.Date, to)
-      .input('Code', sql.VarChar(20), code).query(`
+      .input('Sale', sql.NVarChar(100), sale).input('From', sql.Date, from).input('To', sql.Date, to).query(`
       SELECT TOP 80 Ref = QNNo, Who = CustomerID, At = CONVERT(CHAR(10), SubmitDate, 23), Note = QStatus
       FROM dbo.v_Kpi_Quotation
       WHERE QNSale = @Sale AND SubmitDate BETWEEN @From AND @To
-        AND QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST')
-        AND (@Code = 'WIN_RATE' OR BizNo = 2)`);
+        AND QStatus IN ('PO_RECEIVED','PARTIAL_PO','JOB_RECEIVED','INVOICED','LOST')`);
     rows = q.recordset.map(r => ({ kind: 'ใบเสนอราคา', ref: t(r.Ref), who: t(r.Who), at: day(r.At), note: t(r.Note) }));
   }
-  const known = ['ACTIVITY', 'XREFER', 'NEW_CUST', 'WIN_RATE', 'REPAIR_WIN'].includes(code);
+  const known = ['ACTIVITY', 'XREFER', 'NEW_CUST', 'WIN_RATE'].includes(code);
   res.json({ ok: true, code, sale, rows, note: known ? '' : 'หัวข้อนี้ดูจากตัวตั้งและตัวหารบนการ์ด' });
 }));
 
