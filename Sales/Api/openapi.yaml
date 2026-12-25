@@ -1691,6 +1691,19 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Ok" }
         "400": { $ref: "#/components/responses/Error" }
+  /api/crm/qa:
+    get:
+      tags: [crm]
+      summary: "ตัวเลขรายเดือนจากรายงาน QA ของเซลล์สอบเทียบ (KPI 2.1 2.2 2.4)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [crm]
+      summary: "บันทึกตัวเลขรายเดือนจากรายงาน QA (ผู้จัดการ / ผู้ดูแลระบบ)"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
   /api/ops/salescal:
     get:
       tags: [ops]

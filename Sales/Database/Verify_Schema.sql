@@ -105,6 +105,7 @@ IF OBJECT_ID(N'dbo.Kpi_OnSiteJob') IS NULL OR OBJECT_ID(N'dbo.Kpi_HrMonth') IS N
    OR OBJECT_ID(N'dbo.sp_Kpi_SalesCal') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_SalesCalActual') IS NULL
    OR COL_LENGTH(N'dbo.St_CertDelivery', N'SalesCaused') IS NULL OR COL_LENGTH(N'dbo.Kpi_Complaint', N'JobValue') IS NULL
    OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Actual')) NOT LIKE N'%sp_Kpi_SalesCalActual%'
+   OR OBJECT_ID(N'dbo.Kpi_QaMonth') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_SaveQaMonth') IS NULL
     THROW 50926, N'ยังไม่มี KPI เซลล์สอบเทียบ หรือ Sales_KPI.sql / Kpi_Rules.sql ทับจุดต่อ : รัน Kpi_SalesCal.sql', 1;
 
 IF OBJECT_ID(N'dbo.Qt_EditorDraft') IS NULL OR COL_LENGTH(N'dbo.Qt_QuotationItem', N'ServiceType') IS NULL
@@ -149,6 +150,10 @@ IF OBJECT_ID(N'dbo.sp_Pd_CountPost') IS NULL OR OBJECT_ID(N'dbo.v_Pd_Count') IS 
     THROW 50936, N'ยังไม่มีการนับสต็อกเป็นรอบ : รัน Stock_Count.sql', 1;
 IF OBJECT_ID(N'dbo.v_Pd_ThreeWay') IS NULL
     THROW 50937, N'ยังไม่มีรายงานจับคู่สามทาง : รัน Procurement_Match.sql', 1;
+
+IF OBJECT_ID(N'dbo.Kpi_GroupKpiYear') IS NULL OR OBJECT_ID(N'dbo.fn_Kpi_FormLevel') IS NULL OR OBJECT_ID(N'dbo.sp_Kpi_SaveGroupWeightsYear') IS NULL
+   OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_Kpi_Scorecard')) NOT LIKE N'%fn_Kpi_GroupKpiAt%'
+    THROW 50962, N'KPI sales กลุ่ม 1 ยังไม่ใช้ 9 หัวข้อของปี 2027 หรือ Sales_KPI.sql ทับจุดต่อ : รัน Kpi_SalesCal_2027.sql', 1;
 
 IF DATABASE_PRINCIPAL_ID(N'SalesApp') IS NULL
    OR EXISTS (SELECT 1 FROM sys.tables t WHERE (t.name LIKE N'Qt[_]%' OR t.name LIKE N'Kpi[_]%' OR t.name LIKE N'Ac[_]%' OR t.name LIKE N'Cus[_]%' OR t.name LIKE N'Cust[_]%' OR t.name LIKE N'Pd[_]%' OR t.name LIKE N'Tr[_]%' OR t.name LIKE N'Rc[_]%' OR t.name LIKE N'Sys[_]%' OR t.name LIKE N'Crm[_]%' OR t.name LIKE N'St[_]%' OR t.name LIKE N'CL[_]%')

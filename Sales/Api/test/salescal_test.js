@@ -4,7 +4,7 @@ require('./_auth');
    ใช้ลูกค้า C00003 (ผู้ดูแล = เซลล์ของผู้ใช้ทดสอบ SALE) ลบข้อมูล ZZT ที่สร้างทุกครั้ง
    รัน : npm run test:salescal */
 const { sql, pool } = require('../db');
-const { evaluate, partDE } = require('../modules/kpi/salescal');
+const { evaluate, partDE, minSurvey, TOPICS } = require('../modules/kpi/salescal');
 const HRY = 2023;   // ปีทดสอบ Part D/E (ไม่มีเดือนที่ปิดผล)
 const ORIGIN = process.env.BASE_URL || 'http://127.0.0.1:3000';
 let pass = 0, fail = 0;
@@ -20,6 +20,74 @@ const CID = 'C00003', OTHER = 'C00011';
 const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const Y = +today.slice(0, 4), M = +today.slice(5, 7);
 
+/* หน้า KPI sales กลุ่ม 1 ใช้ 9 หัวข้อตั้งแต่ปี 2027 (Database/Kpi_SalesCal_2027.sql) */
+async function formCard(p) {
+  console.log('สกอร์การ์ดกลุ่ม 1 ใช้ 9 หัวข้อตั้งแต่ปี 2027');
+  const CODE = { '1.1': 'SC_REV', '1.2': 'SC_NEW', '1.3': 'SC_LOST', '2.1': 'SC_CERT', '2.2': 'SC_CMP', '2.3': 'SC_ONSITE', '2.4': 'SC_CSAT', '3.1': 'SC_ROAD', '4.1': 'SC_RCFOL' };
+  /* เกณฑ์ใน SQL ต้องตรงกับหน้าแบบประเมินทุกจุดตัด รวมค่าที่เกินจุดตัดนิดเดียว */
+  const cases = [];
+  for (const d of TOPICS) {
+    const cuts = d.kind === 'count' ? [0, 1, 2, 3, 4, 5] : [0, 0.001, 0.0025, 0.002, 0.004, 0.005, 0.008, 0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.7, 0.8, 0.85, 0.9, 1, 1.3]
+      .flatMap(v => [v - 0.0001, v, v + 0.00004]).filter(v => v >= 0);
+    for (const v of cuts) cases.push({ c: CODE[d.t], num: d.kind === 'count' ? v : Math.round((d.t === '1.1' ? 1 + v : v) * 1e6), den: d.kind === 'count' ? 9 : 1e6, want: d.tier(v) });
+  }
+  const lv = (await p.request().input('J', sql.NVarChar(sql.MAX), JSON.stringify(cases)).query(`
+    SELECT c, num, want, got = dbo.fn_Kpi_FormLevel(c, num, den) FROM OPENJSON(@J) WITH (c VARCHAR(20), num DECIMAL(18,2), den DECIMAL(18,2), want INT)`)).recordset;
+  const off = lv.filter(x => x.want !== x.got);
+  ok(lv.length > 300 && !off.length, 'เกณฑ์ A-E ใน SQL ตรงกับแบบประเมินทุกจุดตัด', off.slice(0, 5));
+
+  const get = (path, who) => fetch(ORIGIN + path, { headers: { 'X-User': encodeURIComponent(USERS[who]), 'X-Roles': ROLES[who] } }).then(r => r.json());
+  const g1 = b => b.lines.filter(x => x.group === 'G1');
+  const next = await get('/api/crm/scorecard?from=2027-01-01&to=2027-01-31', 'MGR');
+  const one = g1(next).filter(x => x.sale === g1(next)[0].sale);
+  ok(one.length === 9 && one.every(x => x.form && /^SC_/.test(x.code)), 'ม.ค. 2027 กลุ่ม 1 มี 9 หัวข้อเท่านั้น', one.map(x => x.code));
+  ok(Math.abs(one.reduce((s, x) => s + x.weight, 0) - 100) < 0.011, 'น้ำหนัก 9 หัวข้อรวม 100', one.map(x => x.weight));
+  ok(next.lines.some(x => x.group === 'G2' && x.code === 'RV_PROD' && x.weight > 0 && !x.form), 'กลุ่ม 2 ยังใช้ชุดเดิมในปี 2027');
+  const old = await get('/api/crm/scorecard?from=2026-10-01&to=2026-10-31', 'MGR');
+  ok(g1(old).some(x => x.code === 'RV_ACH' && x.weight > 0) && !old.lines.some(x => x.form), 'ปี 2026 ยังใช้ชุดเดิม');
+
+  /* ให้ชุดใหม่มีผลปีนี้เฉพาะใน transaction ที่ย้อนกลับ แล้วเทียบคะแนนกับแบบประเมินของทุกคน */
+  const rs = (await p.request().input('Y', sql.SmallInt, Y).input('To', sql.Date, today).query(`
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    DECLARE @From DATE = DATEFROMPARTS(@Y, 1, 1);
+    BEGIN TRAN;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Kpi_GroupKpiYear WHERE GroupCode = 'G1' AND FromYear <= @Y)
+      INSERT dbo.Kpi_GroupKpiYear (FromYear, GroupCode, KpiCode, Weight, TargetValue)
+      SELECT @Y, GroupCode, KpiCode, Weight, TargetValue FROM dbo.Kpi_GroupKpiYear WHERE GroupCode = 'G1' AND FromYear = 2027;
+    EXEC dbo.sp_Kpi_Scorecard @From = @From, @To = @To, @GroupCode = 'G1';
+    ROLLBACK;`)).recordsets[0];
+  const form = (await call('/ops/salescal?year=' + Y, 'MGR')).body.sales;
+  let checked = 0; const diff = [];
+  for (const s of form) {
+    const mine = rs.filter(x => x.SaleName === s.name);
+    if (!mine.length) continue;
+    for (const k of s.topics) {
+      const x = mine.find(r => r.KpiCode === CODE[k.t]);
+      const level = x && x.Score != null ? Math.round(x.Score / x.Weight * 5) : null;
+      if (level !== k.level) diff.push([s.name, k.t, k.level, level]);
+      if (k.level != null) checked++;
+    }
+    const used = mine.filter(x => x.Score != null), w = used.reduce((a, x) => a + x.Weight, 0);
+    const pct = w ? used.reduce((a, x) => a + x.Score, 0) / w * 100 : null;
+    if ((pct == null) !== (s.kpi70 == null) || (pct != null && Math.abs(pct * 0.7 - s.kpi70) > 0.15)) diff.push([s.name, 'รวม', s.kpi70, pct && pct * 0.7]);
+  }
+  ok(checked > 5 && !diff.length, `ระดับและคะแนนตรงกับแบบประเมินทุกคน (${checked} หัวข้อ)`, diff.slice(0, 6));
+
+  const setup = await get('/api/kpi/setup?year=2027', 'MGR');
+  const set = setup.weights.filter(x => x.group === 'G1');
+  ok(set.length === 9 && set.every(x => x.fromYear === 2027 && x.form), 'หน้าตั้งค่าปี 2027 แสดงชุดใหม่', set.length);
+  const cur = await get('/api/kpi/setup?year=2026', 'MGR');
+  ok(cur.weights.some(x => x.group === 'G1' && x.code === 'RV_ACH' && x.weight > 0), 'หน้าตั้งค่าปี 2026 แสดงชุดเดิม');
+  const save = lines => call('/kpi/setup/weights', 'ADMIN', { year: 2027, group: 'G1', lines });
+  let r = await save(set.map(x => ({ code: x.code, weight: x.code === 'SC_REV' ? x.weight + 1 : x.weight })));
+  ok(r.status === 400 && /100/.test(r.body.error), 'น้ำหนักไม่ครบ 100 บันทึกไม่ได้', r.body);
+  r = await save(cur.weights.filter(x => x.group === 'G1').map(x => ({ code: x.code, weight: x.weight })));
+  ok(r.status === 400, 'ส่งหัวข้อชุดเดิมมาทับชุด 2027 ไม่ได้', r.body);
+  r = await save(set.map(x => ({ code: x.code, weight: x.weight })));
+  const after = await get('/api/kpi/setup?year=2026', 'MGR');
+  ok(r.status === 200 && JSON.stringify(after.weights) === JSON.stringify(cur.weights), 'บันทึกชุด 2027 ไม่กระทบน้ำหนักปี 2026', r.body);
+}
+
 async function cleanup(p) {
   await p.request().query(`
     DELETE h FROM dbo.Kpi_SalesCalHist h JOIN dbo.Kpi_OnSiteJob j ON h.Tbl = 'ONSITE' AND h.RowId = j.JobId WHERE j.Note LIKE N'ZZT%';
@@ -34,7 +102,10 @@ async function cleanup(p) {
     DELETE dbo.Kpi_SalesCalHist WHERE Tbl = 'HR' AND Reason LIKE N'ZZT%';
     DELETE dbo.Kpi_SalesCalHist WHERE Tbl = 'HRRULE' AND Reason LIKE N'ZZT%';
     DELETE dbo.Kpi_HrMonth WHERE KpiYear = ${HRY};
-    DELETE dbo.Kpi_HrYear WHERE KpiYear = ${HRY};`);
+    DELETE dbo.Kpi_HrYear WHERE KpiYear = ${HRY};
+    DELETE h FROM dbo.Kpi_SalesCalHist h JOIN dbo.Kpi_QaMonth q ON h.Tbl = 'QA' AND h.RowId = q.QaId WHERE q.KpiYear = ${HRY};
+    DELETE dbo.Kpi_SalesCalHist WHERE Tbl = 'QA' AND (Reason LIKE N'ZZT%' OR OldJson LIKE N'%"KpiYear":${HRY}%');
+    DELETE dbo.Kpi_QaMonth WHERE KpiYear = ${HRY};`);
 }
 
 (async () => {
@@ -43,30 +114,42 @@ async function cleanup(p) {
   const sale = (await p.request().query('SELECT TOP 1 SaleName FROM dbo.Kpi_SalesPerson WHERE IsActive = 1 ORDER BY SaleID')).recordset[0].SaleName;
   try {
     console.log('เกณฑ์ระดับตามแบบประเมิน');
+    const z = () => Array(12).fill(null);
+    const CODES = ['REV', 'BASE', 'NEW', 'QA_ERR', 'QA_CERT', 'QA_CMP', 'OS_OK', 'OS_ALL', 'SV_N', 'SV_SUM', 'SV_ANS', 'RM_DONE', 'RM_DUE', 'RC_FOL', 'RC_DUE'];
+    const mk = set => { const m = Object.fromEntries(CODES.map(c => [c, z()])); for (const [c, v] of Object.entries(set)) (Array.isArray(v) ? v : [v]).forEach((x, i) => { m[c][i] = x; }); return m; };
+    const T = e => Object.fromEntries(e.topics.map(x => [x.t, x]));
     {
       /* 1.1 เทียบเฉพาะเดือนที่จบแล้ว : เดือน 2 (ยังไม่จบ) ไม่นับ */
-      const z = () => Array(12).fill(null);
-      const m = { REV: z(), BASE: z(), NEW: z(), CERT: z(), CMP: z(), OS_OK: z(), OS_ALL: z(), RM_DONE: z(), RM_DUE: z(), RC_FOL: z(), RC_DUE: z() };
-      m.REV[0] = 120; m.BASE[0] = 100; m.REV[1] = 1000; m.BASE[1] = 1;
-      const e = evaluate(m, { BCUST: 20, LOST: 1 }, 1);
-      ok(e.topics[0].rate === 0.2 && e.topics[0].grade === 'A' && e.topics[2].grade === 'A', '1.1 โต 20% (เฉพาะเดือนที่จบ) = A · เสีย 5% = A', e.topics[0]);
+      const e = T(evaluate(mk({ REV: [120, 1000], BASE: [100, 1] }), { BCUST: 20, LOST: 1 }, 1));
+      ok(e['1.1'].rate === 0.2 && e['1.1'].grade === 'A' && e['1.3'].grade === 'A', '1.1 โต 20% (เฉพาะเดือนที่จบ) = A · เสีย 5% = A', e['1.1']);
     }
     {
-      /* ครบ 8 หัวข้อ : 3/20 = 15% ได้ระดับ 4 (B) ตามเกณฑ์ <20-15% */
-      const z = () => Array(12).fill(null);
-      const m = { REV: z(), BASE: z(), NEW: z(), CERT: z(), CMP: z(), OS_OK: z(), OS_ALL: z(), RM_DONE: z(), RM_DUE: z(), RC_FOL: z(), RC_DUE: z() };
-      m.REV[0] = 1000; m.BASE[0] = 1000; m.NEW[0] = 3; m.CERT[0] = 2.5; m.CMP[0] = 1.1; m.OS_ALL[0] = 2; m.OS_OK[0] = 1;
-      m.RM_DUE[0] = 10; m.RM_DONE[0] = 9; m.RC_DUE[0] = 10; m.RC_FOL[0] = 6;
-      const e = evaluate(m, { BCUST: 20, LOST: 3 }, 1);
-      const g = Object.fromEntries(e.topics.map(x => [x.t, x.grade]));
-      ok(g['1.1'] === 'E' && g['1.2'] === 'B' && g['1.3'] === 'C', '1.1 โต 0% = E · ใหม่ 15% = B · เสีย 15% = C', g);
-      ok(g['2.1'] === 'A' && g['2.2'] === 'B', 'Cert ผิด 0.25% = A · Complaint 0.11% = B (0.10-0.20%)', g);
-      ok(g['2.3'] === 'C' && g['3.1'] === 'B' && g['4.1'] === 'E', 'On-site ไม่ครบ 1 งาน = C · Road Map 90% = B · Recall 60% = E', g);
-      ok(e.have === 8 && e.kpi70 === Math.round((1 * 6 + 4 * 2 + 3 * 2 + 5 * 0.8 + 4 * 0.8 + 3 * 0.8 + 4 * 0.8 + 1 * 0.8) / 70 * 70 * 10) / 10, 'คะแนนบนฐาน 70', e.kpi70);
-      const e2 = evaluate({ ...m, RM_DUE: z(), RM_DONE: z(), RC_DUE: z(), RC_FOL: z() }, { BCUST: 0 }, 1);
-      ok(e2.have === 4 && e2.topics[6].grade === null, 'หัวข้อที่ไม่มีข้อมูลไม่นับ (ไม่ใช่ศูนย์)', e2.have);
-      const e3 = evaluate({ ...m, OS_ALL: z(), OS_OK: z() }, { BCUST: 20, LOST: 3 }, 1);
-      ok(e3.topics[5].grade === 'A' && e3.topics[5].result === 0 && e3.have === 8, 'ไม่มีงาน On-site = ไม่ครบ 0 งาน ได้ A ตามแบบประเมิน', e3.topics[5]);
+      const full = { REV: 1000, BASE: 1000, NEW: 3, QA_CERT: 400, QA_ERR: 1, QA_CMP: 1, OS_ALL: 5, OS_OK: 3, SV_N: 10, SV_SUM: 172, SV_ANS: 40, RM_DUE: 10, RM_DONE: 9, RC_DUE: 10, RC_FOL: 6 };
+      const e = evaluate(mk(full), { BCUST: 20, LOST: 3 }, 1), t = T(e);
+      ok(e.topics.length === 9 && Math.abs(e.topics.reduce((a, x) => a + x.weight, 0) - 14) < 1e-9 && t['1.1'].weight === 5.2, '9 หัวข้อ น้ำหนักรวม 14 (1.1 = 5.2)', e.topics.map(x => x.weight));
+      ok(t['1.1'].grade === 'E' && t['1.2'].grade === 'B' && t['1.3'].grade === 'C', '1.1 โต 0% = E · ใหม่ 15% = B · เสีย 15% = C');
+      ok(t['2.1'].grade === 'A' && t['2.2'].grade === 'C', 'ผิด 1/400 ฉบับ = 0.25% = A · Complaint 1/400 = 0.25% = C', [t['2.1'], t['2.2']]);
+      ok(t['2.3'].result === 2 && t['2.3'].grade === 'B' && t['2.4'].rate === 0.86 && t['2.4'].grade === 'B', 'On-site ไม่ครบ 2 งาน = B · พึงพอใจ 86% = B', [t['2.3'], t['2.4']]);
+      ok(t['3.1'].grade === 'B' && t['4.1'].grade === 'E', 'Road Map 90% = B · Recall 60% = E');
+      const want = (1 * 5.2 + 4 * 2 + 3 * 2 + (5 + 3 + 4 + 4 + 4 + 1) * 0.8) / 70 * 70;
+      ok(e.have === 9 && e.of === 9 && e.kpi70 === Math.round(want * 10) / 10, 'คะแนนบนฐาน 70', [e.kpi70, want]);
+
+      const g23 = n => T(evaluate(mk({ OS_ALL: 10, OS_OK: 10 - n }), {}, 1))['2.3'].grade;
+      ok([0, 1, 2, 3, 4, 5].map(g23).join('') === 'AABCDE', '2.3 ไม่ครบ 0 1 2 3 4 5 งาน = A A B C D E', [0, 1, 2, 3, 4, 5].map(g23));
+      const g24 = s => T(evaluate(mk({ SV_N: 25, SV_SUM: s, SV_ANS: 100 }), { BCUST: 50 }, 1))['2.4'].grade;
+      ok([450, 449, 425, 424, 400, 399, 350, 349].map(g24).join('') === 'ABBCCDDE', '2.4 เกณฑ์ 90 85 80 70%', [450, 449, 425, 424, 400, 399, 350, 349].map(g24));
+
+      const blank = T(evaluate(mk({ REV: 1000, BASE: 1000 }), { BCUST: 20 }, 1));
+      ok(['2.1', '2.2', '2.3', '2.4'].every(k => blank[k].grade === null && blank[k].note), 'ยังไม่กรอก = ยังไม่มีผล ไม่ใช่ A', blank['2.1']);
+      const zero = T(evaluate(mk({ QA_CERT: 50, QA_ERR: 0, QA_CMP: 0 }), {}, 1));
+      ok(zero['2.1'].grade === 'A' && zero['2.2'].grade === 'A', 'ตรวจแล้วใส่ 0 = A');
+      const gap = T(evaluate(mk({ QA_CERT: [50, 60], QA_ERR: [0], QA_CMP: [0, 0] }), {}, 2));
+      ok(gap['2.1'].grade === null && /ไม่ครบ/.test(gap['2.1'].note) && gap['2.2'].grade === 'A', 'กรอกไม่ครบคู่ = ข้อนั้นยังไม่มีผล', gap['2.1']);
+
+      const few = evaluate(mk({ ...full, SV_N: 9, SV_SUM: 36, SV_ANS: 36 }), { BCUST: 20, LOST: 3 }, 1);
+      const w8 = (1 * 5.2 + 4 * 2 + 3 * 2 + (5 + 3 + 4 + 4 + 1) * 0.8) / 66 * 70;
+      ok(T(few)['2.4'].ungraded && T(few)['2.4'].grade === null && few.have === 8 && few.of === 8 && few.kpi70 === Math.round(w8 * 10) / 10, 'ผู้ตอบไม่ถึง 10 ราย = ไม่ตัดเกรด ครบที่ 8 หัวข้อ', [few.have, few.of, few.kpi70]);
+      ok(minSurvey(0) === null && minSurvey(20) === 10 && minSurvey(50) === 10 && minSurvey(51) === 11, 'ขั้นต่ำ = 20% ปัดขึ้น ไม่น้อยกว่า 10', minSurvey(51));
 
       /* Part D/E : ระดับ = 10 − จำนวนขั้น (2.5, 5, … 25) ที่น้อยกว่าคะแนนที่ถูกตัด  เกิน 25 = 0 */
       const F = [['Late', 'D', 1], ['SickNoCert', 'D', 2], ['UnpaidNoAdv', 'D', 4], ['WarnVerbal', 'E', 5], ['WarnWritten', 'E', 10]].map(([code, part, factor]) => ({ code, part, factor, label: code, unit: '' }));
@@ -86,9 +169,11 @@ async function cleanup(p) {
     r = await call('/ops/salescal?year=1990', 'MGR');
     ok(r.status === 400, 'ปีผิด = 400', r.body);
     r = await call('/ops/salescal?year=' + Y, 'MGR');
-    ok(r.status === 200 && r.body.topics.length === 8 && r.body.rows.length === 11 && r.body.sales.length > 0, 'ผู้จัดการเห็นรายงานทั้งปี', { status: r.status, n: r.body.sales && r.body.sales.length });
+    ok(r.status === 200 && r.body.topics.length === 9 && r.body.rows.length === 15 && r.body.jd.length > 0 && r.body.sales.length > 0, 'ผู้จัดการเห็นรายงานทั้งปี', { status: r.status, n: r.body.sales && r.body.sales.length });
     const base = (r.body.sales || []).find(x => x.name === sale);
-    ok(base && base.topics.length === 8 && base.m.REV.length === 12, 'มีเซลล์ของผู้ใช้ทดสอบ', sale);
+    ok(base && base.topics.length === 9 && base.m.REV.length === 12, 'มีเซลล์ของผู้ใช้ทดสอบ', sale);
+    r = await call('/crm/qa?year=' + Y + '&sale=' + encodeURIComponent(sale), 'MGR');
+    const sys0 = { err: r.body.months[M - 1].sys.CertErr || 0, cmp: r.body.months[M - 1].sys.Complaint || 0 };
     const at = (b, c) => +(b.m[c][M - 1] || 0);
 
     console.log('งาน On-site');
@@ -181,23 +266,68 @@ async function cleanup(p) {
     const now = (r.body.sales || []).find(x => x.name === sale);
     ok(now && at(now, 'OS_ALL') - at(base, 'OS_ALL') === 2 && at(now, 'OS_OK') - at(base, 'OS_OK') === 1, 'On-site : 2 งาน ครบ 1', now && [at(now, 'OS_ALL'), at(now, 'OS_OK')]);
     ok(now && at(now, 'RM_DUE') - at(base, 'RM_DUE') === 2 && at(now, 'RM_DONE') - at(base, 'RM_DONE') === 1, 'Road Map : ถึงกำหนด 2 อบรม 1', now && [at(now, 'RM_DUE'), at(now, 'RM_DONE')]);
-    ok(now && at(now, 'CERT') - at(base, 'CERT') === 4362, 'Cert ผิด = ราคาเครื่อง 4,362', now && at(now, 'CERT'));
-    ok(now && at(now, 'CMP') - at(base, 'CMP') === 2500, 'Complaint = มูลค่าที่ระบุ 2,500', now && at(now, 'CMP'));
-    ok(now && now.topics[5].result >= 1 && now.topics[5].grade, 'ข้อ 2.3 มีงานที่เตรียมไม่ครบ', now && now.topics[5]);
+    const sys = async c => { const x = await call('/crm/qa?year=' + Y + '&sale=' + encodeURIComponent(sale), 'MGR'); return x.body.months[M - 1].sys[c] || 0; };
+    ok(await sys('CertErr') - sys0.err === 1, 'ระบบนับ Cert ผิดเป็นฉบับ (ไว้เทียบ)', sys0);
+    ok(await sys('Complaint') - sys0.cmp === 1, 'ระบบนับ Complaint เป็นเรื่อง (ไว้เทียบ)', sys0);
+    ok(now && now.topics[3].rate === base.topics[3].rate, 'ตัวเลขที่ระบบนับไม่เปลี่ยนเกรดข้อ 2.1', now && now.topics[3]);
+    ok(now && now.topics[5].t === '2.3' && now.topics[5].result >= 1 && now.topics[5].grade, 'ข้อ 2.3 มีงานที่เตรียมไม่ครบ', now && now.topics[5]);
     r = await call('/crm/cert-cause', 'MGR', { id: ids[0], sales: false, reason: 'ตรวจแล้วเป็นของแล็บ' });
     ok(r.status === 200, 'เปลี่ยนเป็นไม่ใช่ฝ่ายขาย', r.body);
-    r = await call('/ops/salescal?year=' + Y, 'MGR');
-    const now2 = (r.body.sales || []).find(x => x.name === sale);
-    ok(now2 && at(now2, 'CERT') === at(base, 'CERT'), 'ไม่ใช่ฝ่ายขาย = ไม่นับ', now2 && at(now2, 'CERT'));
+    ok(await sys('CertErr') === sys0.err, 'ไม่ใช่ฝ่ายขาย = ไม่นับ', sys0);
     const sc = (await p.request().input('From', sql.Date, `${Y}-${String(M).padStart(2, '0')}-01`).input('To', sql.Date, today).input('SaleName', sql.NVarChar(100), sale)
       .execute('dbo.sp_Kpi_Actual')).recordset.filter(x => x.SaleName === sale && /^SC_/.test(x.KpiCode));
     const os = sc.find(x => x.KpiCode === 'SC_ONSITE'), rm = sc.find(x => x.KpiCode === 'SC_ROAD');
-    ok(os && +os.Denominator >= 2 && rm && +rm.Denominator >= 2, 'สกอร์การ์ด (sp_Kpi_Actual) มีรหัส SC_*', sc.map(x => x.KpiCode));
+    ok(os && +os.Denominator >= 2 && +os.ActualValue === +os.Numerator && rm && +rm.Denominator >= 2, 'สกอร์การ์ด (sp_Kpi_Actual) มีรหัส SC_*', sc.map(x => x.KpiCode));
     const def = (await p.request().query("SELECT n = COUNT(*) FROM dbo.Kpi_GroupKpi WHERE GroupCode = 'G1' AND KpiCode LIKE 'SC[_]%' AND Weight = 0")).recordset[0].n;
-    ok(def === 8, 'นิยาม 8 หัวข้อในกลุ่ม 1 น้ำหนัก 0 (ไม่เปลี่ยนเกรดเดิม)', def);
+    ok(def === 9, 'ชุดเดิมของกลุ่ม 1 ยังมี 9 หัวข้อที่น้ำหนัก 0 (ปี 2026 ไม่เปลี่ยนเกรด)', def);
+    await formCard(p);
     r = await call('/ops/modules?from=' + today + '&to=' + today, 'MGR');
     ok(r.status === 200 && (r.body.edits || []).some(x => x.mod === 'crm' && x.tbl === 'CERT' && x.action === 'MARK'), 'การแก้ขึ้นในรายงานแต่ละโมดูล', (r.body.edits || []).filter(x => x.mod === 'crm').slice(0, 3));
     ok(halfId > 0, 'id งานที่ไม่ครบ', halfId);
+
+    console.log('ตัวเลขรายเดือนจากรายงาน QA');
+    const qa = (who, months, reason, year = HRY) => call('/crm/qa', who, { year, sale, months, reason });
+    r = await qa('SALE', [{ m: 1, CertAll: 10 }]);
+    ok(r.status === 403, 'Sale กรอกเองไม่ได้', r.status);
+    r = await qa('MGR', [{ m: 1, CertAll: -1 }]);
+    ok(r.status === 400, 'ติดลบไม่ได้', r.body);
+    r = await qa('MGR', [{ m: 1, CertAll: 1.5 }]);
+    ok(r.status === 400 && /จำนวนเต็ม/.test(r.body.error), 'จำนวนฉบับต้องเป็นจำนวนเต็ม', r.body);
+    r = await qa('MGR', [{ m: 1, SvPeople: 3, SvSum: 10 }]);
+    ok(r.status === 400 && /ครบ 3 ช่อง/.test(r.body.error), 'Questionnaire ต้องครบ 3 ช่อง', r.body);
+    r = await qa('MGR', [{ m: 1, SvPeople: 1, SvSum: 21, SvAnswers: 4 }]);
+    ok(r.status === 400, 'คะแนนเกิน 5 ต่อคำตอบไม่ได้', r.body);
+    r = await qa('MGR', [{ m: 1, SvPeople: 1, SvSum: 20, SvAnswers: 5 }]);
+    ok(r.status === 400, 'คำตอบเกิน 4 หัวข้อต่อรายไม่ได้', r.body);
+    r = await qa('MGR', [{ m: 1, CertAll: 1 }], '', Y + 1);
+    ok(r.status === 400 && /ยังไม่ถึง/.test(r.body.error), 'เดือนในอนาคตกรอกไม่ได้', r.body);
+    r = await qa('MGR', [{ m: 1, CertAll: 300, CertErr: 0 }, { m: 2, CertAll: 100, CertErr: 1, Complaint: 0 }, { m: 3 }]);
+    ok(r.status === 200 && r.body.changed === 2, 'บันทึก 2 เดือน (เดือนว่างไม่สร้างแถว)', r.body);
+    r = await call('/crm/qa?year=' + HRY + '&sale=' + encodeURIComponent('คนอื่น'), 'SALE');
+    ok(r.status === 200 && r.body.sale === sale && !r.body.canEdit && r.body.months[0].CertErr === 0 && r.body.months[0].Complaint === null, 'Sale ดูได้เฉพาะของตัวเอง และ 0 ไม่ปนกับช่องว่าง', r.body.months && r.body.months[0]);
+    const topic = async t => { const x = await call('/ops/salescal?year=' + HRY, 'MGR'); return x.body.sales.find(s => s.name === sale).topics.find(k => k.t === t); };
+    let q1 = await topic('2.1'), q2 = await topic('2.2');
+    ok(q1.rate === 0.0025 && q1.grade === 'A' && q2.grade === null && /ไม่ครบ/.test(q2.note), '2.1 = 1/400 = A · 2.2 ยังไม่ครบคู่ = ยังไม่มีผล', [q1, q2]);
+    r = await qa('MGR', [{ m: 1, CertAll: 300, CertErr: 0, Complaint: 1 }]);
+    ok(r.status === 200 && r.body.changed === 1, 'เติมช่องที่ยังว่างไม่ต้องมีเหตุผล', r.body);
+    q2 = await topic('2.2');
+    ok(q2.rate === 0.0025 && q2.grade === 'C', '2.2 ครบคู่แล้ว = 1/400 = C', q2);
+    r = await qa('MGR', [{ m: 1, CertAll: 300, CertErr: 2, Complaint: 1 }]);
+    ok(r.status === 400 && /เหตุผล/.test(r.body.error), 'แก้ตัวเลขเดิมต้องมีเหตุผล', r.body);
+    r = await qa('ADMIN', [{ m: 1, CertAll: 300, CertErr: 2, Complaint: 1 }], 'ZZT QA แก้รายงาน');
+    const qh = (await p.request().query("SELECT n = COUNT(*) FROM dbo.Kpi_SalesCalHist WHERE Tbl = 'QA' AND Reason = N'ZZT QA แก้รายงาน' AND OldJson LIKE '%\"CertErr\":0%'")).recordset[0].n;
+    ok(r.status === 200 && qh === 1, 'ใส่เหตุผลแล้วแก้ได้ ค่าเดิมอยู่ในประวัติ', [r.body, qh]);
+    const act = (await p.request().input('From', sql.Date, HRY + '-01-01').input('To', sql.Date, HRY + '-12-31').input('SaleName', sql.NVarChar(100), sale).execute('dbo.sp_Kpi_Actual')).recordset;
+    const sce = act.find(x => x.SaleName === sale && x.KpiCode === 'SC_CERT');
+    ok(sce && +sce.ActualValue === 0.75 && +sce.Numerator === 3 && +sce.Denominator === 400, 'สกอร์การ์ด SC_CERT = 3/400 = 0.75%', sce);
+    if (closed) {
+      const [cy, cm] = closed.D.split('-').map(Number);
+      r = await qa('MGR', [{ m: cm, CertAll: 987654 }], 'ZZT', cy);
+      ok(r.status === 400 && /ปิดผล KPI/.test(r.body.error), 'เดือนที่ปิดผล KPI แก้ไม่ได้', r.body);
+    }
+    r = await qa('MGR', [{ m: 1 }, { m: 2 }], 'ZZT ล้าง');
+    const ql = (await p.request().query(`SELECT n = COUNT(*) FROM dbo.Kpi_QaMonth WHERE KpiYear = ${HRY}`)).recordset[0].n;
+    ok(r.status === 200 && ql === 0, 'ล้างทั้งแถว = ลบเดือนนั้น', ql);
 
     console.log('Part D/E หยุดงานและวินัย');
     r = await call('/crm/hr', 'SALE', { year: HRY, sale, months: [{ m: 1, Late: 1 }] });

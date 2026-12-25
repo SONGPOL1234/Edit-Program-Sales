@@ -25,6 +25,7 @@
   <section class="panel">
     <h2>น้ำหนักต่อกลุ่ม</h2>
     <p class="note">Balanced Scorecard · การเงิน 40 · ลูกค้า 25 · กระบวนการ 20 · เรียนรู้ 15 · บันทึกได้เมื่อรวมกันได้ 100</p>
+    <p class="note" id="wForm"></p>
     <div class="dash-filters">
       <div><label>กลุ่ม</label>
         <select id="group">
@@ -34,6 +35,7 @@
           <option value="A2">Admin กลุ่ม 2</option>
         </select>
       </div>
+      <div><label>น้ำหนักของปี</label><input id="wYear" type="number" min="2000" max="2100"></div>
       <div><label>รวม</label><span id="wSum" class="asof"></span></div>
       <div><label>&nbsp;</label><button type="button" class="btn primary" id="wSave">บันทึกน้ำหนัก</button></div>
     </div>

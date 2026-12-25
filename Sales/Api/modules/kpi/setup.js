@@ -17,7 +17,7 @@ router.get('/setup', wrap(async (req, res) => {
   const db = await pool();
   const q = await db.request().input('Y', sql.SmallInt, year).query(`
     SET NOCOUNT ON;
-    SELECT GroupCode = RTRIM(GroupCode), KpiCode, Weight, TargetValue FROM dbo.Kpi_GroupKpi ORDER BY GroupCode, KpiCode;
+    SELECT GroupCode = RTRIM(GroupCode), KpiCode, Weight, TargetValue, FromYear, ByLevel FROM dbo.fn_Kpi_GroupKpiAt(@Y) ORDER BY GroupCode, KpiCode;
     SELECT KpiCode, KpiName, Unit, Category, SortNo FROM dbo.Kpi_Definition WHERE IsActive = 1 ORDER BY SortNo;
     SELECT SaleName, IsActive FROM dbo.Kpi_SalesPerson ORDER BY SaleName;
     SELECT AliasName, SaleName FROM dbo.Kpi_SaleAlias ORDER BY AliasName;
@@ -35,7 +35,7 @@ router.get('/setup', wrap(async (req, res) => {
   res.json({
     ok: true, year,
     canEdit: roles.includes('GM') || roles.includes('MD') || roles.includes('ADMIN'),
-    weights: set[0].map(r => ({ group: t(r.GroupCode), code: t(r.KpiCode), weight: Number(r.Weight), target: r.TargetValue == null ? null : Number(r.TargetValue) })),
+    weights: set[0].map(r => ({ group: t(r.GroupCode), code: t(r.KpiCode), weight: Number(r.Weight), target: r.TargetValue == null ? null : Number(r.TargetValue), fromYear: r.FromYear, form: !!r.ByLevel })),
     defs: set[1].map(r => ({ code: t(r.KpiCode), name: t(r.KpiName), unit: t(r.Unit), cat: t(r.Category), sort: Number(r.SortNo) || 0 })),
     people: set[2].map(r => ({ name: t(r.SaleName), active: !!r.IsActive })),
     aliases: set[3].map(r => ({ alias: t(r.AliasName), sale: t(r.SaleName) })),
@@ -58,11 +58,14 @@ router.post('/setup/weights', wrap(async (req, res) => {
   })).filter(r => r.code);
   if (!clean.length) bad('ไม่มีหัวข้อ');
   if (clean.some(r => !Number.isFinite(r.weight))) bad('น้ำหนักไม่ถูกต้อง');
+  const year = Number(req.body && req.body.year) || new Date().getFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) bad('ปีไม่ถูกต้อง');
   await (await pool()).request()
+    .input('Year', sql.SmallInt, year)
     .input('GroupCode', sql.Char(2), group)
     .input('Json', sql.NVarChar(sql.MAX), JSON.stringify(clean))
     .input('UserName', sql.NVarChar(100), who)
-    .execute('dbo.sp_Kpi_SaveGroupWeights');
+    .execute('dbo.sp_Kpi_SaveGroupWeightsYear');
   res.json({ ok: true });
 }));
 

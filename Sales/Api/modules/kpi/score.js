@@ -30,16 +30,32 @@ function mapLine(x) {
     num: n(x.Numerator), den: n(x.Denominator),
   };
 }
+/* ชุดหัวข้อที่เริ่มใช้ตามปี (Kpi_GroupKpiYear) คิดตามระดับ A-E ของแบบประเมิน : คะแนน = ระดับ ÷ 5 × น้ำหนัก */
+async function formGroups(db, to) {
+  const q = await db.request().input('Y', sql.SmallInt, Number(String(to).slice(0, 4))).query(`
+    IF OBJECT_ID('dbo.Kpi_GroupKpiYear') IS NOT NULL
+      SELECT DISTINCT GroupCode = RTRIM(GroupCode) FROM dbo.Kpi_GroupKpiYear WHERE FromYear <= @Y`);
+  return new Set((q.recordset || []).map(r => String(r.GroupCode)));
+}
+function markForm(lines, groups) {
+  for (const x of lines) {
+    if (!groups.has(x.group)) continue;
+    x.form = true;
+    x.level = x.score != null && x.weight > 0 ? Math.round(x.score / x.weight * 5) : null;
+  }
+  return lines;
+}
+/* ชุดตามแบบประเมิน : หัวข้อที่ยังไม่มีข้อมูลไม่นับเป็น 0 คะแนนจึงเทียบกับน้ำหนักที่มีผล  กลุ่มอื่นรวมคะแนนแบบเดิม */
 function peopleOf(lines) {
   const map = new Map();
   for (const x of lines) {
     const k = x.sale + '\t' + x.group;
-    const row = map.get(k) || { sale: x.sale, group: x.group, score: 0, weight: 0, any: false };
+    const row = map.get(k) || { sale: x.sale, group: x.group, score: 0, weight: 0, any: false, form: !!x.form };
     if (x.score != null) { row.score += x.score; row.weight += x.weight || 0; row.any = true; }
     map.set(k, row);
   }
-  return [...map.values()].map(p => ({
-    sale: p.sale, group: p.group,
+  return [...map.values()].map(p => (p.form && p.weight > 0 ? { ...p, score: 100 * p.score / p.weight } : p)).map(p => ({
+    sale: p.sale, group: p.group, form: p.form,
     score: p.any ? Math.round(p.score * 100) / 100 : null,
     weight: p.any ? Math.round(p.weight * 100) / 100 : null,
     grade: p.any ? gradeOf(p.score, p.weight) : null,
@@ -48,7 +64,13 @@ function peopleOf(lines) {
 function gapsOf(lines) {
   const out = [];
   for (const l of lines) {
-    if (l.target == null || l.actual == null || !(l.weight > 0) || l.actual >= l.target) continue;
+    if (l.target == null || l.actual == null || !(l.weight > 0)) continue;
+    if (l.dir === 'L') {
+      const over = l.actual - l.target;
+      if (over > 0) out.push({ code: l.code, name: l.name, text: `${l.name} เกินเป้า ${+over.toFixed(2)}${l.unit === '%' ? '%' : ' ' + (l.unit || '')}`.trim() });
+      continue;
+    }
+    if (l.actual >= l.target) continue;
     const left = l.target - l.actual;
     const text = l.unit === '%'
       ? `${l.name} ขาด ${left.toFixed(1)}%`
@@ -105,6 +127,7 @@ async function loadScore(db, { from, to, sale }) {
   const closed = !!(one && locked.some(x => x.year === one.y && x.month === one.m));
   let lines = closed ? await snapshotLines(db, one.y, one.m, sale) : await liveLines(db, from, to, sale);
   if (sale) lines = lines.filter(x => x.sale === sale);
+  markForm(lines, await formGroups(db, to));
   let prior = [];
   if (one) {
     const prev = await snapshotLines(db, one.y - 1, one.m, sale);
@@ -296,4 +319,4 @@ router.get('/health', wrap(async (req, res) => {
   });
 }));
 
-module.exports = { router, mine, loadScore, gapsOf };
+module.exports = { router, mine, loadScore, gapsOf, peopleOf, markForm };

@@ -6,6 +6,7 @@ const DEPT = ["Electrical", "Dimension", "Pressure", "Temperature", "Mass", "For
 let pack = null;
 await window.authReady;
 $("year").value = new Date().getFullYear();
+$("wYear").value = $("year").value;
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -21,6 +22,9 @@ function paintWeights() {
   const meta = new Map((pack.defs || []).map(d => [d.code, d]));
   const rows = (pack.weights || []).filter(w => w.group === g).map(w => Object.assign({}, w, meta.get(w.code) || {}));
   rows.sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name || a.code).localeCompare(String(b.name || b.code), "th"));
+  /* ชุดที่เริ่มใช้ตามปี : เกณฑ์และเป้ามาจากแบบประเมิน แก้ได้เฉพาะน้ำหนัก */
+  const since = rows.length && rows[0].fromYear;
+  $("wForm").textContent = since ? `กลุ่มนี้ใช้หัวข้อตามแบบประเมินตั้งแต่ปี ${since} คะแนนคิดตามระดับ A ถึง E เป้ามาจากแบบประเมินและแก้ที่นี่ไม่ได้ เป้ารายคนจึงไม่มีผลกับหัวข้อเหล่านี้ กรอบการเงิน 40 ลูกค้า 25 กระบวนการ 20 เรียนรู้ 15 ไม่ใช้กับชุดนี้ ถ้าจะดูหรือแก้ชุดเดิมให้เลือกปีก่อน ${since}` : "";
   const html = PERSPECTIVE.map(cat => {
     const xs = rows.filter(w => w.cat === cat);
     if (!xs.length) return "";
@@ -28,7 +32,7 @@ function paintWeights() {
     const body = xs.map(w => `<tr data-code="${esc(w.code)}" data-cat="${esc(cat)}">
       <td>${esc(w.name || w.code)}</td>
       <td class="r"><input data-w value="${w.weight}" inputmode="decimal" style="width:5rem;text-align:right"></td>
-      <td class="r"><input data-t value="${w.target == null ? "" : w.target}" inputmode="decimal" style="width:6rem;text-align:right"></td>
+      <td class="r"><input data-t value="${w.target == null ? "" : w.target}" inputmode="decimal"${w.form ? " disabled" : ""} style="width:6rem;text-align:right"></td>
     </tr>`).join("");
     return head + body;
   }).join("");
@@ -46,7 +50,7 @@ function sumWeights() {
   $("wSum").textContent = s.toFixed(2);
   PERSPECTIVE.forEach(cat => {
     const el = document.querySelector(`[data-band="${cat}"]`);
-    if (el) el.textContent = (band[cat] || 0).toFixed(2) + " / " + BAND[cat];
+    if (el) el.textContent = (band[cat] || 0).toFixed(2) + ($("wForm").textContent ? "" : " / " + BAND[cat]);
   });
 }
 function paint() {
@@ -76,7 +80,7 @@ $("wSave").onclick = async () => {
   const lines = [...$("weights").tBodies[0].rows].filter(tr => tr.dataset.code).map(tr => ({
     code: tr.dataset.code, weight: tr.querySelector("[data-w]").value, target: tr.querySelector("[data-t]").value,
   }));
-  try { await api("/api/kpi/setup/weights", { group: $("group").value, lines }); await load(); }
+  try { await api("/api/kpi/setup/weights", { year: pack.year, group: $("group").value, lines }); await load(); }
   catch (e) { $("err").textContent = e.message; }
 };
 $("tSave").onclick = async () => {
@@ -110,6 +114,7 @@ $("sSave").onclick = async () => {
   try { await api("/api/kpi/setup/split", { no: $("qn").value, biz: Number($("biz").value), amount: Number($("amt").value) }); $("qn").value = ""; await load(); }
   catch (e) { $("err").textContent = e.message; }
 };
-$("year").onchange = () => load().catch(e => { $("err").textContent = e.message; });
+$("year").onchange = () => { $("wYear").value = $("year").value; load().catch(e => { $("err").textContent = e.message; }); };
+$("wYear").onchange = () => { $("year").value = $("wYear").value; $("year").onchange(); };
 load().catch(e => { $("err").textContent = e.message; });
 })();

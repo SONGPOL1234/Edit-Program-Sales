@@ -5,6 +5,7 @@ const { saleKey, scopeOf } = require('../routes/scope');
 const { checkNewPassword, hashPassword, verifyPassword } = require('../routes/auth');
 const { BadRequest } = require('../routes/util');
 const { taxIdOk } = require('../lib/taxId');
+const { peopleOf, markForm, gapsOf } = require('../modules/kpi/score');
 
 let fail = 0;
 function ok(cond, name) {
@@ -22,6 +23,21 @@ ok(homeDesk(['SALES_MGR']).go === '/ops/', 'ผู้จัดการไปเ
 ok(homeDesk(['ADMIN', 'SALE']).go === '/ops/', 'มีทั้งผู้ดูแลและ Sale ไปเฝ้าระบบ');
 ok(homeDesk(['STAFF']).go === null && homeDesk(['STAFF']).cards.length === 2, 'เจ้าหน้าที่ไม่ถูกส่งไปที่เดียว');
 ok(homeDesk([]).cards.length === 0, 'ไม่มีบทบาท ไม่มีแถบงาน');
+
+console.log('คะแนน KPI ตามแบบประเมิน');
+{
+  const lines = markForm([
+    { sale: 'ก', group: 'G1', code: 'SC_REV', score: 37.16, weight: 37.16 }, { sale: 'ก', group: 'G1', code: 'SC_NEW', score: 11.43, weight: 14.29 },
+    { sale: 'ก', group: 'G1', code: 'SC_CERT', score: null, weight: 5.71 },
+    { sale: 'ข', group: 'G2', code: 'RV_PROD', score: 30, weight: 40 },
+  ], new Set(['G1']));
+  const [a, b] = peopleOf(lines);
+  ok(lines[0].level === 5 && lines[1].level === 4 && lines[2].level === null, 'ได้ระดับ A B และไม่มีผลเมื่อไม่มีข้อมูล');
+  ok(a.score === 94.44 && a.weight === 51.45 && a.grade === 'B', 'หัวข้อที่ไม่มีข้อมูลไม่นับเป็น 0');
+  ok(b.score === 30 && b.form === false, 'กลุ่มอื่นรวมคะแนนแบบเดิม');
+  const g = gapsOf([{ name: 'เสียลูกค้า', unit: '%', dir: 'L', target: 5, actual: 8, weight: 14 }, { name: 'Cert ผิด', unit: '%', dir: 'L', target: 0.25, actual: 0.1, weight: 5 }, { name: 'โต', unit: '%', dir: 'H', target: 20, actual: 15, weight: 37 }]);
+  ok(g.length === 2 && g[0].text === 'เสียลูกค้า เกินเป้า 3%' && g[1].text === 'โต ขาด 5.0%', 'หัวข้อที่ยิ่งน้อยยิ่งดี เตือนเมื่อเกินเป้าเท่านั้น');
+}
 
 console.log('ขอบเขต Sale');
 ok(saleKey('Ms. Sirilak') === 'mssirilak', 'เทียบชื่อ Sale ตัดช่องว่างและจุด');

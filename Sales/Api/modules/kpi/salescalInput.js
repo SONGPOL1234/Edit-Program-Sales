@@ -2,6 +2,7 @@
    On-site   : เซลล์บันทึกงานของตัวเอง ติ๊กเตรียมครบ 5 ข้อ  ผู้จัดการเห็น / แก้ได้ทุกคน
    Road Map  : ผู้จัดการ / ผู้ดูแลระบบ ตั้งหัวข้อของแต่ละคนและบันทึกวันที่อบรมแล้ว  เซลล์เห็นของตัวเอง
    Cert ผิด  : ผู้จัดการระบุว่าใบรับรองที่ยกเลิกเกิดจากฝ่ายขายหรือไม่ และยอดเงิน
+   รายงาน QA : ผู้จัดการ / ผู้ดูแลระบบ กรอกจำนวน Cert / Cert ผิด / Complaint และผล Questionnaire รายเดือน (ข้อ 2.1 2.2 2.4)  ว่าง = ยังไม่มีข้อมูล ไม่ใช่ 0
    Part D/E  : ผู้จัดการ / ผู้ดูแลระบบ กรอกสถิติหยุดงานและวินัยรายเดือน (ข้อมูลฝ่ายบุคคล)  เซลล์ดูได้เฉพาะของตัวเอง
    ค่าเดิมก่อนแก้ / ยกเลิกอยู่ใน Kpi_SalesCalHist (แสดงในรายงานแต่ละโมดูลที่ /ops/)
    เส้นทางยังเป็น /api/crm/... เพราะ Sale ต้องบันทึกงานของตัวเองได้ ส่วน /api/kpi เปิดเฉพาะผู้จัดการ (server.js ต่อ router นี้ที่ /api/crm) */
@@ -10,6 +11,7 @@ const { sql, pool } = require('../../db');
 const { userOf, str, num, date, bad, wrap } = require('../../routes/util');
 const { scopeOf, mine, assertMine } = require('../../routes/scope');
 const { has, MANAGERS } = require('../../routes/auth');
+const { minSurvey } = require('./salescal');
 
 const t = v => v == null ? null : String(v).trim() || null;
 const n = v => v == null ? 0 : Number(v);
@@ -144,6 +146,65 @@ function mount(router) {
       .input('Reason', sql.NVarChar(300), str(b.reason, 300))
       .execute('dbo.sp_Kpi_MarkCertError');
     res.json({ ok: true });
+  }));
+
+  /* ---------- ตัวเลขรายเดือนจากรายงาน QA (ข้อ 2.1 2.2 2.4) ---------- */
+  const QA = { CertAll: 'จำนวน Cert ทั้งหมด', CertErr: 'จำนวน Cert ผิด', Complaint: 'จำนวน Complaint', SvPeople: 'จำนวนผู้ตอบ', SvSum: 'ผลรวมคะแนน', SvAnswers: 'จำนวนคำตอบ' };
+  const SYS = { SYS_CERT: 'CertAll', SYS_ERR: 'CertErr', SYS_CMP: 'Complaint' };
+
+  /* GET /api/crm/qa?year=&sale=   ที่กรอกไว้ + จำนวนที่ระบบนับเอง (ไว้เทียบ ไม่ใช้คิดเกรด) + ฐานลูกค้าปีก่อน */
+  router.get('/qa', wrap(async (req, res) => {
+    const now = new Date().getFullYear();
+    const year = req.query.year ? num(req.query.year, 'ปี', 2000, now + 1) : now;
+    const sc = scopeOf(req);
+    const sale = sc.seeAll ? str(req.query.sale, 100) : (sc.sale || bad('บัญชีนี้ยังไม่ผูกชื่อเซลล์'));
+    const p = await pool();
+    const q = await p.request().input('Y', sql.SmallInt, year).input('S', sql.NVarChar(100), sale).query(`
+      SELECT KpiMonth, ${Object.keys(QA).join(', ')}, UpdatedBy, At = CONVERT(CHAR(16), UpdatedAt, 120) FROM dbo.Kpi_QaMonth WHERE KpiYear = @Y AND SaleName = @S;
+      SELECT M = KpiMonth FROM dbo.Kpi_MonthGate WHERE Status = 'C' AND KpiYear = @Y;
+      SELECT Y = YEAR(GETDATE()), M = MONTH(GETDATE());`);
+    const cur = q.recordsets[2][0], closed = new Set(q.recordsets[1].map(r => r.M));
+    const months = Array.from({ length: 12 }, (_, i) => ({ m: i + 1, closed: closed.has(i + 1), future: year > cur.Y || (year === cur.Y && i + 1 > cur.M), sys: {} }));
+    for (const r of q.recordsets[0]) {
+      const x = months[r.KpiMonth - 1];
+      for (const c of Object.keys(QA)) x[c] = r[c] == null ? null : Number(r[c]);
+      x.by = t(r.UpdatedBy) || ''; x.at = t(r.At) || '';
+    }
+    let base = null;
+    if (year <= cur.Y) {
+      const s = await p.request().input('Year', sql.SmallInt, year).execute('dbo.sp_Kpi_SalesCal');
+      for (const r of s.recordsets[0]) {
+        if (r.SaleName !== sale) continue;
+        if (r.Code === 'BCUST') base = Number(r.Val);
+        else if (SYS[r.Code] && r.M > 0) months[r.M - 1].sys[SYS[r.Code]] = Number(r.Val);
+      }
+    }
+    res.json({ year, sale, canEdit: canPlan(req), months, base, minPeople: minSurvey(base) });
+  }));
+
+  /* POST /api/crm/qa  {year, sale, months:[{m, CertAll, CertErr, Complaint, SvPeople, SvSum, SvAnswers}], reason}  ผู้จัดการ / ผู้ดูแลระบบ
+     ช่องว่าง / null = ยังไม่มีข้อมูล   0 = ตรวจแล้วไม่พบ */
+  router.post('/qa', wrap(async (req, res) => {
+    if (!canPlan(req)) return res.status(403).json({ ok: false, error: 'บันทึกตัวเลขจากรายงาน QA ได้เฉพาะผู้จัดการและผู้ดูแลระบบ' });
+    const b = req.body || {};
+    if (!Array.isArray(b.months) || b.months.length > 12) bad('ข้อมูลรายเดือนไม่ถูกต้อง');
+    const rows = b.months.map(x => {
+      const o = { m: num(x && x.m, 'เดือน', 1, 12) || bad('เดือนไม่ถูกต้อง') };
+      for (const [c, label] of Object.entries(QA)) {
+        o[c] = num(x[c], label, 0, 999999);
+        if (o[c] != null && c !== 'SvSum' && !Number.isInteger(o[c])) bad(label + 'ต้องเป็นจำนวนเต็ม');
+      }
+      return o;
+    });
+    if (new Set(rows.map(x => x.m)).size !== rows.length) bad('มีเดือนซ้ำ');
+    const r = await (await pool()).request()
+      .input('KpiYear', sql.SmallInt, num(b.year, 'ปี', 2000, 2100) || bad('กรุณาระบุปี'))
+      .input('SaleName', sql.NVarChar(100), str(b.sale, 100) || bad('กรุณาเลือกเซลล์'))
+      .input('Json', sql.NVarChar(sql.MAX), JSON.stringify(rows))
+      .input('User', sql.NVarChar(100), userOf(req))
+      .input('Reason', sql.NVarChar(300), str(b.reason, 300))
+      .execute('dbo.sp_Kpi_SaveQaMonth');
+    res.json({ ok: true, changed: r.recordset[0].Changed });
   }));
 
   /* ---------- Part D/E : หยุดงานและวินัย ---------- */

@@ -140,6 +140,72 @@ $("bCe").onclick = async () => {
   catch (e) { dC.err(e.message); }
 };
 
+/* ---------- ตัวเลขรายเดือนจากรายงาน QA (2.1 2.2 2.4) : ช่องว่าง = ยังไม่มีข้อมูล ไม่ใช่ 0 ---------- */
+const QROWS = [
+  { t: "2.1", c: "CertErr", label: "Cert ที่ผิดจากฝ่ายขาย ตามรายงาน QA", unit: "ฉบับ", sys: true },
+  { t: "2.1", c: "CertAll", label: "Cert ทั้งหมดของคนนี้ ตามรายงาน QA", unit: "ฉบับ", sys: true },
+  { t: "2.2", c: "Complaint", label: "Complaint สาเหตุฝ่ายขาย ตามรายงาน QA", unit: "ฉบับ", sys: true },
+  { t: "2.4", c: "SvPeople", label: "ลูกค้าที่ตอบแบบสอบถาม", unit: "ราย" },
+  { t: "2.4", c: "SvSum", label: "ผลรวมคะแนนทั้ง 4 หัวข้อ", unit: "คะแนน", step: "0.01" },
+  { t: "2.4", c: "SvAnswers", label: "จำนวนคำตอบ (ไม่นับช่องว่าง)", unit: "คำตอบ" },
+];
+let QAD = null, qaSeq = 0;
+const nf = v => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+function qaRead() {
+  const v = {};
+  for (const r of QROWS) v[r.c] = Array(12).fill(null);
+  $("qaGrid").querySelectorAll("input[data-c]").forEach(i => { v[i.dataset.c][+i.dataset.m - 1] = i.value.trim() === "" ? null : +i.value; });
+  return v;
+}
+function qaCalc() {
+  if (!QAD) return;
+  const v = qaRead(), sum = c => v[c].reduce((a, x) => a + (x || 0), 0), any = c => v[c].some(x => x != null);
+  for (const r of QROWS) $("qaGrid").querySelector(`tr[data-r="${r.c}"] [data-tot]`).textContent = any(r.c) ? nf(sum(r.c)) : "";
+  const per = (c, name) => {
+    if (!any(c) && !any("CertAll")) return name + " ยังไม่มีข้อมูล";
+    const gap = MON.filter((_, i) => (v[c][i] == null) !== (v.CertAll[i] == null));
+    if (gap.length) return `${name} ข้อมูลไม่ครบ (${gap.join(" ")})`;
+    return name + " " + (sum("CertAll") > 0 ? (sum(c) / sum("CertAll") * 100).toFixed(2) + "%" : "ยังไม่มี Cert");
+  };
+  const n = sum("SvPeople"), min = QAD.minPeople;
+  const sv = !any("SvPeople") || !(sum("SvAnswers") > 0) ? "2.4 ยังไม่มีข้อมูล"
+    : `2.4 ${(sum("SvSum") / (sum("SvAnswers") * 5) * 100).toFixed(1)}% ผู้ตอบ ${n} ราย ` + (min == null ? "(ยังไม่มีฐานลูกค้าปีก่อน)" : n < min ? `ไม่ถึงขั้นต่ำ ${min} ราย ไม่ตัดเกรด` : `ถึงขั้นต่ำ ${min} ราย`);
+  $("qaSum").textContent = [per("CertErr", "2.1"), per("Complaint", "2.2"), sv].join(" · ");
+}
+function qaPaint() {
+  const ro = !QAD.canEdit;
+  $("qaGrid").innerHTML = `<thead><tr><th>ข้อ</th><th>รายการ</th><th>หน่วย</th>${MON.map((m, i) => `<th class="r">${m}${QAD.months[i].closed ? " 🔒" : ""}</th>`).join("")}<th class="r">รวมปี</th></tr></thead>
+    <tbody>${QROWS.map(r => {
+      const sys = QAD.months.map(x => x.sys[r.c] || 0), tot = sys.reduce((a, x) => a + x, 0);
+      return `<tr data-r="${r.c}"><td>${r.t}</td><td>${esc(r.label)}</td><td>${r.unit}</td>
+      ${QAD.months.map((x, i) => `<td class="r"><input type="number" min="0" step="${r.step || 1}" aria-label="${esc(r.label)} ${MON[i]}" data-c="${r.c}" data-m="${x.m}" value="${x[r.c] == null ? "" : x[r.c]}"${ro || x.closed || x.future ? " disabled" : ""}></td>`).join("")}
+      <td class="r" data-tot></td></tr>` + (r.sys ? `<tr class="calc"><td></td><td>ระบบนับได้</td><td>${r.unit}</td>${sys.map((x, i) => `<td class="r">${QAD.months[i].future ? "" : x}</td>`).join("")}<td class="r">${tot}</td></tr>` : "");
+    }).join("")}</tbody>`;
+  $("bQa").hidden = $("qaWhy").hidden = ro;
+  qaCalc();
+}
+async function loadQa() {
+  const seq = ++qaSeq, sale = $("qaSale").value;
+  /* ล็อกตารางจนกว่าข้อมูลของคน / ปีที่เลือกจะมา กันพิมพ์ลงตารางเก่าแล้วหาย */
+  QAD = null; $("qaGrid").inert = true; $("qaSum").textContent = "กำลังโหลด…";
+  if (!sale) return;
+  const d = await api("qa?" + new URLSearchParams({ year: $("year").value, sale }));
+  if (seq !== qaSeq) return;
+  QAD = d; $("qaErr").textContent = ""; $("qaWhy").value = "";
+  qaPaint(); $("qaGrid").inert = false;
+}
+$("qaGrid").addEventListener("input", qaCalc);
+$("qaSale").onchange = () => loadQa().catch(e => { $("qaErr").textContent = e.message; });
+$("bQa").onclick = async () => {
+  if (!QAD) return;
+  const v = qaRead();
+  const months = QAD.months.filter(x => !x.closed && !x.future).map(x => { const o = { m: x.m }; for (const r of QROWS) o[r.c] = v[r.c][x.m - 1]; return o; });
+  try {
+    const r = await api("qa", { year: QAD.year, sale: QAD.sale, months, reason: $("qaWhy").value.trim() });
+    await loadQa(); $("qaErr").textContent = r.changed ? "บันทึกแล้ว " + r.changed + " เดือน" : "ไม่มีตัวเลขเปลี่ยน";
+  } catch (e) { $("qaErr").textContent = e.message; }
+};
+
 /* ---------- Part D/E : หยุดงานและวินัย ---------- */
 const STEPS = [2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25];
 let HRD = null, hrLoaded = false;
@@ -213,9 +279,12 @@ async function load() {
   $("asof").textContent = `ปี ${D.year} · On-site ${D.onsite.length} · Road Map ${D.roadmap.length} · Cert ยกเลิก ${D.certs.length}`;
   os.set(D.onsite);
   rm.set(D.roadmap.map(x => ({ ...x, monthText: String(x.month).padStart(2, "0") + " " + MON[x.month - 1], dueStart: `${x.year}-${String(x.month).padStart(2, "0")}-01` })));
-  const cur = $("hrSale").value;
-  $("hrSale").innerHTML = (D.isMgr || D.canPlan || !D.mySale ? D.sales : [D.mySale]).map(s => `<option>${esc(s)}</option>`).join("");
-  if (cur && [...$("hrSale").options].some(o => o.value === cur)) $("hrSale").value = cur;
+  for (const id of ["hrSale", "qaSale"]) {
+    const cur = $(id).value;
+    $(id).innerHTML = (D.isMgr || D.canPlan || !D.mySale ? D.sales : [D.mySale]).map(s => `<option>${esc(s)}</option>`).join("");
+    if (cur && [...$(id).options].some(o => o.value === cur)) $(id).value = cur;
+  }
+  await loadQa();
   if (hrLoaded) await loadHr();
   ce.set(D.certs.map(x => ({ ...x, cause: x.sales == null ? "U" : x.sales ? "Y" : "N", amount: x.sales ? (x.value != null ? x.value : x.item || 0) : null })));
 }

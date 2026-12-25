@@ -236,7 +236,7 @@ router.post('/complaint', wrap(async (req, res) => {
     .input('RootCause', sql.NVarChar(1000), cause)
     .input('UserName', sql.NVarChar(100), userOf(req))
     .execute('dbo.sp_Kpi_SaveComplaint');
-  /* มูลค่างานสำหรับ KPI 2.2 (ว่าง = คิดจากเลขรับงาน / QN) : Database/Kpi_SalesCal.sql */
+  /* มูลค่างานของข้อร้องเรียน (ข้อมูลประกอบ KPI 2.2 นับเป็นเรื่อง) : Database/Kpi_SalesCal.sql */
   if (id && jobValue !== undefined) {
     await (await pool()).request().input('ComplaintID', sql.Int, id)
       .input('JobValue', sql.Decimal(18, 2), jobValue)

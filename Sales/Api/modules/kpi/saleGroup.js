@@ -22,13 +22,15 @@ router.get('/sale-group', wrap(async (req, res) => {
   };
   const sale = str(req.query.sale, 100), group = str(req.query.group, 2);
   if (sale && GROUPS.includes(group)) {
-    const w = await db.request().input('Sale', sql.NVarChar(100), sale).input('Group', sql.Char(2), group).query(`
+    const from = date(req.query.from, 'วันที่มีผล');
+    const year = from ? Number(String(from).slice(0, 4)) : new Date().getFullYear();
+    const w = await db.request().input('Sale', sql.NVarChar(100), sale).input('Group', sql.Char(2), group).input('Y', sql.SmallInt, year).query(`
       DECLARE @today DATE = CAST(GETDATE() AS DATE);
       DECLARE @Now CHAR(2) = (SELECT TOP 1 GroupCode FROM dbo.fn_Kpi_SaleGroupAt(@Sale, @today));
       SELECT NowGroup = RTRIM(@Now);
-      SELECT KpiCode, Weight, Side = 'OLD' FROM dbo.Kpi_GroupKpi WHERE GroupCode = @Now
+      SELECT KpiCode, Weight, Side = 'OLD' FROM dbo.fn_Kpi_GroupKpiAt(@Y) WHERE GroupCode = @Now
       UNION ALL
-      SELECT KpiCode, Weight, 'NEW' FROM dbo.Kpi_GroupKpi WHERE GroupCode = @Group`);
+      SELECT KpiCode, Weight, 'NEW' FROM dbo.fn_Kpi_GroupKpiAt(@Y) WHERE GroupCode = @Group`);
     const now = w.recordsets[0][0] ? String(w.recordsets[0][0].NowGroup || '').trim() : '';
     const olds = new Map(), news = new Map();
     for (const r of w.recordsets[1]) {

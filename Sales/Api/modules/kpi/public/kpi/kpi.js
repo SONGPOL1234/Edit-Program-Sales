@@ -8,6 +8,7 @@ const BAND = { FINANCE: 40, CUSTOMER: 25, PROCESS: 20, LEARN: 15 };
 const PERSPECTIVE = ["FINANCE", "CUSTOMER", "PROCESS", "LEARN"];
 const MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const GRADE = { A: "success", B: "info", C: "warning", D: "danger" };
+const LEVEL = { 5: ["A", "success"], 4: ["B", "info"], 3: ["C", "warning"], 2: ["D", "danger"], 1: ["E", "danger"] };
 const GROUP = {
   G1: "Sales กลุ่ม 1 · Calibration Fee",
   G2: "Sales กลุ่ม 2 · Product Sale, Repair Fee, Training Fee",
@@ -43,13 +44,22 @@ function gradeHtml(g) {
   if (!g) return `<span class="badge t-neutral">–</span>`;
   return `<span class="badge t-${GRADE[g] || "neutral"}">${g}</span>`;
 }
+/* กลุ่มที่ใช้แบบประเมิน (กลุ่ม 1 ตั้งแต่ปี 2027) : คะแนนมาจากระดับ A-E ไม่มีคะแนนแผนก */
+function isForm() {
+  return (pack.lines || []).some(x => x.group === group && x.form);
+}
+function bandOf(cat, lines) {
+  return isForm() ? +lines.filter(x => x.cat === cat).reduce((s, x) => s + (x.weight || 0), 0).toFixed(2) : BAND[cat];
+}
 function ratioOf(line) {
+  if (line && line.form) return line.score == null || !(line.weight > 0) ? null : line.score / line.weight;
   if (!line || line.actual == null || line.target == null || line.target === 0) return null;
   if (line.dir === "L") return line.actual <= 0 ? 1.2 : line.target / line.actual;
   return line.actual / line.target;
 }
 function mark(line) {
   if (!line || line.actual == null) return `<span class="note">–</span>`;
+  if (line.form && line.level) return `<span class="badge t-${LEVEL[line.level][1]}">${LEVEL[line.level][0]}</span> ${esc(fmtVal(line))}`;
   const r = ratioOf(line);
   if (r == null) return esc(fmtVal(line));
   const tone = r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
@@ -58,7 +68,7 @@ function mark(line) {
 }
 function fmtVal(line) {
   if (line.actual == null) return "–";
-  const v = line.unit === "ราย" || line.unit === "วัน" || line.unit === "ครั้ง" ? num(line.actual) : line.actual.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  const v = line.unit === "ราย" || line.unit === "วัน" || line.unit === "ครั้ง" ? num(line.actual) : line.actual.toLocaleString("en-US", { maximumFractionDigits: line.form ? 2 : 1 });
   return v + (line.unit ? " " + line.unit : "");
 }
 function people() {
@@ -109,6 +119,7 @@ function rollup(code, list) {
   return line;
 }
 function earned(line) {
+  if (line && line.form) return line.score != null && line.weight > 0 ? line.score : null;
   if (!line || line.actual == null || line.target == null || !(line.weight > 0)) return null;
   let ratio = line.dir === "L" ? (line.actual <= 0 ? 1.2 : line.target / line.actual) : line.actual / line.target;
   if (ratio > 1.2) ratio = 1.2;
@@ -127,7 +138,7 @@ function linesOf(sale) {
 function kpis() {
   const seen = new Map();
   (pack.lines || []).filter(x => x.group === group && x.weight > 0).forEach(x => { if (!seen.has(x.code)) seen.set(x.code, x); });
-  return [...seen.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "th"));
+  return [...seen.values()].sort((a, b) => (isForm() ? 0 : a.sort - b.sort) || a.name.localeCompare(b.name, "th"));
 }
 function tile(l, v, s, tone) {
   return `<div class="kpi" style="--k:var(--${tone})"><div class="l"><i class="dot" style="--c:var(--${tone})"></i>${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -136,11 +147,13 @@ function tile(l, v, s, tone) {
 function lineHtml(x) {
   const r = ratioOf(x);
   const w = r == null ? 0 : Math.min(100, r * 100);
-  const tone = r == null ? "neutral" : r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
+  const tone = x.form && x.level ? LEVEL[x.level][1] : r == null ? "neutral" : r >= 1 ? "success" : r >= 0.8 ? "warning" : "danger";
+  const goal = x.form ? (x.dir === "L" ? "≤ " : "≥ ") : "";
+  const real = x.form ? ` · ${x.actual == null ? "ยังไม่มีผล" : "ได้ " + fmtVal(x) + (x.level ? " ระดับ " + LEVEL[x.level][0] : "")}` : "";
   const got = x.score != null ? x.score : earned(x);
   const prior = (pack.prior || []).find(p => p.code === x.code && p.sale === scopeName());
   const priorTxt = prior && prior.actual != null ? ` · ปีก่อน ${prior.actual}` : "";
-  return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : x.target} ${esc(x.unit)}${priorTxt}</small></span>
+  return `<div class="hb" data-code="${esc(x.code)}"><span>${esc(x.name)}<small style="display:block;color:var(--muted)">${esc(CAT[x.cat] || x.cat)} · เป้า ${x.target == null ? "–" : goal + x.target} ${esc(x.unit)}${esc(real)}${priorTxt}</small></span>
     <div class="stack" style="width:100%"><i style="width:${w}%;--c:var(--${tone})"></i></div>
     <span class="n">${got == null ? "–" : got.toFixed(1)} / ${x.weight || 0}</span></div>`;
 }
@@ -150,7 +163,7 @@ function showDetail(lines, summary) {
     if (!xs.length) return "";
     const tot = totalOf(xs);
     const score = tot.score == null ? "–" : tot.score.toFixed(1);
-    return `<p class="note"><b>${CAT[cat]}</b> · ${score} จากน้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)} · กรอบ ${BAND[cat]}</p>` + xs.map(lineHtml).join("");
+    return `<p class="note"><b>${CAT[cat]}</b> · ${score} จากน้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)} · กรอบ ${bandOf(cat, lines)}</p>` + xs.map(lineHtml).join("");
   }).join("");
   $("kDetail").innerHTML = blocks || `<p class="note">ยังไม่มีหัวข้อ</p>`;
   if (summary) $("kDetail").insertAdjacentHTML("beforeend", `<p class="note">${summary}</p>`);
@@ -163,21 +176,23 @@ function render() {
   const ks = kpis();
   const who = scopeName();
   const person = rows.find(p => p.sale === who) || null;
-  const deptLines = ks.map(k => rollup(k.code, deptPeople)).filter(Boolean);
+  const form = isForm();
+  const deptLines = form ? [] : ks.map(k => rollup(k.code, deptPeople)).filter(Boolean);
   const dept = totalOf(deptLines);
   const gName = GROUP[group] || group;
   const focusLines = person ? linesOf(person.sale) : deptLines;
   const focus = person ? { score: person.score, weight: person.weight, grade: person.grade } : dept;
   $("kScoreTitle").textContent = person ? "สกอร์การ์ดของ " + person.sale : "สกอร์การ์ดแผนก · " + gName;
   $("kTiles").innerHTML = [
-    tile(person ? "ผลของคนนี้" : "ผลของแผนก", focus.score == null ? "–" : Number(focus.score).toFixed(0), `เกรด ${focus.grade || "–"} · ${gName} · น้ำหนัก ${Math.round(focus.weight || 0)}`, focus.grade ? GRADE[focus.grade] : "brand"),
+    form && !person ? tile("ผลของแผนก", "–", "แบบประเมินไม่รวมคะแนนหลายคนเป็นคะแนนแผนก · เลือกชื่อเพื่อดูผล", "brand")
+      : tile(person ? "ผลของคนนี้" : "ผลของแผนก", focus.score == null ? "–" : Number(focus.score).toFixed(0), `เกรด ${focus.grade || "–"} · ${gName} · น้ำหนัก ${Math.round(focus.weight || 0)}${form && focus.score != null ? ` · เท่ากับ ${(focus.score * 0.7).toFixed(1)} จาก 70 ในแบบประเมิน` : ""}`, focus.grade ? GRADE[focus.grade] : "brand"),
     ...PERSPECTIVE.map(cat => {
       const tot = totalOf(focusLines.filter(x => x.cat === cat));
-      return tile(CAT[cat], tot.score == null ? "–" : tot.score.toFixed(0), `กรอบ ${BAND[cat]} · น้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)}`, "info");
+      return tile(CAT[cat], tot.score == null ? "–" : tot.score.toFixed(0), `กรอบ ${bandOf(cat, form && !person ? ks : focusLines)} · น้ำหนักที่มีข้อมูล ${Math.round(tot.weight || 0)}`, "info");
     }),
   ].join("");
   const deptPct = dept.score == null ? "" : " " + dept.score.toFixed(0);
-  $("kPeople").innerHTML = [`<button type="button" class="btn${person ? "" : " on"}" data-who="">แผนก${deptPct}${dept.grade ? " " + dept.grade : ""}</button>`]
+  $("kPeople").innerHTML = [`<button type="button" class="btn${person ? "" : " on"}" data-who="">${form ? "ทุกคน" : "แผนก"}${deptPct}${dept.grade ? " " + dept.grade : ""}</button>`]
     .concat(rows.map(p => `<button type="button" class="btn${person && person.sale === p.sale ? " on" : ""}" data-who="${esc(p.sale)}">${esc(p.sale)}${p.score == null ? "" : " " + p.score.toFixed(0)}${p.grade ? " " + p.grade : ""}</button>`)).join("");
 
   const tb = $("tSc");
@@ -187,12 +202,16 @@ function render() {
     return `<tr data-s="${esc(p.sale)}" class="${person && p.sale === person.sale ? "sel" : ""}"><td>${esc(p.sale)}</td>${ks.map(k => `<td class="r">${mark(map.get(k.code))}</td>`).join("")}<td class="r"><b>${p.score == null ? "–" : p.score.toFixed(0)}</b></td><td>${gradeHtml(p.grade)}</td></tr>`;
   };
   tb.tBodies[0].innerHTML = rows.map(cellRow).join("") || `<tr><td colspan="${ks.length + 3}" class="note">ไม่มีคนในกลุ่มนี้</td></tr>`;
-  if (rows.length) {
+  if (rows.length && !form) {
     const footMap = new Map(deptLines.map(x => [x.code, x]));
     tb.tFoot.innerHTML = `<tr><td>แผนก</td>${ks.map(k => `<td class="r">${mark(footMap.get(k.code))}</td>`).join("")}<td class="r"><b>${dept.score == null ? "–" : dept.score.toFixed(0)}</b></td><td>${gradeHtml(dept.grade)}</td></tr>`;
   } else tb.tFoot.innerHTML = "";
   const srcNote = group === "AD" || group === "A2" ? " · หัวข้อที่ระบบยังไม่มีตัวเลขไม่นำมาคิดคะแนน" : (team.length && team.length < rows.length ? " · แถวแผนกไม่รวมชื่อทดสอบ" : "");
   $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · Balanced Scorecard การเงิน 40 · ลูกค้า 25 · กระบวนการ 20 · เรียนรู้ 15 · แถวแผนกคือตัวเลขรวมของ ${gName}${srcNote} · เกรดเมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
+
+  if (form) $("scSub").textContent = `ช่วง ${LV.date(pack.from)} – ${LV.date(pack.to)} · 9 หัวข้อตามแบบประเมิน KPI SALES 2027 · ระดับ A ถึง E ได้ 100 80 60 40 20% ของน้ำหนัก · หัวข้อที่ไม่มีข้อมูลไม่นับเป็น 0 · 1.1 นับเฉพาะเดือนที่จบแล้ว · 1.2 1.3 2.3 และ 2.4 สะสมตั้งแต่ต้นปี · เกณฑ์เป็นของทั้งปี เลือกตั้งแต่ ม.ค. เพื่อดูผลสะสม · เกรดรวมให้เมื่อน้ำหนักตั้งแต่ 50 · A ตั้งแต่ 95 · B ตั้งแต่ 85 · C ตั้งแต่ 70`;
+  $("kLegend").hidden = form;
+  $("kRankNote").textContent = form ? "เส้น = 100 คะแนน (ได้ A ทุกหัวข้อที่มีผล)" : "เส้น = 100 คะแนน คะแนนต่อ KPI สูงสุด 120% ของน้ำหนัก";
 
   const ranked = rows.slice().sort((a, b) => (b.score || -1) - (a.score || -1));
   $("kRank").innerHTML = ranked.map(p => `<div class="hb" data-s="${esc(p.sale)}" style="cursor:pointer"><span title="${esc(p.sale)}">${esc(p.sale)}</span>
@@ -202,7 +221,8 @@ function render() {
   $("dTitle").textContent = person ? "รายละเอียด KPI · " + person.sale : "รายละเอียด KPI · แผนก";
   const detail = (person ? linesOf(person.sale) : deptLines).filter(x => x.weight > 0 || x.actual != null);
   const usedW = detail.filter(x => (x.score != null ? x.score : earned(x)) != null).reduce((s, x) => s + (x.weight || 0), 0);
-  showDetail(detail, `คะแนนรวม ${focus.score == null ? "–" : Number(focus.score).toFixed(1)} จากน้ำหนักที่มีข้อมูล ${Math.round(usedW)}`);
+  if (form && !person) $("kDetail").innerHTML = `<p class="note">เลือกชื่อเพื่อดูผลทีละหัวข้อ</p>`;
+  else showDetail(detail, `คะแนนรวม ${focus.score == null ? "–" : Number(focus.score).toFixed(1)} จากน้ำหนักที่มีข้อมูล ${Math.round(usedW)}`);
 
   const formula = new Map((pack.defs || []).map(d => [d.code, d.formula]));
   const shown = new Map();
